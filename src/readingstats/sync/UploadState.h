@@ -27,21 +27,26 @@
 // would add this device's whole history again. The acknowledgements belong to
 // the stored account; another account keeps the id but starts with none.
 //
-// Version rule: unlike the other reading-stats files, a file with another
-// version byte or a damaged header is not started over. load() reports it as
-// UNREADABLE and the upload sends nothing, so a firmware downgrade can never
-// make a second counter id. Deleting the file is the manual way out, and it
-// makes the server count this device's history twice. Bump VERSION whenever the
-// layout changes, and let the new version read this one.
+// Version rule: bytes 4..19 hold the counter id in every version, so every
+// version keeps it. A file with another version byte keeps the id and starts
+// with no acknowledgements (everything is sent again, which the server takes
+// as the same counters). Only a file too short to hold the id is UNREADABLE;
+// then the upload sends nothing rather than make a second id. Deleting the file
+// makes the server count this device's history twice. When Storage.replaceFile
+// was cut off by a power loss, the state is read from PATH.bak.
+// Bump VERSION whenever the layout after byte 19 changes.
 class UploadState {
  public:
   static constexpr char PATH[] = "/.crosspoint/reading_stats_upload.bin";
   static constexpr char TEMP_PATH[] = "/.crosspoint/reading_stats_upload.tmp";
+  // Storage.replaceFile's copy of the previous file while it swaps in the new one.
+  static constexpr char BACKUP_PATH[] = "/.crosspoint/reading_stats_upload.bin.bak";
   static constexpr uint8_t VERSION = 1;
   static constexpr size_t HEADER_SIZE = 32;
   static constexpr size_t RECORD_SIZE = 20;
   static constexpr size_t COUNTER_ID_BYTES = 16;
   static constexpr size_t COUNTER_ID_HEX = 2 * COUNTER_ID_BYTES;
+  static constexpr size_t COUNTER_ID_END = 4 + COUNTER_ID_BYTES;
   static constexpr size_t DOC_BYTES = 16;
   static constexpr size_t MAX_ACCOUNT = 512;
   static constexpr uint32_t NOT_SENT = 0;
@@ -49,7 +54,7 @@ class UploadState {
   enum class Load : uint8_t {
     NONE,       // no file: no counter id yet
     READY,      // counter id known
-    UNREADABLE  // another version or a damaged header: send nothing
+    UNREADABLE  // too short to hold the counter id: send nothing
   };
 
   struct BookAck {
@@ -83,7 +88,8 @@ class UploadState {
  private:
   bool write(uint32_t globalAck, const BookAck* acks, size_t count);
 
-  HalFile records_;  // open while bookAck() reads
+  HalFile records_;            // open while bookAck() reads
+  const char* source_ = PATH;  // PATH, or BACKUP_PATH after a cut-off replaceFile
   std::string account_;
   uint8_t counterId_[COUNTER_ID_BYTES] = {};
   uint32_t globalAck_ = NOT_SENT;

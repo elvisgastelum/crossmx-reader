@@ -332,13 +332,69 @@ TEST_F(StatsUpload, AnswerWithoutCounterIdsIsNotAcknowledged) {
   EXPECT_EQ(requestsTo(GLOBAL_URL), 1u);
 }
 
-TEST_F(StatsUpload, UnreadableStateSendsNothingAndKeepsTheFile) {
+TEST_F(StatsUpload, StateTooShortForTheCounterIdSendsNothingAndKeepsTheFile) {
   writeX4Log();
-  const std::string future = std::string(1, '\x02') + std::string(UploadState::HEADER_SIZE - 1, '\x07');
-  fake::add(UploadState::PATH, future);
+  const std::string cut = std::string(1, static_cast<char>(UploadState::VERSION)) + std::string(9, '\x07');
+  fake::add(UploadState::PATH, cut);
   EXPECT_EQ(runUpload(), Outcome::TRANSIENT);
   EXPECT_TRUE(fakehttp::requests.empty());
-  EXPECT_EQ(fake::contents(UploadState::PATH), future);
+  EXPECT_EQ(fake::contents(UploadState::PATH), cut);
+}
+
+TEST_F(StatsUpload, AnotherVersionKeepsTheCounterIdAndResends) {
+  writeX4Log();
+  ackAll();
+  ASSERT_EQ(runUpload(), Outcome::OK);
+  std::string state = fake::contents(UploadState::PATH);
+  state[0] = static_cast<char>(UploadState::VERSION + 1);
+  fake::add(UploadState::PATH, state);
+  fakehttp::reset();
+  ackAll();
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  ASSERT_EQ(fakehttp::requests.size(), 2u);
+  EXPECT_EQ(parse(fakehttp::requests[0].body)["counter_id"], COUNTER_ID);
+  EXPECT_EQ(fake::contents(UploadState::PATH)[0], UploadState::VERSION);
+  EXPECT_EQ(storedCounterId(), COUNTER_ID);
+}
+
+TEST_F(StatsUpload, CutOffReplaceIsReadFromTheBackup) {
+  writeX4Log();
+  ackAll();
+  ASSERT_EQ(runUpload(), Outcome::OK);
+  // Power lost inside Storage.replaceFile: the old file is already .bak, the new one not yet in place.
+  fake::add(UploadState::BACKUP_PATH, fake::contents(UploadState::PATH));
+  Storage.remove(UploadState::PATH);
+  fakehttp::reset();
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_TRUE(fakehttp::requests.empty());
+  append({DOC_B, "Book \"B\"", at(DAY_2 + 1, 9), 400, 100, 200});
+  ackAll();
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  ASSERT_EQ(fakehttp::requests.size(), 2u);
+  EXPECT_EQ(parse(fakehttp::requests[0].body)["counter_id"], COUNTER_ID);
+  EXPECT_EQ(parse(fakehttp::requests[1].body)["items"].size(), 1u);
+  EXPECT_EQ(fake::nextRandom, UploadState::COUNTER_ID_BYTES);
+}
+
+TEST_F(StatsUpload, SyncHookSkipsMarkedEndpointsWithoutWork) {
+  writeX4Log();
+  ASSERT_TRUE(
+      StatsSyncClient::Unsupported::save((1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_GLOBAL)) |
+                                         (1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_BOOKS))));
+  SyncRequest sync;
+  StatsUploader::uploadAfterSessions(sync);
+  EXPECT_TRUE(fakehttp::requests.empty());
+  EXPECT_FALSE(Storage.exists(StatsCache::PATH));
+  EXPECT_FALSE(Storage.exists(UploadState::PATH));
+}
+
+TEST_F(StatsUpload, SyncHookUploadsWhenOffered) {
+  writeX4Log();
+  ackAll();
+  SyncRequest sync;
+  StatsUploader::uploadAfterSessions(sync);
+  EXPECT_EQ(requestsTo(GLOBAL_URL), 1u);
+  EXPECT_EQ(requestsTo(BOOKS_URL), 1u);
 }
 
 TEST_F(StatsUpload, DamagedRecordsKeepTheCounterIdAndResend) {

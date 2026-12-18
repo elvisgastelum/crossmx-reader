@@ -24,8 +24,10 @@ class SyncRequest;
 // page total), and "start_manual"/"finish_manual" are false.
 //
 // Heap: StatsCache::update()'s block, then the cache Summary (about 4.5 KB) for the
-// global snapshot, then one block of about 9 KB per book batch, each freed before
-// the next. Bodies are written into SyncRequest's buffer.
+// global snapshot, then one block of about 9 KB per book batch, plus 480 bytes of
+// book acknowledgements. Each block is freed before its PUT, so the TLS handshake
+// finds the heap as SyncRequest::ready() checked it. Bodies are written into
+// SyncRequest's buffer.
 namespace StatsUploader {
 
 constexpr char GLOBAL_PATH[] = "/api/v1/stats/counters/global";
@@ -39,19 +41,20 @@ constexpr size_t MAX_DAILY = 20;
 // Book batches per sync, so a first upload of a long history spreads over syncs.
 constexpr size_t MAX_BOOK_BATCHES = 3;
 
-// For callers that ran their own extensions gate, such as the stats network
-// session: client decides OK/unsupported/retry (see StatsSyncClient). Returns OK
-// when every changed snapshot was acknowledged or nothing needed sending;
-// otherwise the outcome of the first request that failed, or TRANSIENT for a
-// local failure (cache, state file or memory). UNSUPPORTED skips that endpoint
-// only. today: StatsMath::today().
+// For callers that ran their own extensions gate. client decides what is sent
+// and how a 404 is remembered (see StatsSyncClient); with Mode::REFRESH it also
+// retries endpoints marked unsupported. Returns OK when every changed snapshot
+// was acknowledged or nothing needed sending; otherwise the outcome of the first
+// request that failed, or TRANSIENT for a local failure (cache, state file or
+// memory). UNSUPPORTED skips that endpoint only. today: StatsMath::today().
 StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client, int32_t today);
 // Same, with today from the board clock.
 StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client);
 
 // The sync hook: runs after readingSessionLog::upload once the extensions probe
-// offered them, on sleep sync and manual sync alike. Skips endpoints marked
-// unsupported; the stats screen's Refresh retries them.
+// offered them, on sleep sync and manual sync alike. Uses Mode::SLEEP: an
+// endpoint marked unsupported is skipped without building its snapshot, and
+// stays skipped until a caller of upload() with Mode::REFRESH clears the mark.
 void uploadAfterSessions(SyncRequest& sync);
 
 }  // namespace StatsUploader

@@ -15,6 +15,9 @@ shows `[RSU] Stats upload after sessions: outcome=N` just before
 
 The uploader keeps its state in `/.crosspoint/reading_stats_upload.bin`
 (`src/readingstats/sync/UploadState.h`): the per-device `counter_id` and the
-fingerprints of the last acknowledged snapshots. Unlike the other stats files,
-an unknown version is not started over: the upload stays off, because a new
-`counter_id` would make the server count this device's history twice.
+fingerprints of the last acknowledged snapshots. The `counter_id` sits at the
+same bytes in every version and is never made again: a file with another
+version keeps it and only its acknowledgements start over, and a file too
+short to hold it turns the upload off, because a new `counter_id` would make
+the server count this device's history twice. This is the one exception to
+the version rule in [../README.md](../README.md#state-files).

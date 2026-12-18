@@ -191,7 +191,7 @@ size_t writeGlobal(char* body, const StatsMath::Snapshot& s, const Context& ctx)
 }
 
 Outcome uploadGlobal(SyncRequest& sync, StatsSyncClient& client, Context& ctx, const int32_t today) {
-  const auto work = makeUniqueNoThrow<GlobalWork>();
+  auto work = makeUniqueNoThrow<GlobalWork>();
   if (!work) {
     LOG_ERR("RSU", "No memory for the global snapshot");
     return Outcome::TRANSIENT;
@@ -207,6 +207,8 @@ Outcome uploadGlobal(SyncRequest& sync, StatsSyncClient& client, Context& ctx, c
   if (!ensureCounterId(ctx)) return Outcome::TRANSIENT;
 
   const size_t length = writeGlobal(sync.body(), work->snapshot, ctx);
+  // Freed before the PUT: its TLS handshake needs the largest free block.
+  work.reset();
   if (length == 0) return Outcome::TRANSIENT;
   JsonDocument response;
   const Outcome outcome = client.put(Endpoint::COUNTERS_GLOBAL, StatsUploader::GLOBAL_PATH, length, response);
@@ -226,7 +228,6 @@ struct BookEntry {
 
 struct BookBatch {
   BookEntry entries[StatsUploader::MAX_BATCH];
-  UploadState::BookAck acks[StatsUploader::MAX_BATCH];
   SessionLogReader::Session session;
   size_t count;
 };
@@ -374,9 +375,15 @@ size_t writeBooks(char* body, BookBatch& batch, const Context& ctx, size_t& leng
 }
 
 Outcome uploadBooks(SyncRequest& sync, StatsSyncClient& client, Context& ctx) {
+  // Kept through the PUT; the batch itself is freed before it.
+  const auto acks = makeUniqueNoThrow<UploadState::BookAck[]>(StatsUploader::MAX_BATCH);
+  if (!acks) {
+    LOG_ERR("RSU", "No memory for a book batch");
+    return Outcome::TRANSIENT;
+  }
   uint32_t from = 0;
   for (size_t round = 0; round < StatsUploader::MAX_BOOK_BATCHES; round++) {
-    const auto batch = makeUniqueNoThrow<BookBatch>();
+    auto batch = makeUniqueNoThrow<BookBatch>();
     if (!batch) {
       LOG_ERR("RSU", "No memory for a book batch");
       return Outcome::TRANSIENT;
@@ -396,21 +403,30 @@ Outcome uploadBooks(SyncRequest& sync, StatsSyncClient& client, Context& ctx) {
     size_t length = 0;
     const size_t sent = writeBooks(sync.body(), *batch, ctx, length);
     if (sent == 0) return Outcome::TRANSIENT;
+    for (size_t i = 0; i < sent; i++) acks[i] = batch->entries[i].ack;
+    // Items left out for space go first in the next batch.
+    const uint32_t next = sent < batch->count ? batch->entries[sent].ack.index : acks[sent - 1].index + 1;
+    // Freed before the PUT: its TLS handshake needs the largest free block.
+    batch.reset();
 
     JsonDocument response;
     const Outcome outcome = client.put(Endpoint::COUNTERS_BOOKS, StatsUploader::BOOKS_PATH, length, response);
     LOG_INF("RSU", "Book batch of %u: outcome=%d", static_cast<unsigned>(sent), static_cast<int>(outcome));
     if (outcome != Outcome::OK) return outcome;
-    for (size_t i = 0; i < sent; i++) batch->acks[i] = batch->entries[i].ack;
-    if (!ctx.state.save(ctx.state.globalAck(), batch->acks, sent)) return Outcome::TRANSIENT;
-    // Items left out for space go first in the next batch.
-    from = sent < batch->count ? batch->entries[sent].ack.index : batch->entries[sent - 1].ack.index + 1;
+    if (!ctx.state.save(ctx.state.globalAck(), acks.get(), sent)) return Outcome::TRANSIENT;
+    from = next;
   }
   return Outcome::OK;
 }
-}  // namespace
 
-StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClient& client, const int32_t today) {
+uint8_t markBit(const Endpoint endpoint) { return static_cast<uint8_t>(1u << static_cast<uint8_t>(endpoint)); }
+
+// skipped: StatsSyncClient::Unsupported bits of endpoints the client will skip, so their snapshots
+// are not built at all.
+Outcome run(SyncRequest& sync, StatsSyncClient& client, const int32_t today, const uint8_t skipped) {
+  const bool global = !(skipped & markBit(Endpoint::COUNTERS_GLOBAL));
+  const bool books = !(skipped & markBit(Endpoint::COUNTERS_BOOKS));
+  if (!global && !books) return Outcome::UNSUPPORTED;
   if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
     LOG_ERR("RSU", "Stats cache update failed: uploading its last complete state");
   }
@@ -427,10 +443,15 @@ StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClien
   }
   ctx.deviceId = statsDeviceId::get();
 
-  const Outcome global = uploadGlobal(sync, client, ctx, today);
-  if (global != Outcome::OK && global != Outcome::UNSUPPORTED) return global;
-  const Outcome books = uploadBooks(sync, client, ctx);
-  return global != Outcome::OK ? global : books;
+  const Outcome globalOutcome = global ? uploadGlobal(sync, client, ctx, today) : Outcome::UNSUPPORTED;
+  if (globalOutcome != Outcome::OK && globalOutcome != Outcome::UNSUPPORTED) return globalOutcome;
+  const Outcome booksOutcome = books ? uploadBooks(sync, client, ctx) : Outcome::UNSUPPORTED;
+  return globalOutcome != Outcome::OK ? globalOutcome : booksOutcome;
+}
+}  // namespace
+
+StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClient& client, const int32_t today) {
+  return run(sync, client, today, 0);
 }
 
 StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClient& client) {
@@ -439,7 +460,10 @@ StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClien
 
 void StatsUploader::uploadAfterSessions(SyncRequest& sync) {
   StatsSyncClient client(sync, true, StatsSyncClient::Mode::SLEEP);
-  [[maybe_unused]] const Outcome outcome = upload(sync, client);
+  // SLEEP skips marked endpoints, so their snapshots are not built either.
+  [[maybe_unused]] const Outcome outcome =
+      run(sync, client, StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow()),
+          StatsSyncClient::Unsupported::load());
   LOG_INF("RSU", "Stats upload after sessions: outcome=%d", static_cast<int>(outcome));
 }
 

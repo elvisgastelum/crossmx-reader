@@ -42,22 +42,27 @@ UploadState::Load UploadState::load(const std::string& account) {
   globalAck_ = NOT_SENT;
   bookCount_ = 0;
   recordsAt_ = 0;
-  if (!Storage.exists(PATH)) return Load::NONE;
-  HalFile file = Storage.open(PATH);
+  // Storage.replaceFile moves the old file to .bak before the new one takes its place; after a
+  // power loss between the two the .bak is the state. The next replaceFile restores it first.
+  source_ = Storage.exists(PATH) ? PATH : (Storage.exists(BACKUP_PATH) ? BACKUP_PATH : nullptr);
+  if (!source_) return Load::NONE;
+  HalFile file = Storage.open(source_);
   uint8_t header[HEADER_SIZE] = {};
-  if (!file || file.read(header, HEADER_SIZE) != static_cast<int>(HEADER_SIZE) || header[0] != VERSION) {
+  const int read = file ? file.read(header, HEADER_SIZE) : -1;
+  if (read < static_cast<int>(COUNTER_ID_END)) {
     closeIfOpen(file);
     LOG_ERR("RSU", "Upload state unreadable: stats upload stays off");
     return Load::UNREADABLE;
   }
+  // Every version keeps the counter id at bytes 4..19, so another version keeps it too.
   std::memcpy(counterId_, header + 4, COUNTER_ID_BYTES);
   ready_ = true;
-  // Acknowledgements count only for the same account and an intact file.
+  // Acknowledgements count only for this version, the same account and an intact file.
   const uint32_t count = getU32(header + 24);
   const size_t length = header[28] | (static_cast<size_t>(header[29]) << 8);
   char stored[MAX_ACCOUNT];
-  if (length == account.size() && length <= MAX_ACCOUNT &&
-      file.size() == HEADER_SIZE + length + size_t{count} * RECORD_SIZE &&
+  if (read == static_cast<int>(HEADER_SIZE) && header[0] == VERSION && length == account.size() &&
+      length <= MAX_ACCOUNT && file.size() == HEADER_SIZE + length + size_t{count} * RECORD_SIZE &&
       file.read(stored, length) == static_cast<int>(length) && account.compare(0, length, stored, length) == 0) {
     globalAck_ = getU32(header + 20);
     bookCount_ = count;
@@ -84,7 +89,7 @@ void UploadState::counterIdHex(char out[COUNTER_ID_HEX + 1]) const {
 uint32_t UploadState::bookAck(const size_t index, const uint8_t doc[DOC_BYTES]) {
   if (!ready_ || index >= bookCount_) return NOT_SENT;
   if (!records_) {
-    records_ = Storage.open(PATH);
+    records_ = Storage.open(source_);
     if (!records_) return NOT_SENT;
   }
   uint8_t record[RECORD_SIZE];
@@ -114,7 +119,7 @@ bool UploadState::write(const uint32_t globalAck, const BookAck* acks, const siz
   if (!out) return false;
   HalFile in;
   if (bookCount_ > 0) {
-    in = Storage.open(PATH);
+    in = Storage.open(source_);
     if (!in || !in.seek(recordsAt_)) {
       closeIfOpen(in);
       out.close();
@@ -148,6 +153,7 @@ bool UploadState::write(const uint32_t globalAck, const BookAck* acks, const siz
     LOG_ERR("RSU", "Could not write the upload state");
     return false;
   }
+  source_ = PATH;
   globalAck_ = globalAck;
   bookCount_ = newCount;
   recordsAt_ = static_cast<uint32_t>(HEADER_SIZE + account_.size());
