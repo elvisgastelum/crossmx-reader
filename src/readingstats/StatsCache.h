@@ -104,10 +104,10 @@ struct Summary {
   uint32_t daySeconds[MAX_DAYS] = {};
 
   // Same meaning as StatsMath::Accumulator::totals(), screenDays() and snapshot()
-  // over the whole log, with hasClockChip and today passed the same way, with two
-  // differences, since the cache never knows today: a day after today still
-  // counts in readingDays and in the log-order run (longestRun), and readingDays
-  // counts distinct days instead of the Accumulator's estimate.
+  // over the whole log, with hasClockChip and today passed the same way.
+  // Two differences, because the cache never knows today: a day after today still
+  // counts in readingDays and in longestRun. readingDays counts distinct days, not
+  // the Accumulator's estimate.
   StatsMath::Totals totals() const;
   bool screenDays(bool hasClockChip, int32_t today, StatsMath::ScreenDays& out) const;
   void snapshot(int32_t today, StatsMath::Snapshot& out) const;

@@ -435,7 +435,7 @@ bool flush(Work& w, const uint32_t logOffset, const uint32_t logSize) {
   return true;
 }
 
-// The log can grow while it is read, so the stored size is never below the offset.
+// The log can grow while it is read; keep the stored size at least the offset, as load() requires.
 uint32_t storedLogSize(const size_t consumed, const size_t logSize) {
   return static_cast<uint32_t>(consumed > logSize ? consumed : logSize);
 }
