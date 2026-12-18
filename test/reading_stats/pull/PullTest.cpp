@@ -235,8 +235,8 @@ TEST_F(StatsPullTest, FailedGetKeepsOnlyItsOwnSection) {
   fakehttp::reply(503, "");                                     // summary
   fakehttp::reply(200, fixture("get/overview.json"));           // overview
   fakehttp::reply(200, fixture("get/activity_too_deep.json"));  // activity: unusable
-  fakehttp::reply(-1);                                          // book B: no connection
-  fakehttp::reply(200, bookBody(DOC_A));                        // book A
+  fakehttp::reply(200, bookBody(DOC_B));                        // book B
+  fakehttp::reply(-1);                                          // book A: no connection
   EXPECT_EQ(runRefresh(), State::OK);
   EXPECT_TRUE(fakehttp::responses.empty());
   EXPECT_EQ(fakehttp::requests.size(), 7u);
@@ -256,9 +256,9 @@ TEST_F(StatsPullTest, FailedGetKeepsOnlyItsOwnSection) {
   auto book = std::make_unique<statsParsers::BookActivity>();
   uint32_t at = 0;
   ASSERT_TRUE(StatsPull::findBookActivity(DOC_B, *book, &at));
-  EXPECT_EQ(at, 1800000000u);
-  ASSERT_TRUE(StatsPull::findBookActivity(DOC_A, *book, &at));
   EXPECT_EQ(at, 1800003600u);
+  ASSERT_TRUE(StatsPull::findBookActivity(DOC_A, *book, &at));
+  EXPECT_EQ(at, 1800000000u);
 }
 
 TEST_F(StatsPullTest, FailedRefreshKeepsTheCache) {
@@ -285,15 +285,42 @@ TEST_F(StatsPullTest, FailedRefreshKeepsTheCache) {
   const size_t stateAt = after.size() - StatsPull::RECORD_HEADER_SIZE - StatsPull::STATE_SIZE;
   EXPECT_EQ(after.substr(0, stateAt), sectionsBefore.substr(0, stateAt));
 
-  // Every GET failing is FAILED as well, and keeps every section.
+  // Every GET failing is FAILED as well, and keeps every section. Two failures in a row stop
+  // the rest.
   fakehttp::reset();
   replyProbe();
   replySessions();
-  for (int i = 0; i < 5; i++) fakehttp::reply(500, "");
+  fakehttp::reply(500, "");
+  fakehttp::reply(500, "");
   EXPECT_EQ(runRefresh(), State::FAILED);
+  EXPECT_EQ(fakehttp::requests.size(), 4u);
   ASSERT_TRUE(StatsPull::loadInfo(info));
   EXPECT_TRUE(info.hasSummary && info.hasOverview && info.hasActivity);
   EXPECT_EQ(info.bookCount, 2u);
+}
+
+TEST_F(StatsPullTest, TimeoutsStopTheRemainingGets) {
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  // No answers left: every further request fails as with no connection.
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  ASSERT_EQ(fakehttp::requests.size(), 6u);
+  EXPECT_TRUE(startsWith(fakehttp::requests[5].url, BASE + "/api/v1/stats/overview?tz="));
+}
+
+TEST_F(StatsPullTest, NewestLineFoundBehindALongInvalidTail) {
+  writeLog();
+  std::string tail;
+  while (tail.size() < 3 * SessionLogReader::MAX_LINE) tail += "{\"doc\":\"not-a-doc\",\"start\":1}\n";
+  fake::add(LOG, fake::contents(LOG) + tail);
+  EXPECT_EQ(StatsPull::precheck(), State::OK);
+  fakehttp::reply(-1);
+  fakehttp::reply(-1);
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  ASSERT_FALSE(fakehttp::requests.empty());
+  EXPECT_EQ(fakehttp::requests[0].url, probeUrl(DOC_B));
 }
 
 TEST_F(StatsPullTest, ProbeFailureStates) {

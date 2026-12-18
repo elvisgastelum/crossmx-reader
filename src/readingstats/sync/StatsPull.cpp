@@ -387,7 +387,7 @@ bool newestDocument(char out[SessionLogReader::DOC_ID_LENGTH + 1]) {
   for (size_t window = 2 * SessionLogReader::MAX_LINE;; window *= 8) {
     const size_t start = size > window ? size - window : 0;
     // A start inside a line skips that partial line as invalid.
-    if (start > 0 && !reader.open(start)) return false;
+    if (!reader.open(start)) return false;
     bool found = false;
     while (reader.next(session)) {
       std::memcpy(out, session.doc, sizeof(session.doc));
@@ -432,9 +432,12 @@ struct Books {
     return true;
   }
 
-  // The most recently read local books, newest first.
-  void select() {
-    if (!StatsCache::forEachBook(visit, this)) count = 0;
+  // The most recently read local books, newest first. False when the local cache cannot be read.
+  bool select() {
+    if (!StatsCache::forEachBook(visit, this)) {
+      count = 0;
+      return false;
+    }
     for (size_t i = 1; i < count; i++) {
       for (size_t j = i; j > 0 && newer(entries[j], entries[j - 1]); j--) {
         const Entry swap = entries[j];
@@ -442,6 +445,7 @@ struct Books {
         entries[j - 1] = swap;
       }
     }
+    return true;
   }
 };
 
@@ -458,16 +462,24 @@ State probeFailure(SyncRequest& sync, const char* document) {
   return State::FAILED;
 }
 
+// Failed GETs in a row after which the rest are not sent: each may have waited out the HTTP
+// client's timeout, with the screen blocked. One failure alone continues, so an /stats/activity
+// answer too big to parse does not stop the per-book GETs.
+constexpr uint8_t MAX_FAILURES_IN_ROW = 2;
+
 struct Tally {
   bool signInFailed = false;
   bool anyOk = false;
   uint8_t unsupported = 0;  // account GETs that answered 404
+  uint8_t failuresInRow = 0;
 
   void count(const Outcome outcome) {
     signInFailed = signInFailed || outcome == Outcome::SIGN_IN_FAILED;
     anyOk = anyOk || outcome == Outcome::OK;
     if (outcome == Outcome::UNSUPPORTED) unsupported++;
+    failuresInRow = outcome == Outcome::TRANSIENT ? failuresInRow + 1 : 0;
   }
+  bool stop() const { return signInFailed || failuresInRow >= MAX_FAILURES_IN_ROW; }
   State state() const {
     if (signInFailed) return State::SIGN_IN_FAILED;
     if (anyOk) return State::OK;
@@ -493,41 +505,43 @@ Outcome fetchSection(Writer& writer, const Kind kind, const uint32_t now, Fetch 
 State fetchAll(StatsSyncClient& client, Writer& writer, const uint32_t now) {
   const int16_t offset = StatsMath::utcOffsetMinutesAt(now);
   Tally tally;
+  const auto stop = [&] { return tally.stop() || !writer.ok(); };
   tally.count(fetchSection<Summary>(writer, Kind::SUMMARY, now,
                                     [&](Summary& out) { return statsParsers::fetchSummary(client, out); }));
-  if (!tally.signInFailed) {
+  if (stop()) {
+    writer.keep(Kind::OVERVIEW);
+  } else {
     tally.count(fetchSection<Overview>(writer, Kind::OVERVIEW, now, [&](Overview& out) {
       return statsParsers::fetchOverview(client, offset, StatsPull::OVERVIEW_DAYS, out);
     }));
-  } else {
-    writer.keep(Kind::OVERVIEW);
   }
-  if (!tally.signInFailed) {
+  if (stop()) {
+    writer.keep(Kind::ACTIVITY);
+  } else {
     tally.count(fetchSection<Activity>(
         writer, Kind::ACTIVITY, now, [&](Activity& out) { return statsParsers::fetchActivity(client, offset, out); }));
-  } else {
-    writer.keep(Kind::ACTIVITY);
   }
 
   const auto books = makeUniqueNoThrow<Books>();
   auto data = makeUniqueNoThrow<BookActivity>();
-  if (!books || !data) {
-    LOG_ERR("RSP", "No memory for per-book server stats");
+  if (!books || !data || !books->select()) {
+    LOG_ERR("RSP", "Per-book server stats skipped: no memory or no local stats cache");
     writer.keepBooks();
     return tally.state();
   }
-  books->select();
   for (size_t i = 0; i < books->count; i++) {
     const char* doc = books->entries[i].doc;
-    const Outcome outcome = tally.signInFailed || !writer.ok()
-                                ? Outcome::TRANSIENT
-                                : statsParsers::fetchBookActivity(client, doc, offset, *data);
+    if (stop()) {
+      writer.keepBook(doc);
+      continue;
+    }
+    const Outcome outcome = statsParsers::fetchBookActivity(client, doc, offset, *data);
     if (outcome == Outcome::OK) {
       writer.add(Kind::BOOK_ACTIVITY, now, data.get(), sizeof(BookActivity));
     } else if (outcome != Outcome::NOT_FOUND) {
       writer.keepBook(doc);
     }
-    if (outcome == Outcome::SIGN_IN_FAILED || outcome == Outcome::OK) tally.count(outcome);
+    tally.count(outcome);
   }
   return tally.state();
 }

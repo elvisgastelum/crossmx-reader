@@ -16,15 +16,18 @@ class SyncRequest;
 // which work offline.
 //
 // refresh() order: the upstream extensions probe (StatsSyncClient::offered, with the doc
-// hash of the newest session-log line), readingSessionLog::upload, StatsUploader::upload
+// hash of the newest session-log line; when it does not offer them, one more GET of the same
+// URL tells why), readingSessionLog::upload, StatsUploader::upload
 // (counters/*, only changed snapshots), then the GETs: summary, overview, activity and the
 // activity of up to MAX_BOOKS local books, most recently read first. The client uses
 // StatsSyncClient::Mode::REFRESH, so endpoints marked unsupported are tried again and a
-// success clears their mark; sleep sync keeps skipping them.
+// success clears their mark; sleep sync keeps skipping them. After two failed GETs in a row
+// the rest are not sent.
 //
 // Each section of the cache is replaced only by a successful GET of its own endpoint. A
 // failed GET keeps the section from the last refresh, and a failed refresh keeps every
-// section. A book the server answers 404 for (it does not know it) is dropped.
+// section. A book the server answers 404 for (it does not know it), or one no longer among the
+// MAX_BOOKS most recently read, is dropped.
 //
 // File PATH, written as TEMP_PATH and moved over the old one (Storage.replaceFile). After a
 // power loss between the two moves, BACKUP_PATH is read. Little-endian:
@@ -39,8 +42,9 @@ class SyncRequest;
 //   BOOK_ACTIVITY, then exactly one STATE record, last:
 //     0 u8 State of the last refresh   1..3 zero   4 u32 last refresh time
 //     8 u32 time of the last refresh that returned OK (0: none, or no clock)
-// A file with another version, another account, an unknown kind, a bad checksum or a size
-// that does not add up reads as no cache. Bump VERSION when this layout or any of the four
+// A file with another version, another account, an unknown kind or a size that does not add
+// up reads as no cache. A bad checksum makes its record read as not cached, and before a
+// rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the four
 // statsParsers structs changes; StatsPull.cpp pins their sizes with static_asserts.
 //
 // Every reader opens the file on each call: call them on the task that runs refresh().
@@ -49,7 +53,7 @@ namespace StatsPull {
 // The state a stats screen shows.
 enum class State : uint8_t {
   NOT_SET_UP,      // no sync account set
-  NEVER_SYNCED,    // set up, but no refresh has reached the server for this account
+  NEVER_SYNCED,    // set up, but no refresh has been recorded for this account
   SIGN_IN_FAILED,  // the server answered 401
   UNSUPPORTED,     // a KOSync server, or the server lacks the extensions or the stats GETs (404)
   FAILED,          // no connection, timeout, 5xx or an unusable answer
@@ -74,7 +78,7 @@ constexpr uint16_t OVERVIEW_DAYS = statsParsers::MAX_OVERVIEW_DAYS;
 enum class Kind : uint8_t { SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, STATE };
 
 struct Info {
-  State state = State::NEVER_SYNCED;  // of the last refresh that reached the server
+  State state = State::NEVER_SYNCED;  // of the last recorded refresh
   uint32_t refreshedAt = 0;           // time of that refresh; 0 when the clock was not set
   uint32_t syncedAt = 0;              // time of the last refresh that returned OK
   bool hasSummary = false;
@@ -98,8 +102,10 @@ State precheck();
 // request. The caller has Wi-Fi up and, on the C3, holds the FrameBufferLoan that sync
 // lives in. Nothing is sent and nothing recorded for NOT_SET_UP, NO_SESSIONS, a KOSync
 // server, or when sync is not ready (FAILED).
-// Heap: at most one statsParsers struct (Activity, about 3 KB) beside the parser's own
-// block, freed before the next request; StatsUploader's blocks before that.
+// Heap: the cache writer (two open files and a record index, under 1 KB) for the whole
+// refresh; StatsUploader's blocks; then at most one statsParsers struct (Activity, about
+// 3 KB) beside the parser's own block, freed before the next request, plus the book list
+// (about 0.4 KB) during the per-book GETs.
 State refresh(SyncRequest& sync);
 
 // Header and STATE record. False when there is no valid cache for the configured account.
