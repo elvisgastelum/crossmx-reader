@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <string>
+
+#include "sync/StatsDeviceId.h"
 
 namespace StatsMerge {
 namespace {
@@ -92,6 +95,37 @@ void mergeWeeks(StatsCache::Book& book, const statsParsers::BookActivity& record
   book.newestWeek = newest;
 }
 
+void addRow(ServerBook& out, const statsParsers::DeviceBook& row) {
+  out.sessions = addCapped(out.sessions, row.sessions);
+  out.seconds = addCapped(out.seconds, row.seconds);
+  out.pages = addCapped(out.pages, row.pages);
+  if (row.pages > 0) out.pagedSeconds = addCapped(out.pagedSeconds, row.seconds);
+  out.hasRows = true;
+}
+
+// Calls visit(row) for each row of every counted other device; stops with false when visit does.
+// A counted device is one StatsSource::countedSlot accepts, once. False when the summary is
+// missing, its device list is cut, or a counted device's rows are cut.
+template <typename Visit>
+bool forEachCountedRow(const OtherDevices& devices, Visit visit) {
+  const statsParsers::Summary* summary = devices.summary;
+  if (summary == nullptr || !StatsSource::wholeDeviceList(*summary, devices.devicesSkipped)) return false;
+  static_assert(statsParsers::MAX_DEVICES <= 32, "claimed is a uint32 bitmask");
+  uint32_t claimed = 0;  // bit N: summary->devices[N] was added
+  for (size_t i = 0; i < devices.count && devices.read != nullptr && devices.scratch != nullptr; i++) {
+    statsParsers::DeviceBooks& record = *devices.scratch;
+    if (!devices.read(i, record)) continue;
+    const int slot = StatsSource::countedSlot(*summary, record.deviceId, devices.ownId);
+    if (slot < 0 || (claimed >> slot) & 1u) continue;
+    claimed |= 1u << slot;
+    if (record.cut) return false;
+    for (size_t r = 0; r < record.count && r < statsParsers::MAX_DEVICE_BOOKS; r++) {
+      if (!visit(record.books[r])) return false;
+    }
+  }
+  return true;
+}
+
 // "date · N days" without the reading time; each part only when known.
 void detailWithoutTime(const StatsCache::Book& book, const bool hasClockChip, char* out, const size_t size) {
   out[0] = '\0';
@@ -128,26 +162,64 @@ bool addActivity(ServerBooks& out, const statsParsers::Activity& activity) {
   return true;
 }
 
-void addBookActivity(ServerBooks& out, const statsParsers::BookActivity& record) {
-  ServerBook* entry = entryFor(out, record.book.document);
-  if (entry == nullptr) return;
-  addBook(*entry, record.book);
-  entry->seconds = record.totalSeconds;
-  entry->hasSeconds = true;
+bool addOtherDevices(ServerBooks& out, const OtherDevices& devices) {
+  return forEachCountedRow(devices, [&out](const statsParsers::DeviceBook& row) {
+    if (row.document[0] == '\0') return true;
+    if (ServerBook* entry = find(out, row.document)) addRow(*entry, row);  // a book the activity lacks adds nothing
+    return true;
+  });
 }
+
+bool addOtherDevices(const OtherDevices& devices, ServerBook& out) {
+  return forEachCountedRow(devices, [&out](const statsParsers::DeviceBook& row) {
+    if (strcasecmp(row.document, out.document) == 0) addRow(out, row);
+    return true;
+  });
+}
+
+namespace {
+
+// The cached summary and one device record, about 3.4 KB (Summary 0.75 KB + DeviceBooks 2.6 KB): one block, freed by
+// the caller. A second DeviceBooks or a stack copy would not fit beside the Activity or the screen.
+struct OtherBlock {
+  statsParsers::Summary summary;
+  statsParsers::DeviceBooks scratch;
+};
+
+// Loads the info and summary into block and describes the cached other devices in devices. ownId
+// holds statsDeviceId::get() (12 characters: no heap with the small-string buffer).
+bool loadOtherDevices(OtherBlock& block, std::string& ownId, OtherDevices& devices) {
+  StatsPull::Info info;
+  if (!StatsPull::loadInfo(info) || !StatsPull::loadSummary(block.summary)) return false;
+  ownId = statsDeviceId::get();
+  devices.summary = &block.summary;
+  devices.devicesSkipped = info.devicesSkipped;
+  devices.count = info.deviceBookCount;
+  devices.read = [](const size_t index, statsParsers::DeviceBooks& record) {
+    return StatsPull::readDeviceBooks(index, record);
+  };
+  devices.scratch = &block.scratch;
+  devices.ownId = ownId.c_str();
+  return true;
+}
+
+}  // namespace
 
 bool loadServerBooks(ServerBooks& out) {
   out.count = 0;
   {
     auto activity = makeUniqueNoThrow<statsParsers::Activity>();
-    if (!activity || !StatsPull::loadActivity(*activity) || !addActivity(out, *activity)) return false;
+    if (!activity || !StatsPull::loadActivity(*activity) || !addActivity(out, *activity)) {
+      out.count = 0;
+      return false;
+    }
   }
-  StatsPull::Info info;
-  if (!StatsPull::loadInfo(info)) return true;
-  auto record = makeUniqueNoThrow<statsParsers::BookActivity>();
-  if (!record) return true;  // finished state and dates still merge; times stay local
-  for (size_t i = 0; i < info.bookCount; i++) {
-    if (StatsPull::readBookActivity(i, *record)) addBookActivity(out, *record);
+  auto block = makeUniqueNoThrow<OtherBlock>();
+  std::string ownId;
+  OtherDevices devices;
+  if (!block || !loadOtherDevices(*block, ownId, devices) || !addOtherDevices(out, devices)) {
+    out.count = 0;
+    return false;
   }
   return true;
 }
@@ -171,15 +243,18 @@ bool loadServerBook(const char* document, ServerBook& out, bool& found,
       }
     }
   }
-  days = makeUniqueNoThrow<statsParsers::BookActivity>();
-  if (days && StatsPull::findBookActivity(document, *days)) {
-    addBook(out, days->book);
-    out.seconds = days->totalSeconds;
-    out.hasSeconds = true;
-    found = true;
-  } else {
-    days.reset();  // time and weeks stay local
+  {
+    // Run the gate even when not found, so the false cases match the list.
+    auto block = makeUniqueNoThrow<OtherBlock>();
+    std::string ownId;
+    OtherDevices devices;
+    if (!block || !loadOtherDevices(*block, ownId, devices)) return false;
+    const bool whole = found ? addOtherDevices(devices, out)
+                             : forEachCountedRow(devices, [](const statsParsers::DeviceBook&) { return true; });
+    if (!whole) return false;
   }
+  days = makeUniqueNoThrow<statsParsers::BookActivity>();
+  if (!days || !StatsPull::findBookActivity(document, *days)) days.reset();  // the chart stays local
   return true;
 }
 
@@ -214,15 +289,11 @@ void mergeBook(const StatsCache::Book& local, const ServerBook* server, const st
   }
   out.book.firstDay = earlierDay(local.firstDay, server->firstDay);
 
-  if (server->hasSeconds) {
-    uint32_t dated = 0;
-    for (const uint32_t s : local.tod) dated = addCapped(dated, s);
-    const uint32_t undated = local.seconds > dated ? local.seconds - dated : 0;
-    const uint32_t total = addCapped(server->seconds, undated);
-    if (total > local.seconds) {
-      out.book.seconds = total;
-      out.showSessions = false;  // other devices' sessions are not counted here
-    }
+  if (server->hasRows) {
+    out.book.sessions = addCapped(out.book.sessions, server->sessions);
+    out.book.seconds = addCapped(out.book.seconds, server->seconds);
+    out.book.pages = addCapped(out.book.pages, server->pages);
+    out.book.pagedSeconds = addCapped(out.book.pagedSeconds, server->pagedSeconds);
   }
   if (days != nullptr) mergeWeeks(out.book, *days);
 }
@@ -233,12 +304,15 @@ void serverOnlyBook(const ServerBook& server, MergedBook& out) {
   out.book.firstDay = server.firstDay;
   out.book.lastDay = server.finishDay;
   out.book.finishDay = server.finishDay;
+  out.book.sessions = server.sessions;
   out.book.seconds = server.seconds;
+  out.book.pages = server.pages;
+  out.book.pagedSeconds = server.pagedSeconds;
   out.book.newestWeek = NO_DAY;
   out.book.finished = server.finished;
   out.finished = server.finished;
-  out.showTime = server.hasSeconds;
-  out.showSessions = false;
+  out.showTime = server.hasRows;
+  out.showSessions = server.hasRows;
 }
 
 void makeListRow(const MergedBook& book, const uint32_t index, const bool hasClockChip, rsf::ListRow& out) {

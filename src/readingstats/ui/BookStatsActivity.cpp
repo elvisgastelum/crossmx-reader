@@ -9,7 +9,6 @@
 
 #include "MappedInputManager.h"
 #include "readingstats/StatsCache.h"
-#include "readingstats/sync/StatsPull.h"
 
 namespace rsf = readingstats::finished;
 
@@ -20,8 +19,9 @@ namespace {
 constexpr uint16_t kChartHeight = 130;
 
 // Merges the book at bookIndex with the server cache. Returns nullptr, or the error state.
-// Heap: for a local book, the 3 KB Activity, then one 1.4 KB BookActivity for the week chart;
-// for a SERVER_ROW book, the 3.4 KB ServerBooks while loadServerBooks' blocks are allocated.
+// Heap: for a local book, the 3 KB Activity freed, the Summary + DeviceBooks block (about 3.4 KB)
+// freed, then one 1.4 KB BookActivity for the chart; for a SERVER_ROW book, the 3.2 KB ServerBooks
+// while loadServerBooks' blocks are allocated.
 const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, StatsMerge::Scope& scope) {
   scope = StatsMerge::Scope::THIS_DEVICE;
   if ((bookIndex & StatsMerge::SERVER_ROW) != 0) {

@@ -40,6 +40,15 @@ enum class Scope : uint8_t { THIS_DEVICE, ALL_DEVICES };
 // tr() text of the scope line each screen shows.
 const char* scopeText(Scope scope);
 
+// The other-device rule of build(), shared with StatsMerge.
+// True when the cached summary's device list is whole (devicesTotal, devicesSkipped): only then can
+// a view be ALL_DEVICES.
+bool wholeDeviceList(const statsParsers::Summary& summary, uint8_t devicesSkipped);
+// The summary slot (0 .. MAX_DEVICES - 1) of an other-device record's id, or -1 when the record is
+// never added: an empty id, ownId or the shared session id (either case), or an id the summary
+// does not list. A caller adds each slot once.
+int countedSlot(const statsParsers::Summary& summary, const char* id, const char* ownId);
+
 // About 0.5 KB: allocate it.
 struct View {
   Scope scope = Scope::THIS_DEVICE;
