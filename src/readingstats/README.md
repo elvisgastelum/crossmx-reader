@@ -50,7 +50,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:53`) | 1 | Rebuilt from the session log on the next stats screen or sleep. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:69`) | 1 | All Devices shows "Not synced yet" until Refresh. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:78`) | 3 | All Devices shows "Not synced yet" until Refresh. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); until Refresh Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:44`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 
@@ -126,6 +126,13 @@ never a real one.
    a "Minutes per Week" chart; Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 100%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
+   With a test account where another device read a finished book: press
+   Refresh on All Devices, then open Finished Books. Expected: it says "All
+   Devices", and the book's time is this device's plus the other device's,
+   not the larger of the two; Book Stats sessions are the sum. Read only on
+   this device, then reopen Finished Books without Refresh: the new minutes
+   are added once. Failure signs: the larger figure shown, the new minutes
+   counted twice or not at all, "All Devices" missing after Refresh.
 10. **Stats on Sleep Screen.** Settings > Display > Sleep Screen lists the
     upstream modes, then Statistics, Custom + Statistics and Cover + Statistics.
     Choose Statistics, then sleep. Expected: today's reading, streak, averages

@@ -148,6 +148,15 @@ const char* scopeText(const Scope scope) {
   return scope == Scope::ALL_DEVICES ? tr(STR_RS_SCOPE_ALL_DEVICES) : tr(STR_RS_SCOPE_THIS_DEVICE);
 }
 
+bool wholeDeviceList(const statsParsers::Summary& summary, const uint8_t devicesSkipped) {
+  return devicesSkipped == 0 && summary.devicesTotal <= summary.deviceCount;
+}
+
+int countedSlot(const statsParsers::Summary& summary, const char* id, const char* ownId) {
+  if (id == nullptr || excludedId(id, ownId)) return -1;
+  return listedSlot(summary, id);
+}
+
 void build(const StatsCache::Summary& local, const int32_t today, const Server& server, View& out) {
   out = View{};
   out.sessions = local.sessions;
@@ -165,7 +174,7 @@ void build(const StatsCache::Summary& local, const int32_t today, const Server& 
   }
 
   const statsParsers::Summary* summary = server.summary;
-  if (summary == nullptr || server.devicesSkipped > 0 || summary->devicesTotal > summary->deviceCount) return;
+  if (summary == nullptr || !wholeDeviceList(*summary, server.devicesSkipped)) return;
   out.scope = Scope::ALL_DEVICES;
 
   DaySet joined = own;
@@ -180,9 +189,7 @@ void build(const StatsCache::Summary& local, const int32_t today, const Server& 
   for (size_t i = 0; i < server.deviceCount && server.readDevice != nullptr && server.scratch != nullptr; i++) {
     statsParsers::DeviceStats& device = *server.scratch;
     if (!server.readDevice(i, device)) continue;
-    const char* id = device.device.id;
-    if (excludedId(id, server.ownId)) continue;
-    const int slot = listedSlot(*summary, id);
+    const int slot = countedSlot(*summary, device.device.id, server.ownId);
     if (slot < 0 || (claimed >> slot) & 1u) continue;
     claimed |= 1u << slot;
     addDevice(out, today, device, joined);
