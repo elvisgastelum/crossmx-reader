@@ -80,9 +80,9 @@ are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 
 The final pull request into `develop` copies this list. Run it on the X4
 (`default`) and the X4 Pro (`x4pro`). The X3 shares the `default` image but is
-untested. Only the X4 Pro has a clock chip (BM8563); the X4 has none, so it
-shows no clock-based figures until Wi-Fi has set the time, and it never shows
-the header clock or date. Steps that need a sync account use a test account,
+untested; it has a DS3231 clock chip. The X4 Pro has a clock chip (BM8563);
+the X4 has none, so the X4 never shows Reading Rhythm, the Today figures, the
+header clock or the date, also after Wi-Fi has set the time. Steps that need a sync account use a test account,
 never a real one.
 
 1. **Home row.** Home > "Reading Statistics" ("Estadísticas de lectura"),
@@ -99,16 +99,17 @@ never a real one.
    opens; tabs keep their order. Failure signs: five tabs, a tap one tab off,
    a blank or wrong icon.
 4. **Menu.** Expected rows: This Device, All Devices, Reading Rhythm, Finished
-   Books, Stats on Sleep Screen. On the X4 before Wi-Fi has set the time,
-   Reading Rhythm is hidden. Failure signs: Rhythm shown with no clock, a row
+   Books, Stats on Sleep Screen. The X4 always hides Reading Rhythm and shows
+   four rows. Failure signs: Rhythm shown with no clock, a row
    cut off in Spanish.
 5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
    close it. Expected: This Device shows Sessions +1 and Pages Turned +20.
    Open and close a book within 10 s: no new session. Failure signs: back turns
    counted, fast taps counted twice, a session from a short open.
 6. **This Device.** Expected: Today, 7-Day Avg, streak, a "Last 7 Days" chart
-   and the totals. With no time set (X4 after a cold boot): the Today rows and
-   the chart are hidden and the "Clock not set" note shows. With no sessions:
+   and the totals. On the X4 (no clock chip): the Today rows and the chart are
+   hidden, and the "Clock not set" note shows when sessions were logged without
+   a date. On the X4 Pro the note shows only while the chip has no date yet. With no sessions:
    "No reading sessions yet. Open a book to start." Failure signs: a wrong
    weekday under a bar, Today not updating after step 5.
 7. **All Devices.** Without a sync account: "Sync is not set up…", and the
@@ -117,7 +118,7 @@ never a real one.
    Wi-Fi is off again afterwards. With Wi-Fi out of range: "Sync failed.
    Showing saved data…". Failure signs: a hang or blank screen after Refresh,
    Wi-Fi left on, no way back from the settings screen.
-8. **Reading Rhythm** (X4 Pro, or X4 after Wi-Fi time). Expected: a reader
+8. **Reading Rhythm** (X4 Pro only). Expected: a reader
    type with a percentage, Time of Day rows, a Day of Week chart and a last page
    with a 12-week calendar and the streak. Failure signs: the calendar not on
    the last page, a wrong today marker.
