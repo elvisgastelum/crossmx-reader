@@ -43,6 +43,13 @@ bool save(const Style style) {
   return file.close() && written;
 }
 
+void keepStatsWithSleepImage(const uint8_t sleepScreen) {
+  const Style stored = load();
+  const Style wanted = styleForSleepImage(sleepScreen, stored);
+  // On a failed write the old style stays: the image is set, the stats page may still show.
+  if (wanted != stored && !save(wanted)) LOG_ERR("RSSLP", "Cannot keep stats with the sleep image");
+}
+
 const char* styleName(const Style style) {
   switch (style) {
     case Style::Full:
