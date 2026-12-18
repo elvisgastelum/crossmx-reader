@@ -52,9 +52,11 @@ void ReadingStatsMenuActivity::activateIndex(const int index) {
     case MenuRow::Rhythm:
       child = RhythmActivity::create(renderer, mappedInput);
       break;
-    default:
+    case MenuRow::FinishedBooks:
       child = FinishedBooksActivity::create(renderer, mappedInput);
       break;
+    default:
+      return;
   }
   if (child) {
     startActivityForResult(std::move(child), nullptr);
@@ -113,7 +115,7 @@ void ReadingStatsMenuActivity::buildScreen(UiScreen& screen) {
     item.actionValue = static_cast<int16_t>(i);
   }
 
-  // Row heights come from the theme (40 px, 60 px with a subtitle), not the design preview.
+  // Row heights come from the theme, not the design preview.
   fui::ListProps props;
   props.items = rows;
   props.count = count;
