@@ -21,13 +21,15 @@ class SyncRequest;
 // (counters/*, only changed snapshots), then the GETs: summary, overview, activity and the
 // activity of up to MAX_BOOKS local books, most recently read first. The client uses
 // StatsSyncClient::Mode::REFRESH, so endpoints marked unsupported are tried again and a
-// success clears their mark; sleep sync keeps skipping them. After two failed GETs in a row
-// the rest are not sent.
+// success clears their mark; sleep sync keeps skipping them. After a 401, a failed cache
+// write, or two GETs in a row without a usable answer (a 404 does not count), the rest are
+// not sent.
 //
 // Each section of the cache is replaced only by a successful GET of its own endpoint. A
 // failed GET keeps the section from the last refresh, and a failed refresh keeps every
 // section. A book the server answers 404 for (it does not know it), or one no longer among the
-// MAX_BOOKS most recently read, is dropped.
+// MAX_BOOKS most recently read, is dropped; when the local stats cache cannot be read, every cached book
+// is kept.
 //
 // File PATH, written as TEMP_PATH and moved over the old one (Storage.replaceFile). After a
 // power loss between the two moves, BACKUP_PATH is read. Little-endian:

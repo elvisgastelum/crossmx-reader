@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "SessionLogReader.h"
+#include "StatsCache.h"
 #include "StatsParsers.h"
 #include "StatsPull.h"
 #include "StatsSyncClient.h"
@@ -434,6 +435,29 @@ TEST_F(StatsPullTest, UnknownBookIsDropped) {
   auto book = std::make_unique<statsParsers::BookActivity>();
   EXPECT_FALSE(StatsPull::findBookActivity(DOC_B, *book));
   EXPECT_TRUE(StatsPull::findBookActivity(DOC_A, *book));
+}
+
+TEST_F(StatsPullTest, UnreadableLocalCacheKeepsTheBooks) {
+  writeLog();
+  fullRefresh();
+  // The local stats cache is gone and its rebuild cannot be written: no book list to ask for.
+  fake::files.erase(StatsCache::PATH);
+  fake::failReplace = true;
+  replyProbe();
+  replySessions();
+  fakehttp::reply(200, fixture("get/summary.json"));
+  fakehttp::reply(200, fixture("get/overview.json"));
+  fakehttp::reply(200, fixture("get/activity.json"));
+  EXPECT_EQ(runRefresh(), State::OK);
+  ASSERT_FALSE(Storage.exists(StatsCache::PATH));
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fakehttp::requests.size(), 5u);
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.bookCount, 2u);
+  auto book = std::make_unique<statsParsers::BookActivity>();
+  EXPECT_TRUE(StatsPull::findBookActivity(DOC_A, *book));
+  EXPECT_TRUE(StatsPull::findBookActivity(DOC_B, *book));
 }
 
 TEST_F(StatsPullTest, OtherVersionReadsAsNoCacheAndIsRebuilt) {

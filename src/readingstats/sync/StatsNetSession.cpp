@@ -30,8 +30,10 @@ bool tryJoin(const WifiCredential& network) {
   return false;
 }
 
-// A copy of the join in main.cpp joinWifiForSleep, without its scan and battery check: keep
-// the two in step. A manual Refresh tries the last network used, then the first other saved one.
+// The join steps of main.cpp joinWifiForSleep (mode, scan and sort method, 10 s per network):
+// keep them in step. It has no scan, battery check, popup or once-per-sleep latch, and the
+// caller's WifiPowerSaveGuard does the job of its setSleep(false). It tries the last network
+// used, then the first other saved one.
 bool joinWifi() {
   WIFI_STORE.loadFromFile();
   const std::string last = WIFI_STORE.getLastConnectedSsid();
