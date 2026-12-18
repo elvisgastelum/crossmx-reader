@@ -8,12 +8,13 @@
 #include "StatsSyncClient.h"
 #include "readingstats/StatsMath.h"
 
-// Bounded readers for the account-wide stats GETs (crosspoint-sync docs/API.md). Each fetch sends
-// one GET through StatsSyncClient::get with its own filter, nesting limit and body cap, then copies
-// the kept fields into a fixed-size struct the caller owns. The parsed JSON lives on the heap only
-// inside the call and takes about the endpoint's *_MAX_HEAP at most (plus a small header per
-// block): past it the parse fails.
-// Activity is about 3 KB and BookActivity about 1.4 KB, too big for a small task stack.
+// Bounded readers for the stats GETs (crosspoint-sync docs/API.md): the account-wide ones and
+// one other device's snapshot. Each fetch sends one GET through StatsSyncClient::get with its own
+// filter, nesting limit and body cap, then copies the kept fields into a fixed-size struct the
+// caller owns. The parsed JSON lives on the heap only inside the call and takes about the
+// endpoint's *_MAX_HEAP at most (plus a small header per block): past it the parse fails.
+// Activity is about 3 KB and BookActivity about 1.4 KB, too big for a small task stack;
+// DeviceStats is about 0.5 KB.
 //
 // Outcomes are the client's. A 200 whose body lacks a required field, or has it with the wrong
 // type, returns TRANSIENT like any other unusable answer: the caller keeps its data and retries.
@@ -35,12 +36,14 @@ constexpr size_t SUMMARY_MAX_BODY = 8 * 1024;
 constexpr size_t OVERVIEW_MAX_BODY = 4 * 1024;
 constexpr size_t ACTIVITY_MAX_BODY = 32 * 1024 - 1;
 constexpr size_t BOOK_ACTIVITY_MAX_BODY = 32 * 1024 - 1;
+constexpr size_t DEVICE_STATS_MAX_BODY = 32 * 1024 - 1;
 // Heap for one parsed answer: ArduinoJson pools and copied strings. TLS stays open while it parses,
 // and SyncRequest::ready() asks for only 40 KB free before the handshake.
 constexpr size_t SUMMARY_MAX_HEAP = 8 * 1024;
 constexpr size_t OVERVIEW_MAX_HEAP = 8 * 1024;
 constexpr size_t ACTIVITY_MAX_HEAP = 16 * 1024;
 constexpr size_t BOOK_ACTIVITY_MAX_HEAP = 16 * 1024;
+constexpr size_t DEVICE_STATS_MAX_HEAP = 16 * 1024;
 
 // Server ids and names are cut to these sizes; names at a UTF-8 character boundary.
 constexpr size_t DEVICE_ID_SIZE = 33;
@@ -54,6 +57,8 @@ constexpr size_t MAX_BOOK_DAYS = 64;
 // bitmap fits OVERVIEW_HISTORY_BYTES.
 constexpr uint16_t MAX_OVERVIEW_DAYS = 365;
 constexpr size_t OVERVIEW_HISTORY_BYTES = (MAX_OVERVIEW_DAYS + 7) / 8;
+// Per-day seconds kept for each other device: 12 weeks, one heat map.
+constexpr size_t DEVICE_DAYS = 84;
 
 struct Device {
   char id[DEVICE_ID_SIZE];
@@ -143,6 +148,23 @@ struct BookActivity {
   BookDay days[MAX_BOOK_DAYS];
 };
 
+// One device's raw snapshot from GET /api/v1/stats/global?device_id=&since=. Required: a devices[]
+// entry whose device_id matches the one asked for, with a stats object holding sessions and
+// seconds. Days with a malformed "date" are skipped.
+struct DeviceStats {
+  Device device;  // id, name and updated_at of the matching entry
+  uint32_t sessions;
+  uint32_t seconds;
+  uint32_t pages;
+  uint32_t serverCompleted;  // the device's completed count; never shown in place of the local rule
+  uint32_t tod[StatsMath::TIME_OF_DAY_COUNT];
+  uint32_t dow[7];
+  // The newest valid day of stats.daily (days since 2000-01-01, the device's local dates);
+  // StatsMath::NO_DAY when it has none. daySeconds[N] is day lastDay - N; older days are dropped.
+  int32_t lastDay;
+  uint32_t daySeconds[DEVICE_DAYS];
+};
+
 // utcOffsetMinutes: local time minus UTC, as StatsMath::utcOffsetMinutesAt gives it. The query's
 // tz is its negation (JavaScript getTimezoneOffset), clamped to -840..720.
 StatsSyncClient::Outcome fetchSummary(StatsSyncClient& client, Summary& out);
@@ -151,6 +173,12 @@ StatsSyncClient::Outcome fetchActivity(StatsSyncClient& client, int16_t utcOffse
 // A document that is not a valid server key sends nothing and returns TRANSIENT.
 StatsSyncClient::Outcome fetchBookActivity(StatsSyncClient& client, const char* document, int16_t utcOffsetMinutes,
                                            BookActivity& out);
+// deviceId: a server device id, sent percent-encoded. since: Unix seconds; when not 0 the server
+// lists only the days uploaded at or after it, which keeps the body small (the totals are whole
+// either way, docs/API.md). 0 sends no since. An answer without the device returns NOT_FOUND: the
+// device has no snapshot. An empty or over-long id sends nothing and returns TRANSIENT.
+StatsSyncClient::Outcome fetchDeviceStats(StatsSyncClient& client, const char* deviceId, uint32_t since,
+                                          DeviceStats& out);
 
 }  // namespace statsParsers
 
