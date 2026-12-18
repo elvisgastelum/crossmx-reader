@@ -189,6 +189,53 @@ TEST_F(SleepStatsTest, OutOfRangeOptionKeepsBoth) {
   EXPECT_EQ(Style::CustomBand, choice.style);
 }
 
+// RST-49: "Set as sleep screen" keeps the stats band with the picked image.
+TEST_F(SleepStatsTest, StatisticsBecomesCustomStatisticsOnASleepImage) {
+  for (uint8_t mode = 0; mode < SleepStats::kFirstModeWithoutStats; mode++) {
+    const Style result = SleepStats::styleForSleepImage(mode, Style::Full);
+    EXPECT_EQ(Style::CustomBand, result) << int(mode);
+    EXPECT_EQ(SleepStats::kCustomStatsOption, SleepStats::optionFor(kCustom, result)) << int(mode);
+  }
+}
+
+TEST_F(SleepStatsTest, CoverStatisticsBecomesCustomStatisticsOnASleepImage) {
+  for (uint8_t mode = 0; mode < SleepStats::kFirstModeWithoutStats; mode++) {
+    EXPECT_EQ(Style::CustomBand, SleepStats::styleForSleepImage(mode, Style::CoverBand)) << int(mode);
+  }
+}
+
+TEST_F(SleepStatsTest, CustomStatisticsStaysOnASleepImage) {
+  EXPECT_EQ(Style::CustomBand, SleepStats::styleForSleepImage(kCustom, Style::CustomBand));
+}
+
+TEST_F(SleepStatsTest, UpstreamModesKeepTheirOffStyle) {
+  for (uint8_t mode = 0; mode < SleepStats::kUpstreamModeCount; mode++) {
+    const Style result = SleepStats::styleForSleepImage(mode, Style::Off);
+    EXPECT_EQ(Style::Off, result) << int(mode);
+    EXPECT_EQ(kCustom, SleepStats::optionFor(kCustom, result)) << int(mode);
+  }
+}
+
+// Quick Resume, or a JPEG picked in a transparent mode: the image shows as plain
+// Custom, even with a style left behind by the web settings page.
+TEST_F(SleepStatsTest, ModesThatSkipTheStatsHookClearAStyleLeftBehind) {
+  for (uint8_t mode = kQuickResume; mode <= kCoverTransparent; mode++) {
+    for (const Style style : {Style::Full, Style::CoverBand, Style::CustomBand}) {
+      const Style result = SleepStats::styleForSleepImage(mode, style);
+      EXPECT_EQ(Style::Off, result) << int(mode);
+      EXPECT_EQ(kCustom, SleepStats::optionFor(kCustom, result)) << int(mode);
+    }
+  }
+}
+
+TEST_F(SleepStatsTest, OutOfRangeSleepScreenGivesPlainCustom) {
+  for (const uint8_t sleepScreen : {SleepStats::kUpstreamModeCount, uint8_t(255)}) {
+    for (const Style style : {Style::Off, Style::Full, Style::CoverBand, Style::CustomBand}) {
+      EXPECT_EQ(Style::Off, SleepStats::styleForSleepImage(sleepScreen, style)) << int(sleepScreen);
+    }
+  }
+}
+
 TEST_F(SleepStatsTest, WithAClockTheDatedFiguresAndTheBookAppear) {
   const auto summary = sampleSummary();
   const FullPage page = fill(*summary, true, kToday, "The Quiet Harbor", 64);

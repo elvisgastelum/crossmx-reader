@@ -135,9 +135,14 @@ never a real one.
     without an open book). Try a book without a cover ("No cover for this
     book…"), no custom image ("No custom sleep image…"), no open book, and an
     upstream mode such as Dark (the upstream sleep screen again). The row shows
-    the chosen option after leaving and reopening Settings. Failure signs: a
-    gray or missing band, ghosting, a double refresh, the upstream sleep screen
-    when stats were chosen.
+    the chosen option after leaving and reopening Settings. Then choose
+    Statistics, open an image in the file browser and use "Set as sleep
+    screen": the row shows Custom + Statistics and the next sleep shows that
+    image with the band; repeat from Cover + Statistics. From Dark, "Set as
+    sleep screen" gives Custom as upstream. Failure signs: a gray or missing
+    band, ghosting, a double refresh, the upstream sleep screen when stats were
+    chosen, the stats page or the cover instead of the picked image after "Set
+    as sleep screen".
 11. **Sync upload** (test account). Read, then sleep with sync on. Expected on
     the serial log: `[RSU] Stats upload after sessions: outcome=N` before
     `[SYNC] Bookmarks and reading sessions done`. With no account: "Sync
