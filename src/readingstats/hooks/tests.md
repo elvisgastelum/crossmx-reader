@@ -9,3 +9,7 @@ The line format is pinned by `test/reading_stats/log_contract/SessionLogContract
 If that test fails, any hook that reads the log must be updated to match.
 
 This file is Markdown and is not compiled, so firmware output is unaffected.
+
+| File | Line | Why |
+| --- | --- | --- |
+| test/CMakeLists.txt | 109 | Adds the reading-stats host tests under `test/reading_stats/`. |
