@@ -802,7 +802,9 @@ void SleepActivity::onEnter() {
   // cannot be drawn, keeps them.
   switch (readingstats::SleepStats::load()) {
     case readingstats::SleepStats::Style::Full:
-      if (readingstats::drawSleepStyleFull(renderer)) return renderer.displayBuffer(kSleepClean);
+      if (readingstats::drawSleepStyleFull(renderer, [this] { renderBlankSleepScreen(); })) {
+        return renderer.displayBuffer(kSleepClean);
+      }
       break;
     default:
       break;

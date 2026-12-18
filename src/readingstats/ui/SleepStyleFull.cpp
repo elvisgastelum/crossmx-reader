@@ -113,7 +113,8 @@ void drawPage(const GfxRenderer& renderer, const FullPage& page) {
 
 }  // namespace
 
-bool drawSleepStyleFull(GfxRenderer& renderer) {
+bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& cleanScreen) {
+  // Usually reads only the session just flushed; a rebuild reads the whole log.
   // update() frees its own work memory before the page data is allocated.
   if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
     LOG_ERR("RSSLP", "Stats cache update failed");
@@ -146,6 +147,7 @@ bool drawSleepStyleFull(GfxRenderer& renderer) {
   SleepStats::fillFullPage(work->summary, hasClock, StatsMath::today(hasClock, readingSessionLog::clockNow()),
                            title.c_str(), progress, work->page);
 
+  cleanScreen();
   renderer.clearScreen();
   drawPage(renderer, work->page);
   return true;

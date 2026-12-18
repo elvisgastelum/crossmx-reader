@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "components/OptionPopup.h"
 #include "readingstats/SleepStats.h"
 
 class GfxRenderer;
@@ -12,10 +13,10 @@ class MappedInputManager;
 namespace readingstats {
 
 // "Stats on Sleep Screen" row at the bottom of the Reading Stats menu. The
-// menu only forwards to it. Confirm opens a popup with Off / Full / Cover +
-// band, the stored choice highlighted, and a note that the choice replaces the
-// Sleep Screen setting. Confirm there stores the choice in SleepStats::PATH;
-// Back closes it unchanged.
+// menu only forwards to it. Confirm opens an OptionPopup with the choices, the
+// stored one highlighted, and a note that a choice replaces the Sleep Screen
+// setting. Selecting a choice stores it in SleepStats::PATH; Back closes the
+// popup unchanged.
 class SleepOptionRow {
  public:
   // Reads the stored choice once.
@@ -27,22 +28,18 @@ class SleepOptionRow {
   const char* value() const { return nullptr; }
   bool canActivate() const { return true; }
   void activate();
-  // Loop task. True when the pass had input for the open popup; the menu then
-  // skips its own handling and requests a render.
+  // Loop task. True when the pass had input for the open popup, or the popup
+  // just closed; the menu then skips its own handling and requests a render.
   bool handleInput(MappedInputManager& input);
-  // Render task. True while the popup is open; it draws only when its content
-  // changed, so a render request without a change refreshes nothing.
+  // Render task. True while the popup is open. The menu requests a render for
+  // every input pass, so the popup draws only when it changed.
   bool render(GfxRenderer& renderer, MappedInputManager& input);
 
  private:
   // Shared by the loop task (input) and the render task (drawing).
   std::atomic<uint8_t> style;
-  std::atomic<bool> open{false};
-  std::atomic<uint8_t> cursor{0};  // highlighted choice while the popup is open
-  std::atomic<bool> opened{false};  // set by activate(): draw even an unchanged cursor
-  // Render task only: the cursor last drawn, or kNotDrawn.
-  static constexpr int kNotDrawn = -1;
-  int drawnCursor = kNotDrawn;
+  std::atomic<bool> dirty{false};
+  OptionPopup popup;
 };
 
 }  // namespace readingstats
