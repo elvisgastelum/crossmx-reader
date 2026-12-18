@@ -13,6 +13,8 @@
 // does not fit PagedStatsView or BarChart, so this activity draws it on the last
 // page; a placeholder item taller than any page reserves that page in the view.
 // Needs a clock chip: without one the screen shows only the clock note.
+// With the summary and overview in the server cache it shows all devices
+// (StatsMerge); a line at the top states the scope.
 class RhythmActivity final : public Activity {
  public:
   // nullptr when out of memory.
@@ -42,7 +44,9 @@ class RhythmActivity final : public Activity {
   int8_t todayCell_ = -1;
   char shareText_[96] = {};
   char streakText_[64] = {};
-  bool hasGrid_ = false;  // content loaded, so the view's last page is the grid
-  bool laidOut_ = false;  // the view has rendered once, so its page count is known
+  const char* scopeText_ = nullptr;  // tr() text
+  char readingDaysValue_[12] = {};   // empty: no Reading Days line
+  bool hasGrid_ = false;             // content loaded, so the view's last page is the grid
+  bool laidOut_ = false;             // the view has rendered once, so its page count is known
 };
 #endif
