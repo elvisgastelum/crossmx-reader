@@ -16,11 +16,11 @@ same entry as a tab; see [cover_grid.md](cover_grid.md).
 | src/activities/home/HomeActivity.h | 83 | Adds the row flag to `indexToMenuItem`. |
 | src/activities/home/HomeActivity.h | 92 | Maps the index after the optional slot to `READING_STATS`. |
 | src/activities/home/HomeActivity.h | 106 | Declares `onReadingStatsOpen()`. |
-| src/activities/home/HomeActivity.cpp | 39 | Counts the row in `getMenuItemCount`. |
-| src/activities/home/HomeActivity.cpp | 304 | Passes the row flag when Home selects its initial row. |
-| src/activities/home/HomeActivity.cpp | 372 | Passes the row flag and opens the menu on Confirm. |
-| src/activities/home/HomeActivity.cpp | 610 | Adds the row label and icon before File Transfer. |
-| src/activities/home/HomeActivity.cpp | 662 | Defines `onReadingStatsOpen()`. |
+| src/activities/home/HomeActivity.cpp | 42 | Counts the row in `getMenuItemCount`. |
+| src/activities/home/HomeActivity.cpp | 307 | Passes the row flag when Home selects its initial row. |
+| src/activities/home/HomeActivity.cpp | 375 | Passes the row flag and opens the menu on Confirm. |
+| src/activities/home/HomeActivity.cpp | 625 | Adds the row label and icon before File Transfer. |
+| src/activities/home/HomeActivity.cpp | 691 | Defines `onReadingStatsOpen()`. |
 
 ## Order
 
