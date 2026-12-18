@@ -120,7 +120,8 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
     LOG_ERR("RSSLP", "Stats cache update failed");
     return false;
   }
-  // Summary (about 4.5 KB) and page text on the heap, freed before the panel refresh.
+  // Summary (about 4.5 KB) and page text on the heap: held through the clean
+  // refresh, freed before the page refresh.
   struct Work {
     StatsCache::Summary summary;
     FullPage page;
