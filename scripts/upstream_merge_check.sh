@@ -3,7 +3,7 @@
 # See docs/fork-upstream.md. Nothing here pushes; upstream is only fetched.
 #
 #   scripts/upstream_merge_check.sh base                 print the upstream commit HEAD is built on
-#   scripts/upstream_merge_check.sh tests                hook checker, strings test, reading-stats CTest
+#   scripts/upstream_merge_check.sh tests                hook checker, strings test, reading-stats and full CTest
 #   scripts/upstream_merge_check.sh board [--flag-off-only] <env> [<sha>]
 #                                    build <env> and <env>-rs-off, size check vs upstream <env> at <sha>
 #   scripts/upstream_merge_check.sh size-check <base.bin> <rs-off.bin>
@@ -161,6 +161,8 @@ cmd_tests() {
   cmake -S test -B "$build_dir" "${generator[@]+"${generator[@]}"}" -DCMAKE_BUILD_TYPE=Release >/dev/null || return 1
   cmake --build "$build_dir" >/dev/null || return 1
   ctest --test-dir "$build_dir/reading_stats" --output-on-failure --no-tests=error || return 1
+  echo "== full host test suite"
+  ctest --test-dir "$build_dir" --output-on-failure --no-tests=error || return 1
 }
 
 # board [--flag-off-only] <env> [<upstream-sha>]: flag on, flag off, and the

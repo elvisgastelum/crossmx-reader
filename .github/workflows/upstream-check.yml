@@ -1,29 +1,29 @@
-# Fork-owned checks for crossmx-reader. ci.yml stays as upstream ships it; this
-# workflow adds only what the fork needs. See docs/fork-upstream.md.
+# Fork-owned checks for crossmx-reader, run by hand only: after a manual upstream
+# merge, and before cutting a release candidate for hardware tests. ci.yml stays
+# as upstream ships it but is disabled on the fork. See docs/fork-upstream.md.
 # Nothing here pushes: upstream is fetched read-only.
 name: Fork checks
 
 on:
-  push:
-    branches: [develop]
-  pull_request:
-  schedule:
-    # Mondays 06:00 UTC: test-merge upstream into the fork.
-    - cron: '0 6 * * 1'
   workflow_dispatch:
+    inputs:
+      upstream_merge:
+        description: 'Also test-merge the latest upstream release tag and upstream develop'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: fork-checks-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: fork-checks-${{ github.workflow }}-${{ github.ref }}
+  # Every run is started by hand: queue a second run instead of cancelling the first.
+  cancel-in-progress: false
 
 jobs:
-  # Flag off and the same upstream env at the upstream base; fails when
+  # Flag on, flag off and the same upstream env at the upstream base; fails when
   # the flag-off firmware.bin grows past the limit in src/readingstats/hooks/i18n.md.
   size-check:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -72,14 +72,12 @@ jobs:
           uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
           ~/.platformio/penv/bin/pio --version
 
-      # ci.yml already builds the flag-on envs and reports their size.
-      - name: Build flag off and upstream, then check size
+      - name: Build flag on, flag off and upstream, then check size
         env:
           ENV_NAME: ${{ matrix.env }}
-        run: scripts/upstream_merge_check.sh board --flag-off-only "$ENV_NAME"
+        run: scripts/upstream_merge_check.sh board "$ENV_NAME"
 
   tests:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -91,14 +89,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build zlib1g-dev
 
-      - name: Hook checker, strings test and reading-stats host tests
+      # ci.yml is disabled on the fork, so this also runs the full host suite.
+      - name: Hook checker, strings test and host tests
         run: scripts/upstream_merge_check.sh tests
 
-  # Weekly early warning: merge the latest upstream release tag, and separately
-  # upstream develop, into copies of this branch in the runner, then run every
-  # check on each result. schedule always uses the default branch's copy.
+  # Only with the upstream_merge input: merge the latest upstream release tag, and
+  # separately upstream develop, into copies of this branch in the runner, then
+  # run every check on each result.
   upstream-merge:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: inputs.upstream_merge
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:

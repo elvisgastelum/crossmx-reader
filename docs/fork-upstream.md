@@ -21,40 +21,62 @@ With the push URL set to `no-push`, a mistaken `git push upstream` fails.
 
 ## Which upstream ref the fork follows
 
-Fork `develop` merges each upstream release tag. A weekly check also
-test-merges upstream `develop` as an early warning, so breakage shows up before
-the next release.
+Fork `develop` merges each upstream release tag. A manual run of the fork
+checks with `upstream_merge` also test-merges upstream `develop`, as an early
+warning before the next release.
 
 ## Fork checks
 
-`.github/workflows/ci.yml` is the upstream workflow and is not edited. It already
-builds every board and runs the host tests. The fork-owned workflow
-`.github/workflows/upstream-check.yml` adds only what the fork needs. Its logic
-lives in `scripts/upstream_merge_check.sh`, so every check also runs locally.
+CI runs only by hand. On the fork, the upstream workflows that run on every
+pull request are disabled in the repository settings, not in their files, so
+upstream merges stay free of conflicts:
 
-On a push to `develop`, on every pull request and on `workflow_dispatch`:
+- `CI (build)` (`.github/workflows/ci.yml`)
+- `PR Formatting` (`.github/workflows/pr-formatting-check.yml`)
+- `PR firmware links` (`.github/workflows/pr-firmware-links.yml`, which runs
+  after `CI (build)`)
 
-- **size-check** (X4 `default` and X4 Pro `x4pro`): builds the flag-off env
-  (`default-rs-off`, `x4pro-rs-off`) and the same upstream env at the upstream
-  base, prints flash, RAM and image size for each, and runs the size check.
-  `ci.yml` already builds the flag-on envs and reports their size.
+With `CI (build)` off, its `clang-format` and `cppcheck` jobs run nowhere on the
+fork. Run them locally before a pull request (`bin/clang-format-fix`,
+`pio check`), or turn the workflow back on:
+`gh workflow enable "CI (build)" --repo elvisgastelum/crossmx-reader`.
+The release workflows were already manual or release-triggered and stay on.
+
+The fork-owned workflow `.github/workflows/upstream-check.yml` (`Fork checks`)
+runs only on `workflow_dispatch`. Its logic lives in
+`scripts/upstream_merge_check.sh`, so every check also runs locally. Run it:
+
+- after merging upstream into a fork branch by hand, to check that everything
+  still works;
+- before cutting a release candidate with `Compile Release Candidate`
+  (`release_candidate.yml`) for a hardware test.
+
+```sh
+gh workflow run "Fork checks" --repo elvisgastelum/crossmx-reader --ref <branch>
+gh workflow run "Fork checks" --repo elvisgastelum/crossmx-reader --ref <branch> -f upstream_merge=true
+```
+
+Every run does:
+
+- **size-check** (X4 `default` and X4 Pro `x4pro`): builds the flag-on env, the
+  flag-off env (`default-rs-off`, `x4pro-rs-off`) and the same upstream env at
+  the upstream base. It prints flash, RAM and image size for each, and runs the
+  size check.
 - **tests**: runs `scripts/check_crossmx_hooks.sh`, the strings test
-  (`test/test_crossmx_strings.py`) and the `reading_stats` host tests.
+  (`test/test_crossmx_strings.py`), the `reading_stats` host tests and then the
+  full host test suite.
 
-On the weekly schedule (Mondays 06:00 UTC) and on `workflow_dispatch`:
+With the `upstream_merge` input set:
 
 - **upstream-merge**: merges the latest upstream release tag, and separately
-  upstream `develop`, into a copy of the checked-out branch inside the runner.
-  It then runs all the checks above on each result, with the flag-on builds
-  included. On a conflict or a failed check it opens an
-  issue titled "Upstream merge check failed" on this fork, or comments on the
-  open one. This job has `issues: write`; no job can push.
+  upstream `develop`, into a copy of the chosen branch inside the runner. It
+  then runs all the checks above on each result. On a conflict or a failed
+  check it opens an issue titled "Upstream merge check failed" on this fork, or
+  comments on the open one. This job has `issues: write`; no job can push.
 
-`schedule` always runs the workflow file on the default branch (`develop`).
-`workflow_dispatch` appears only after the file is on the default branch; then
-a manual run can pick any branch. So the scheduled run can be checked only after
-this workflow reaches `develop`. Scheduled runs also need Actions enabled on the
-fork.
+`workflow_dispatch` appears in the Actions tab and in `gh workflow run` only
+once the workflow file is on the default branch (`develop`). Until then, run
+the same checks locally (below).
 
 ### Size check rule
 
@@ -92,10 +114,10 @@ option.
 export PIO=~/.platformio/penv/bin/pio   # if pio is not on PATH
 
 scripts/upstream_merge_check.sh base          # upstream commit HEAD is built on
-scripts/upstream_merge_check.sh tests         # hook checker, strings test, host tests
+scripts/upstream_merge_check.sh tests         # hook checker, strings test, full host tests
 scripts/upstream_merge_check.sh board default # flag on/off + upstream build, size check
-scripts/upstream_merge_check.sh board --flag-off-only default   # what the size-check job runs
-scripts/upstream_merge_check.sh merge         # weekly test-merge, all checks
+scripts/upstream_merge_check.sh board --flag-off-only default   # flag off + upstream only
+scripts/upstream_merge_check.sh merge         # upstream test-merge, all checks
 scripts/upstream_merge_check.sh merge --only develop --skip-builds   # quick merge test
 ```
 
