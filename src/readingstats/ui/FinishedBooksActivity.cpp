@@ -15,6 +15,7 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "readingstats/StatsCache.h"
+#include "readingstats/StatsMerge.h"
 
 namespace fui = freeink::ui;
 namespace rsf = readingstats::finished;
@@ -33,18 +34,48 @@ struct BuildState {
   int currentYear;
   bool hasClockChip;
   uint32_t index;
+  StatsMerge::ServerBooks* server;  // nullptr: this device only
 };
+
+// First pass with server data: counts the finished books and marks the server books a local
+// book has, so the rows block is sized before it is allocated.
+struct CountState {
+  StatsMerge::ServerBooks* server;
+  size_t finished;
+};
+
+bool countBook(const StatsCache::Book& book, void* context) {
+  auto& s = *static_cast<CountState*>(context);
+  if (StatsMerge::claimLocal(*s.server, book)) s.finished++;
+  return true;
+}
+
+void addRow(BuildState& s, const StatsMerge::MergedBook& book, const uint32_t index) {
+  s.finished++;
+  if (s.currentYear > 0 && rsf::yearOfDay(book.book.finishDay) == s.currentYear) s.thisYear++;
+  rsf::ListRow row;
+  StatsMerge::makeListRow(book, index, s.hasClockChip, row);
+  s.count = rsf::insertNewestFirst(s.rows, s.count, s.capacity, row);
+}
 
 bool visitBook(const StatsCache::Book& book, void* context) {
   auto& s = *static_cast<BuildState*>(context);
   const uint32_t index = s.index++;
-  if (!book.finished) return true;
-  s.finished++;
-  if (s.currentYear > 0 && rsf::yearOfDay(book.finishDay) == s.currentYear) s.thisYear++;
-  rsf::ListRow row;
-  rsf::makeListRow(book, index, s.hasClockChip, row);
-  s.count = rsf::insertNewestFirst(s.rows, s.count, s.capacity, row);
+  StatsMerge::MergedBook merged;
+  StatsMerge::mergeBook(book, s.server != nullptr ? StatsMerge::find(*s.server, book.doc) : nullptr, nullptr, merged);
+  if (merged.finished) addRow(s, merged, index);
   return true;
+}
+
+// Books only the server knows go after the local ones, as SERVER_ROW | their index.
+void addServerOnlyRows(BuildState& s) {
+  for (size_t i = 0; i < s.server->count; i++) {
+    const StatsMerge::ServerBook& entry = s.server->books[i];
+    if (!entry.finished || entry.matched) continue;
+    StatsMerge::MergedBook merged;
+    StatsMerge::serverOnlyBook(entry, merged);
+    addRow(s, merged, StatsMerge::SERVER_ROW | static_cast<uint32_t>(i));
+  }
 }
 
 // Local calendar year, or 0 without a set clock.
@@ -74,6 +105,8 @@ void FinishedBooksActivity::loadRows() {
   size_t count = 0;
   const char* message = nullptr;
   char text[rsf::kSummaryBytes] = {};
+  std::unique_ptr<StatsMerge::ServerBooks> server;
+  size_t finished = 0;
 
   // update() frees its own work memory before the Summary is allocated.
   const bool updated = StatsCache::update() != StatsCache::UpdateResult::FAILED;
@@ -85,11 +118,24 @@ void FinishedBooksActivity::loadRows() {
   } else if (!cache || !StatsCache::load(*cache)) {
     LOG_ERR("RSFIN", "Stats cache unavailable");
     message = tr(STR_FILE_OPEN_FAILED);
-  } else if (cache->booksFinished == 0) {
-    message = tr(STR_RS_NO_FINISHED);
   } else {
-    const size_t wanted = cache->booksFinished < rsf::kMaxRows ? cache->booksFinished : rsf::kMaxRows;
-    cache.reset();  // about 4.5 KB back before the rows
+    finished = cache->booksFinished;
+    cache.reset();  // about 4.5 KB back before the server books and the rows
+    // About 3.4 KB, kept while the rows are built. Without it the list is this device's alone.
+    server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
+    if (server && !StatsMerge::loadServerBooks(*server)) server.reset();
+    CountState counted{server.get(), 0};
+    if (server && !StatsCache::forEachBook(&countBook, &counted)) {
+      LOG_ERR("RSFIN", "Stats cache books unreadable");
+      server.reset();
+      message = tr(STR_FILE_OPEN_FAILED);
+    } else if (server) {
+      finished = counted.finished + StatsMerge::serverOnlyFinished(*server);
+    }
+    if (message == nullptr && finished == 0) message = tr(STR_RS_NO_FINISHED);
+  }
+  if (message == nullptr) {
+    const size_t wanted = finished < rsf::kMaxRows ? finished : rsf::kMaxRows;
     // The largest free block, not the free total, decides: with less, keep fewer of the newest rows.
     size_t capacity = wanted;
     built = makeUniqueNoThrow<rsf::ListRow[]>(capacity);
@@ -102,7 +148,7 @@ void FinishedBooksActivity::loadRows() {
       LOG_INF("RSFIN", "Low memory: newest %u of %u finished rows", static_cast<unsigned>(capacity),
               static_cast<unsigned>(wanted));
     }
-    BuildState state{built.get(), capacity, 0, 0, 0, currentYear(), halClock.isAvailable(), 0};
+    BuildState state{built.get(), capacity, 0, 0, 0, currentYear(), halClock.isAvailable(), 0, server.get()};
     if (!built) {
       LOG_ERR("RSFIN", "OOM: %u finished rows", static_cast<unsigned>(capacity));
       message = tr(STR_MEMORY_ERROR);
@@ -110,19 +156,26 @@ void FinishedBooksActivity::loadRows() {
       LOG_ERR("RSFIN", "Stats cache books unreadable");
       built.reset();
       message = tr(STR_FILE_OPEN_FAILED);
-    } else if (state.count == 0) {
-      built.reset();
-      message = tr(STR_RS_NO_FINISHED);
     } else {
-      count = state.count;
-      rsf::formatSummary(text, sizeof(text), state.finished, state.thisYear, state.currentYear);
+      if (server) addServerOnlyRows(state);
+      if (state.count == 0) {
+        built.reset();
+        message = tr(STR_RS_NO_FINISHED);
+      } else {
+        count = state.count;
+        rsf::formatSummary(text, sizeof(text), state.finished, state.thisYear, state.currentYear);
+      }
     }
   }
+
+  const StatsMerge::Scope scope = server ? StatsMerge::Scope::ALL_DEVICES : StatsMerge::Scope::THIS_DEVICE;
+  server.reset();
 
   RenderLock lock;
   rows = std::move(built);
   rowCount = count;
   stateMessage = message;
+  scopeText = StatsMerge::scopeText(scope);
   memcpy(summary, text, sizeof(summary));
 }
 
@@ -164,6 +217,14 @@ void FinishedBooksActivity::buildScreen(UiScreen& screen) {
     return;
   }
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+  // The scope line: this device, or all devices from the server cache.
+  const fui::TextStyle scopeStyle = screen.theme().smallText;
+  const auto side = static_cast<int16_t>(metrics.contentSidePadding);
+  if (scopeText != nullptr)
+    screen.target().text(
+        screen.takeTop(screen.target().lineHeight(scopeStyle.font), static_cast<int16_t>(metrics.verticalSpacing))
+            .inset(fui::Insets{0, side, 0, side}),
+        scopeText, scopeStyle);
 
   fui::ListProps props;
   props.rowProvider = &FinishedBooksActivity::provideRow;
