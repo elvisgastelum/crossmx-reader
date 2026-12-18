@@ -8,13 +8,19 @@
 
 namespace {
 
-// Arguments the readers pass to ReaderSession::noteTurn:
+// Arguments the readers pass to ReaderSession::noteTurn and noteTurns:
 //   XTC   ReaderActivity::loop -> notePageTurn(!skip && !prevTriggered, changed)
-//   EPUB  queued turns -> readerSession.noteTurn(forward, succeeded);
+//   EPUB  queued turns -> readerSession.noteTurns(forward, runTurns - queued);
 //         single turns -> notePageTurn(!prevTriggered, succeeded);
 //         chapter skip -> notePageTurn(false, succeeded)
 void turn(ReaderSession& session, bool forward, bool succeeded, uint32_t ms, int64_t epoch) {
   session.noteTurn(forward, succeeded);
+  session.onRenderComplete(ms, epoch, false, 0);
+}
+
+// A drained run of queued EPUB turns: `turns` succeeded before one render.
+void run(ReaderSession& session, bool forward, int turns, uint32_t ms, int64_t epoch) {
+  session.noteTurns(forward, turns);
   session.onRenderComplete(ms, epoch, false, 0);
 }
 
@@ -44,11 +50,46 @@ TEST_F(Pages, EpubForwardTurnsCountOnceEach) {
   ReaderSession session;
   session.onRenderComplete(0, 1000, false, 0);
   turn(session, true, true, 5000, 1005);    // single next turn
-  turn(session, true, true, 10000, 1010);   // queued forward pass
-  turn(session, false, true, 15000, 1015);  // queued back pass
+  run(session, true, 1, 10000, 1010);       // queued forward pass of one turn
+  run(session, false, 1, 15000, 1015);      // queued back pass
   turn(session, false, true, 20000, 1020);  // chapter skip
   turn(session, true, false, 25000, 1025);  // turn that did not move
   EXPECT_EQ(session.forwardPages(), 2);
+}
+
+TEST_F(Pages, QueuedForwardRunCountsEveryTurn) {
+  ReaderSession session;
+  session.onRenderComplete(0, 1000, false, 0);
+  run(session, true, 4, 5000, 1005);
+  EXPECT_EQ(session.forwardPages(), 4);
+  run(session, true, 0, 10000, 1010);  // run that did not move
+  EXPECT_EQ(session.forwardPages(), 4);
+  run(session, false, 3, 15000, 1015);  // back run
+  EXPECT_EQ(session.forwardPages(), 4);
+}
+
+TEST_F(Pages, QueuedRunTracksActivityLikeOneTurn) {
+  ReaderSession single;
+  ReaderSession queued;
+  for (ReaderSession* s : {&single, &queued}) s->onRenderComplete(0, 1000, false, 0);
+  turn(single, true, true, 5000, 1005);
+  run(queued, true, 3, 5000, 1005);
+  turn(single, false, true, 9000, 1009);
+  run(queued, false, 2, 9000, 1009);
+  turn(single, true, false, 14000, 1014);
+  run(queued, true, 0, 14000, 1014);
+  EXPECT_EQ(queued.startTime(), single.startTime());
+  EXPECT_EQ(queued.durationSeconds(), single.durationSeconds());
+  EXPECT_EQ(queued.endProgressBp(), single.endProgressBp());
+}
+
+TEST_F(Pages, QueuedRunStopsAtMax) {
+  ReaderSession session;
+  for (int i = 0; i < UINT16_MAX - 2; ++i) session.noteTurn(true, true);
+  session.noteTurns(true, 5);
+  EXPECT_EQ(session.forwardPages(), UINT16_MAX);
+  session.noteTurns(true, 5);
+  EXPECT_EQ(session.forwardPages(), UINT16_MAX);
 }
 
 TEST_F(Pages, ReRendersDoNotCount) {
