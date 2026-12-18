@@ -15,7 +15,7 @@ crosspoint-sync API document, never captured by an agent from a live server:
 | `unauthorized.json` | "Error responses": every error body is `{"code": 2001, "message": "Unauthorized"}`; 401 means missing or invalid auth headers. |
 | `counters_ack.json` | "Reading stats": `PUT /api/v1/stats/global` answers `{"until": ...}`, and the `counters/*` URLs add `counter_ids: 1`. |
 | `legacy_ack.json` | The same answer without `counter_ids`, as an older server sends it. A client must treat it as not acknowledged. |
-| `probe_offered.json` | The tests serve it as the answer to the bookmarks probe `GET /api/v1/bookmarks/{document}?cursor=0&limit=1` that `src/sync/SyncEngine.cpp` sends. docs/API.md states `sync_version: 2`, `cursor`, `more` and `items` only under "Clippings", which shares the delta-sync protocol with bookmarks. |
+| `probe_offered.json` | The tests serve it as the answer to the bookmarks probe `GET /api/v1/bookmarks/{document}?cursor=0&limit=1` that `src/sync/SyncEngine.cpp` sends. docs/API.md states `sync_version: 2` and `cursor` only under "Clippings", which shares the delta-sync protocol with bookmarks. |
 
 docs/API.md gives no body for a 404 from a server without a route, so the tests
 send an empty one.
