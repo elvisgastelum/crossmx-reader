@@ -24,6 +24,9 @@
 #include "components/UiAppHelpers.h"  // list icons for the compare rows
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/sync/StatsNetSession.h"
+#endif
 #include "sync/SyncEngine.h"
 #include "util/PluginEvents.h"
 #include "util/PluginHttp.h"
@@ -156,6 +159,9 @@ void KOReaderSyncActivity::performSync() {
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
+#endif
+#if CROSSMX_READING_STATS                            // crossmx: reading-stats
+    StatsNetSession::ManualSyncScope downloadStats;  // the stats GETs run in this pull
 #endif
     pull = syncEngine::pull(epubPath, smartSyncEnabled());
   }
