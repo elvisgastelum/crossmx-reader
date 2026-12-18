@@ -871,17 +871,25 @@ TEST_F(StatsPullTest, DeviceTheSummaryNoLongerListsIsDropped) {
 }
 
 TEST_F(StatsPullTest, NoClockKeepsTheDevicesWithoutGets) {
+  std::vector<std::string> ids;
+  for (int i = 0; i < 10; i++) ids.push_back("DEV0000" + std::to_string(i));
   writeLog();
-  fullRefresh();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  replyAccountGets(summaryBody(ids));
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) fakehttp::reply(200, deviceBody(ids[i]));
+  ASSERT_EQ(runRefresh(), State::OK);
+  fakehttp::reset();
 
   // No clock: the refresh time is 0, so there is no since and no device GET.
   fake::now = 0;
   replyProbe();
   replySessions();
-  replyAccountGets(fixture("get/summary.json"));
+  replyAccountGets(summaryBody(ids));
   EXPECT_EQ(runRefresh(), State::OK);
   EXPECT_TRUE(fakehttp::responses.empty());
-  // Probe, sessions and the five account GETs; the summary lists A1B2C3D4 but it is not fetched.
+  // Probe, sessions and the five account GETs; the summary lists ten devices but none is fetched.
   ASSERT_EQ(fakehttp::requests.size(), 7u);
   for (const auto& request : fakehttp::requests) {
     EXPECT_EQ(request.url.find("/api/v1/stats/global?device_id="), std::string::npos) << request.url;
@@ -889,14 +897,15 @@ TEST_F(StatsPullTest, NoClockKeepsTheDevicesWithoutGets) {
 
   StatsPull::Info info;
   ASSERT_TRUE(StatsPull::loadInfo(info));
-  EXPECT_EQ(info.deviceCount, 1u);
-  EXPECT_EQ(info.devicesSkipped, 0u);
+  EXPECT_EQ(info.deviceCount, StatsPull::MAX_OTHER_DEVICES);
+  EXPECT_EQ(info.devicesSkipped, 2u);
   statsParsers::DeviceStats device;
   uint32_t at = 0;
-  ASSERT_TRUE(StatsPull::readDeviceStats(0, device, &at));
-  EXPECT_STREQ(device.device.id, "A1B2C3D4");
-  EXPECT_EQ(device.seconds, 184300u);
-  EXPECT_EQ(at, 1800000000u);
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) {
+    ASSERT_TRUE(StatsPull::readDeviceStats(i, device, &at)) << i;
+    EXPECT_EQ(std::string(device.device.id), ids[i]);
+    EXPECT_EQ(at, 1800000000u);
+  }
 }
 
 }  // namespace

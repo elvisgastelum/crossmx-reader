@@ -100,9 +100,9 @@ struct Info {
   uint32_t activityAt = 0;
   uint8_t bookCount = 0;    // BOOK_ACTIVITY records, for readBookActivity
   uint8_t deviceCount = 0;  // DEVICE records, for readDeviceStats
-  // Other devices whose snapshot was not fetched, as of the last refresh that sent the device
-  // GETs: past the summary's list of statsParsers::MAX_DEVICES (this device may be among them),
-  // or listed without an id. Saturates at 255.
+  // Other devices whose snapshot was not fetched, as of the last refresh with a clock whose
+  // summary GET succeeded: past the summary's list of statsParsers::MAX_DEVICES (this device
+  // may be among them), or listed without an id. Saturates at 255.
   uint8_t devicesSkipped = 0;
 };
 
