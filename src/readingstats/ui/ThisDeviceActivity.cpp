@@ -37,15 +37,22 @@ std::unique_ptr<Activity> ThisDeviceActivity::create(GfxRenderer& renderer, Mapp
 
 void ThisDeviceActivity::onEnter() {
   Activity::onEnter();
-  view.clear();
+  // update() frees its own work memory before the Summary is allocated.
+  const bool updated = StatsCache::update() != StatsCache::UpdateResult::FAILED;
   // Summary is about 4.5 KB: on the heap, freed before the screen shows.
-  const auto summary = makeUniqueNoThrow<StatsCache::Summary>();
-  if (!summary) {
-    view.setStateMessage(tr(STR_MEMORY_ERROR));
-  } else if (StatsCache::update() == StatsCache::UpdateResult::FAILED || !StatsCache::load(*summary)) {
-    view.setStateMessage(tr(STR_FILE_OPEN_FAILED));
-  } else {
-    readingstats::fillThisDevice(view, *summary, halClock.isAvailable(), currentDay(), content);
+  std::unique_ptr<StatsCache::Summary> summary;
+  if (updated) summary = makeUniqueNoThrow<StatsCache::Summary>();
+  const bool loaded = summary && StatsCache::load(*summary);
+  {
+    RenderLock lock;
+    view.clear();
+    if (updated && !summary) {
+      view.setStateMessage(tr(STR_MEMORY_ERROR));
+    } else if (!loaded) {
+      view.setStateMessage(tr(STR_FILE_OPEN_FAILED));
+    } else {
+      readingstats::fillThisDevice(view, *summary, halClock.isAvailable(), currentDay(), content);
+    }
   }
   requestUpdate();
 }
