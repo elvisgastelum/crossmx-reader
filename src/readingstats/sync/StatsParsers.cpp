@@ -7,7 +7,9 @@
 #include <Utf8.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <type_traits>
@@ -34,6 +36,51 @@ constexpr int16_t MAX_UTC_OFFSET = 840;
 
 using Outcome = StatsSyncClient::Outcome;
 using Endpoint = StatsSyncClient::Endpoint;
+
+// Gives ArduinoJson at most budget bytes in all. A refused request makes the parse fail with
+// NoMemory, so SyncRequest::exchange returns 0 and the fetch TRANSIENT. Each block keeps its size
+// in a header so deallocate can return it to the budget.
+class BudgetAllocator : public ArduinoJson::Allocator {
+ public:
+  explicit BudgetAllocator(const size_t budget) : left(budget) {}
+  BudgetAllocator(const BudgetAllocator&) = delete;
+  BudgetAllocator& operator=(const BudgetAllocator&) = delete;
+
+  void* allocate(const size_t size) override {
+    if (size > left) return nullptr;
+    auto* block = static_cast<unsigned char*>(malloc(HEADER + size));
+    if (!block) return nullptr;
+    memcpy(block, &size, sizeof(size));
+    left -= size;
+    return block + HEADER;
+  }
+
+  void deallocate(void* pointer) override {
+    if (!pointer) return;
+    unsigned char* block = static_cast<unsigned char*>(pointer) - HEADER;
+    size_t size;
+    memcpy(&size, block, sizeof(size));
+    left += size;
+    free(block);
+  }
+
+  void* reallocate(void* pointer, const size_t size) override {
+    if (!pointer) return allocate(size);
+    unsigned char* block = static_cast<unsigned char*>(pointer) - HEADER;
+    size_t old;
+    memcpy(&old, block, sizeof(old));
+    if (size > old && size - old > left) return nullptr;
+    auto* moved = static_cast<unsigned char*>(realloc(block, HEADER + size));
+    if (!moved) return nullptr;
+    memcpy(moved, &size, sizeof(size));
+    left = left + old - size;
+    return moved + HEADER;
+  }
+
+ private:
+  static constexpr size_t HEADER = alignof(std::max_align_t);
+  size_t left;
+};
 
 template <typename T>
 void clear(T& out) {
@@ -170,6 +217,7 @@ void addBookFields(JsonObject filter) {
 bool readBook(const JsonObjectConst in, ActivityBook& out) {
   const char* document = in["document"].as<const char*>();
   if (!validDocument(document)) return false;
+  memset(&out, 0, sizeof(out));  // no stale bytes after the document's terminator
   strcpy(out.document, document);
   out.startedAt = count(in["started_at"]);
   out.lastAt = count(in["last_at"]);
@@ -203,7 +251,8 @@ Outcome fetchSummary(StatsSyncClient& client, Summary& out) {
   device["device_id"] = true;
   device["device"] = true;
   device["updated_at"] = true;
-  JsonDocument doc;
+  BudgetAllocator heap(SUMMARY_MAX_HEAP);
+  JsonDocument doc(&heap);
   const Outcome outcome =
       client.get(Endpoint::SUMMARY, "/api/v1/stats/summary", doc, filter, SUMMARY_NESTING, SUMMARY_MAX_BODY);
   const bool parsed = doc["sessions"].is<uint32_t>() && doc["seconds"].is<uint32_t>();
@@ -246,7 +295,8 @@ Outcome fetchOverview(StatsSyncClient& client, const int16_t utcOffsetMinutes, c
   }
   char daysParam[16];
   snprintf(daysParam, sizeof(daysParam), "&days=%u", static_cast<unsigned>(asked));
-  JsonDocument doc;
+  BudgetAllocator heap(OVERVIEW_MAX_HEAP);
+  JsonDocument doc(&heap);
   const Outcome outcome = client.get(Endpoint::OVERVIEW, query("/api/v1/stats/overview", utcOffsetMinutes) + daysParam,
                                      doc, filter, OVERVIEW_NESTING, OVERVIEW_MAX_BODY);
   const bool parsed = doc["anchor_day"].is<uint32_t>() && doc["anchor_day"].as<uint32_t>() <= INT32_MAX &&
@@ -279,14 +329,15 @@ Outcome fetchActivity(StatsSyncClient& client, const int16_t utcOffsetMinutes, A
   filter["pages_total"] = true;
   filter["page_counts_pending"] = true;
   addBookFields(filter["books"].add<JsonObject>());
-  JsonDocument doc;
+  BudgetAllocator heap(ACTIVITY_MAX_HEAP);
+  JsonDocument doc(&heap);
   const Outcome outcome = client.get(Endpoint::ACTIVITY, query("/api/v1/stats/activity", utcOffsetMinutes), doc, filter,
                                      ACTIVITY_NESTING, ACTIVITY_MAX_BODY);
   const bool parsed = doc["books"].is<JsonArrayConst>();
   if (outcome == Outcome::OK && parsed) {
     out.pagesTotal = count(doc["pages_total"]);
     out.pageCountsPending = count(doc["page_counts_pending"]);
-    ActivityBook book;
+    ActivityBook book{};
     for (const JsonObjectConst entry : doc["books"].as<JsonArrayConst>()) {
       if (entry.isNull() || !readBook(entry, book)) continue;
       if (out.booksTotal < UINT16_MAX) ++out.booksTotal;
@@ -312,7 +363,8 @@ Outcome fetchBookActivity(StatsSyncClient& client, const char* document, const i
   JsonObject day = filter["days"].add<JsonObject>();
   for (const char* key : {"day", "syncs", "pages", "seconds", "from", "to"}) day[key] = true;
   const std::string path = std::string("/api/v1/stats/books/") + document + "/activity";
-  JsonDocument doc;
+  BudgetAllocator heap(BOOK_ACTIVITY_MAX_HEAP);
+  JsonDocument doc(&heap);
   const Outcome outcome = client.get(Endpoint::BOOK_ACTIVITY, query(path.c_str(), utcOffsetMinutes), doc, filter,
                                      BOOK_ACTIVITY_NESTING, BOOK_ACTIVITY_MAX_BODY);
   const bool parsed = doc.is<JsonObjectConst>() && readBook(doc.as<JsonObjectConst>(), out.book);

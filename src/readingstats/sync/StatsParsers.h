@@ -11,7 +11,8 @@
 // Bounded readers for the account-wide stats GETs (crosspoint-sync docs/API.md). Each fetch sends
 // one GET through StatsSyncClient::get with its own filter, nesting limit and body cap, then copies
 // the kept fields into a fixed-size struct the caller owns. The parsed JSON lives on the heap only
-// inside the call; the filter keeps it to the fields below, and the body cap bounds it.
+// inside the call, and never takes more than the endpoint's *_MAX_HEAP: past it the parse fails.
+// Activity is about 3 KB and BookActivity about 1.4 KB, too big for a small task stack.
 //
 // Outcomes are the client's. A 200 whose body lacks a required field, or has it with the wrong
 // type, returns TRANSIENT like any other unusable answer: the caller keeps its data and retries.
@@ -19,6 +20,10 @@
 //
 // Lists keep their first entries in response order; the *Total fields count every valid entry, so
 // a caller can tell when a list was cut.
+//
+// /stats/activity sends the account's whole day history, and the server cannot limit it. Once
+// that grows past ACTIVITY_MAX_BODY or ACTIVITY_MAX_HEAP, every fetchActivity returns TRANSIENT;
+// per-book activity and the overview keep working.
 //
 // GET /api/v1/stats/sessions/export is never fetched: it has no size bound.
 namespace statsParsers {
@@ -28,6 +33,12 @@ constexpr size_t SUMMARY_MAX_BODY = 8 * 1024;
 constexpr size_t OVERVIEW_MAX_BODY = 4 * 1024;
 constexpr size_t ACTIVITY_MAX_BODY = 32 * 1024 - 1;
 constexpr size_t BOOK_ACTIVITY_MAX_BODY = 32 * 1024 - 1;
+// Heap for one parsed answer: ArduinoJson pools and copied strings. TLS stays open while it parses,
+// and SyncRequest::ready() asks for only 40 KB free before the handshake.
+constexpr size_t SUMMARY_MAX_HEAP = 8 * 1024;
+constexpr size_t OVERVIEW_MAX_HEAP = 8 * 1024;
+constexpr size_t ACTIVITY_MAX_HEAP = 16 * 1024;
+constexpr size_t BOOK_ACTIVITY_MAX_HEAP = 16 * 1024;
 
 // Server ids and names are cut to these sizes; names at a UTF-8 character boundary.
 constexpr size_t DEVICE_ID_SIZE = 33;
@@ -37,8 +48,8 @@ constexpr size_t DOCUMENT_SIZE = 65;
 constexpr size_t MAX_DEVICES = 8;
 constexpr size_t MAX_ACTIVITY_BOOKS = 32;
 constexpr size_t MAX_BOOK_DAYS = 64;
-// days for /stats/overview is clamped to 1..MAX_OVERVIEW_DAYS (the server's default and the
-// longest the screens show), so its bitmap fits OVERVIEW_HISTORY_BYTES.
+// days for /stats/overview is clamped to 1..MAX_OVERVIEW_DAYS (the server's default), so its
+// bitmap fits OVERVIEW_HISTORY_BYTES.
 constexpr uint16_t MAX_OVERVIEW_DAYS = 365;
 constexpr size_t OVERVIEW_HISTORY_BYTES = (MAX_OVERVIEW_DAYS + 7) / 8;
 
@@ -92,11 +103,11 @@ struct ActivityBook {
   char document[DOCUMENT_SIZE];
   uint32_t startedAt;  // Unix seconds; 0 when absent
   uint32_t lastAt;
-  uint32_t finishedAt;    // 0 when not finished
-  uint16_t percentageBp;  // 0..StatsMath::FINISHED_BP
+  uint32_t finishedAt;  // 0 when not finished
   uint32_t pageCount;
   uint32_t pagesRead;
-  int32_t daysToFinish;  // -1 when null
+  int32_t daysToFinish;   // -1 when null
+  uint16_t percentageBp;  // 0..StatsMath::FINISHED_BP
 };
 
 // GET /api/v1/stats/activity?tz=. Required: books (an array). The per-day "days" list is not read.

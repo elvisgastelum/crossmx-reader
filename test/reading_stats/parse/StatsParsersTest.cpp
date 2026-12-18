@@ -224,8 +224,39 @@ TEST_F(StatsParsers, BodiesOf32KiBOrMoreAreNeverParsed) {
   fakehttp::reply(200, padded(fixture("summary.json"), statsParsers::SUMMARY_MAX_BODY + 1));
   EXPECT_EQ(statsParsers::fetchSummary(*client, summary), Outcome::TRANSIENT);
   statsParsers::Overview overview;
+  fakehttp::reply(200, padded(fixture("overview.json"), statsParsers::OVERVIEW_MAX_BODY));
+  EXPECT_EQ(statsParsers::fetchOverview(*client, 0, 365, overview), Outcome::OK);
   fakehttp::reply(200, padded(fixture("overview.json"), statsParsers::OVERVIEW_MAX_BODY + 1));
   EXPECT_EQ(statsParsers::fetchOverview(*client, 0, 365, overview), Outcome::TRANSIENT);
+}
+
+TEST_F(StatsParsers, SummaryAndBookActivityRejectNestingPastTheirLimits) {
+  fakehttp::reply(200, "{\"sessions\":1,\"seconds\":10,\"devices\":[{\"device_id\":\"A\"}]}");
+  fakehttp::reply(200, "{\"sessions\":1,\"seconds\":10,\"devices\":[{\"device_id\":\"A\",\"x\":{}}]}");
+  statsParsers::Summary summary;
+  EXPECT_EQ(statsParsers::fetchSummary(*client, summary), Outcome::OK);
+  EXPECT_EQ(statsParsers::fetchSummary(*client, summary), Outcome::TRANSIENT);
+  const std::string book = std::string("{\"document\":\"") + BOOK + "\",\"days\":[{\"day\":\"2026-05-24\"";
+  fakehttp::reply(200, book + "}]}");
+  fakehttp::reply(200, book + ",\"x\":{}}]}");
+  statsParsers::BookActivity activity;
+  EXPECT_EQ(statsParsers::fetchBookActivity(*client, BOOK, 0, activity), Outcome::OK);
+  EXPECT_EQ(statsParsers::fetchBookActivity(*client, BOOK, 0, activity), Outcome::TRANSIENT);
+}
+
+TEST_F(StatsParsers, ParsedHeapStaysWithinTheBudget) {
+  // About 30 KB of empty books: under the body cap, but the filter keeps every entry.
+  std::string books = "{\"books\":[{}";
+  while (books.size() < statsParsers::ACTIVITY_MAX_BODY - 8) books += ",{}";
+  books += "]}";
+  ASSERT_LT(books.size(), statsParsers::ACTIVITY_MAX_BODY);
+  fakehttp::reply(200, books);
+  statsParsers::Activity activity;
+  EXPECT_EQ(statsParsers::fetchActivity(*client, 0, activity), Outcome::TRANSIENT);
+  EXPECT_EQ(activity.booksTotal, 0);
+  // A normal answer still fits.
+  fakehttp::reply(200, fixture("activity.json"));
+  EXPECT_EQ(statsParsers::fetchActivity(*client, 0, activity), Outcome::OK);
 }
 
 TEST_F(StatsParsers, MalformedAndIncompleteBodiesAreTransientAndClearTheResult) {
