@@ -121,11 +121,12 @@ size_check() {
   fi
 }
 
-# Builds <env> in <dir>; prints a stats line and keeps the log next to the image.
+# Builds <env> in <dir> and prints a stats line. The log stays in the scratch
+# dir: PlatformIO may clean all of .pio/build when an env starts.
 build_env() {
   local dir="$1" env="$2" log stats
-  log="$dir/.pio/build/$env.log"
-  mkdir -p "$dir/.pio/build"
+  scratch
+  log="$(mktemp "$SCRATCH/build-$env.XXXXXX")"
   echo "build: $env in $dir" >&2
   if ! (cd "$dir" && "$PIO" run -e "$env") >"$log" 2>&1; then
     tail -n 40 "$log" >&2

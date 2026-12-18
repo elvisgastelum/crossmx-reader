@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Flag on, flag off, and the same upstream env at the upstream base; fails when
+  # Flag off and the same upstream env at the upstream base; fails when
   # the flag-off firmware.bin grows past the limit in src/readingstats/hooks/i18n.md.
   size-check:
     if: github.event_name != 'schedule'

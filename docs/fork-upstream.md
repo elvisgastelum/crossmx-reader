@@ -94,6 +94,7 @@ export PIO=~/.platformio/penv/bin/pio   # if pio is not on PATH
 scripts/upstream_merge_check.sh base          # upstream commit HEAD is built on
 scripts/upstream_merge_check.sh tests         # hook checker, strings test, host tests
 scripts/upstream_merge_check.sh board default # flag on/off + upstream build, size check
+scripts/upstream_merge_check.sh board --flag-off-only default   # what the size-check job runs
 scripts/upstream_merge_check.sh merge         # weekly test-merge, all checks
 scripts/upstream_merge_check.sh merge --only develop --skip-builds   # quick merge test
 ```
