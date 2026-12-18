@@ -378,4 +378,117 @@ TEST_F(StatsParsers, StatusOutcomesPassThrough) {
   EXPECT_EQ(statsParsers::fetchSummary(closed, summary), Outcome::NOT_OFFERED);
   EXPECT_TRUE(fakehttp::requests.empty());
 }
+
+TEST_F(StatsParsers, DeviceStatsReadsTheDocumentedFields) {
+  fakehttp::reply(200, fixture("device_stats.json"));
+  statsParsers::DeviceStats stats;
+  ASSERT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 123, stats), Outcome::OK);
+  ASSERT_EQ(fakehttp::requests.size(), 1u);
+  EXPECT_EQ(fakehttp::requests[0].method, "GET");
+  EXPECT_EQ(fakehttp::requests[0].url, std::string(BASE) + "/api/v1/stats/global?device_id=A1B2C3D4&since=123");
+  EXPECT_STREQ(stats.device.id, "A1B2C3D4");
+  EXPECT_STREQ(stats.device.name, "CrossInk");
+  EXPECT_EQ(stats.device.updatedAt, 1752345678u);
+  EXPECT_EQ(stats.sessions, 312u);
+  EXPECT_EQ(stats.seconds, 184300u);
+  EXPECT_EQ(stats.pages, 9120u);
+  EXPECT_EQ(stats.serverCompleted, 14u);
+  EXPECT_EQ(stats.tod[0], 1200u);
+  EXPECT_EQ(stats.tod[1], 84000u);
+  EXPECT_EQ(stats.tod[2], 60100u);
+  EXPECT_EQ(stats.tod[3], 39000u);
+  EXPECT_EQ(stats.dow[0], 8000u);
+  EXPECT_EQ(stats.dow[5], 60000u);
+  EXPECT_EQ(stats.dow[6], 77300u);
+  // 2026-06-03 is the newest valid day. The same day twice keeps the larger value; 2026-03-11 is
+  // 84 days back and dropped; 2026-13-01 is skipped.
+  EXPECT_EQ(stats.lastDay, 9650);
+  EXPECT_EQ(stats.daySeconds[0], 900u);
+  EXPECT_EQ(stats.daySeconds[1], 1500u);
+  EXPECT_EQ(stats.daySeconds[83], 600u);
+  for (size_t i = 2; i < 83; i++) EXPECT_EQ(stats.daySeconds[i], 0u) << i;
+}
+
+TEST_F(StatsParsers, DeviceStatsSendsSinceOnlyWhenSet) {
+  statsParsers::DeviceStats stats;
+  fakehttp::reply(200, fixture("device_stats.json"));
+  ASSERT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 0, stats), Outcome::OK);
+  ASSERT_EQ(fakehttp::requests.size(), 1u);
+  EXPECT_EQ(fakehttp::requests[0].url, std::string(BASE) + "/api/v1/stats/global?device_id=A1B2C3D4");
+}
+
+TEST_F(StatsParsers, DeviceStatsPercentEncodesTheId) {
+  statsParsers::DeviceStats stats;
+  fakehttp::reply(404, "");
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, "connector:bookorbit", 5, stats), Outcome::NOT_FOUND);
+  ASSERT_EQ(fakehttp::requests.size(), 1u);
+  EXPECT_EQ(fakehttp::requests[0].url,
+            std::string(BASE) + "/api/v1/stats/global?device_id=connector%3Abookorbit&since=5");
+}
+
+TEST_F(StatsParsers, DeviceStatsWithoutTheDeviceIsNotFound) {
+  statsParsers::DeviceStats stats;
+  memset(&stats, 0xAB, sizeof(stats));
+  fakehttp::reply(200, fixture("device_stats_empty.json"));
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 0, stats), Outcome::NOT_FOUND);
+  EXPECT_EQ(stats.seconds, 0u);
+  EXPECT_EQ(stats.device.id[0], '\0');
+  EXPECT_EQ(stats.lastDay, StatsMath::NO_DAY);
+  memset(&stats, 0xAB, sizeof(stats));
+  fakehttp::reply(200, fixture("device_stats_other_device.json"));
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 0, stats), Outcome::NOT_FOUND);
+  EXPECT_EQ(stats.seconds, 0u);
+  EXPECT_EQ(stats.device.id[0], '\0');
+  EXPECT_EQ(stats.lastDay, StatsMath::NO_DAY);
+}
+
+TEST_F(StatsParsers, DeviceStatsMissingARequiredFieldIsTransient) {
+  statsParsers::DeviceStats stats;
+  memset(&stats, 0xAB, sizeof(stats));
+  fakehttp::reply(200, fixture("device_stats_missing_seconds.json"));
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 0, stats), Outcome::TRANSIENT);
+  EXPECT_EQ(stats.sessions, 0u);
+  EXPECT_EQ(stats.seconds, 0u);
+  EXPECT_EQ(stats.device.id[0], '\0');
+  EXPECT_EQ(stats.lastDay, StatsMath::NO_DAY);
+}
+
+TEST_F(StatsParsers, DeviceStatsBodiesOf32KiBOrMoreAreNeverParsed) {
+  const size_t limit = SyncRequest::BUFFER_SIZE;
+  statsParsers::DeviceStats stats;
+  fakehttp::reply(200, padded(fixture("device_stats.json"), limit - 1));
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 0, stats), Outcome::OK);
+  memset(&stats, 0xAB, sizeof(stats));
+  fakehttp::reply(200, padded(fixture("device_stats.json"), limit));
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 0, stats), Outcome::TRANSIENT);
+  EXPECT_EQ(stats.seconds, 0u);
+  EXPECT_EQ(stats.lastDay, StatsMath::NO_DAY);
+}
+
+TEST_F(StatsParsers, DeviceStatsNotFoundSetsNoUnsupportedMark) {
+  statsParsers::DeviceStats stats;
+  fakehttp::reply(404, "");
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, "A1B2C3D4", 0, stats), Outcome::NOT_FOUND);
+  EXPECT_EQ(StatsSyncClient::Unsupported::load(), 0);
+  EXPECT_EQ(stats.seconds, 0u);
+  EXPECT_EQ(stats.lastDay, StatsMath::NO_DAY);
+}
+
+TEST_F(StatsParsers, DeviceStatsRefusesIdsThatCannotBeServerIds) {
+  statsParsers::DeviceStats stats;
+  memset(&stats, 0xAB, sizeof(stats));
+  const std::string tooLong(33, 'A');
+  for (const char* id : {static_cast<const char*>(nullptr), "", tooLong.c_str()}) {
+    EXPECT_EQ(statsParsers::fetchDeviceStats(*client, id, 0, stats), Outcome::TRANSIENT);
+  }
+  EXPECT_TRUE(fakehttp::requests.empty());
+  EXPECT_EQ(stats.seconds, 0u);
+  EXPECT_EQ(stats.lastDay, StatsMath::NO_DAY);
+  // The longest id the struct holds goes out.
+  const std::string longest(32, 'A');
+  fakehttp::reply(404, "");
+  EXPECT_EQ(statsParsers::fetchDeviceStats(*client, longest.c_str(), 0, stats), Outcome::NOT_FOUND);
+  EXPECT_EQ(fakehttp::requests.size(), 1u);
+}
+
 }  // namespace

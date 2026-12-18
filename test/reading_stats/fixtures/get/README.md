@@ -11,6 +11,7 @@ The examples use `...` as placeholders; here they hold valid values.
 | `overview.json` | `GET /api/v1/stats/overview` example. `history_b64` is 46 bytes for `days: 365`, with the newest 2 days set. |
 | `activity.json` | `GET /api/v1/stats/activity` example, with a 32-hex `document`. |
 | `book_activity.json` | `GET /api/v1/stats/books/{document}/activity` example, with a 32-hex `document`. |
+| `device_stats.json` | `GET /api/v1/stats/global?device_id=&since=`. docs/API.md gives its shape in prose only (`{"devices": [{"device_id", "device", "updated_at", "stats": {...}}], "until": ...}`), so `stats` is the `PUT /api/v1/stats/global` example and `stats.daily` uses the `{"date", "seconds"}` items of `PUT /api/v1/stats/books` ("the same shape as the global upload's"). The days: 84 and 83 days before the newest (one dropped, one kept), the day before it, the newest day twice (900 and 300), and an invalid `2026-13-01`. |
 
 Broken copies of those examples:
 
@@ -21,6 +22,9 @@ Broken copies of those examples:
 | `overview_missing_anchor_day.json` | No `anchor_day`. |
 | `activity_missing_books.json` | No `books`. |
 | `book_activity_missing_document.json` | No `document`. |
+| `device_stats_empty.json` | `devices` is empty: the device has no snapshot. |
+| `device_stats_missing_seconds.json` | No `stats.seconds`. |
+| `device_stats_other_device.json` | The one entry has another `device_id` than the one asked for. |
 | `overview_too_deep.json` | Adds a `groups` object (as `group_by` would): one level deeper than the overview parser allows. |
 | `activity_too_deep.json` | Adds an object inside `days[].books[]`: one level deeper than the activity parser allows. |
 

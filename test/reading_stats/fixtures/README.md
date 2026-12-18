@@ -5,6 +5,8 @@ crosspoint-sync API document, never captured by an agent from a live server:
 
 - Source: `docs/API.md` of `crosspoint-reader/crosspoint-sync` at commit
   `e1049f8f1b06f1c87f8094e87935a7e76da0f411`.
+  The per-device fixtures (`get/device_stats*.json`) use the same commit; docs/API.md is
+  unchanged at `e017113fb1100b0e44d7c569de85492de22f8ee9`.
 - No agent contacts a real sync server or uses its credentials to make or
   check these files.
 

@@ -1,0 +1,9 @@
+{"devices": [
+  {"device_id": "A1B2C3D4", "device": "CrossInk", "updated_at": 1752345678,
+   "stats": {"v": 5, "sessions": 312, "seconds": 184300, "pages": 9120, "completed": 14, "tod": [1200, 84000, 60100, 39000], "dow": [8000, 9000, 7000, 11000, 12000, 60000, 77300], "anchor_day": 9650, "history_b64": "P/z/fwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "streak": 21,
+    "daily": [{"date": "2026-03-11", "seconds": 700},
+      {"date": "2026-03-12", "seconds": 600},
+      {"date": "2026-06-02", "seconds": 1500},
+      {"date": "2026-06-03", "seconds": 900},
+      {"date": "2026-06-03", "seconds": 300},
+      {"date": "2026-13-01", "seconds": 50}]}}], "until": 1752345700}
