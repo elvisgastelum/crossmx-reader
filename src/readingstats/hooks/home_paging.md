@@ -7,8 +7,8 @@ Pages the Home menu in the list themes so no row runs under the button hints
 | File | Line | Why |
 | --- | --- | --- |
 | src/activities/home/HomeActivity.cpp | 30 | Includes the Home menu paging helper. |
-| src/activities/home/HomeActivity.cpp | 511 | Maps menu touches to the rows of the page on screen. |
-| src/activities/home/HomeActivity.cpp | 639 | Draws one menu page; its height counts the cover tile, which fixes the upstream RoundedRaff height. |
+| src/activities/home/HomeActivity.cpp | 514 | Maps menu touches to the rows of the page on screen. |
+| src/activities/home/HomeActivity.cpp | 642 | Draws one menu page; its height counts the cover tile, which fixes the upstream RoundedRaff height. |
 
 ## Behavior
 
