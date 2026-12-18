@@ -11,7 +11,7 @@
 #include "SyncRequest.h"
 #include "clippings/ClippingSync.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-#include "readingstats/sync/StatsUploader.h"
+#include "readingstats/sync/StatsNetSession.h"
 #endif
 
 namespace {
@@ -43,7 +43,7 @@ bool syncExtensions(const std::string& bookPath, const std::string& documentHash
     if (!bookmarkSync::run(sync, bookPath, documentHash)) LOG_ERR("SYNC", "Bookmark sync failed");
     if (!readingSessionLog::upload(sync)) LOG_ERR("SYNC", "Reading session upload failed");
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-    StatsUploader::uploadAfterSessions(sync);
+    StatsNetSession::afterSessions(sync);
 #endif
     LOG_INF("SYNC", "Bookmarks and reading sessions done");
   }
