@@ -147,7 +147,10 @@ enum UIIcon {
   Hotspot,
   Bookmark,
   Usb,
-  Blocks
+  Blocks,
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  ReadingStats,
+#endif
 };
 
 // Default theme implementation (Classic Theme)

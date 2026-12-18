@@ -13,6 +13,9 @@
 #include "components/UIThemeTokens.h"
 #include "components/icons/customListIcons.h"
 #include "components/icons/listIcons.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "components/icons/readingStatsIcon.h"
+#endif
 
 // Shared glue for activities hosting a FreeInkApp: the font-bound render
 // target and the touch snapshot FreeInkApp routing consumes.
@@ -109,6 +112,10 @@ inline freeink::ui::BitmapRef listIconFor(const UIIcon icon, const int size = 24
         return freeink::ui::bitmapFromIcon(icon_bookmark_32);
       case UIIcon::Blocks:
         return freeink::ui::bitmapFromIcon(icon_blocks_32);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+      case UIIcon::ReadingStats:
+        return freeink::ui::bitmapFromIcon(icon_reading_stats_32);
+#endif
       default:
         return {};
     }
@@ -138,6 +145,10 @@ inline freeink::ui::BitmapRef listIconFor(const UIIcon icon, const int size = 24
       return freeink::ui::bitmapFromIcon(icon_bookmark_24);
     case UIIcon::Blocks:
       return freeink::ui::bitmapFromIcon(icon_blocks_24);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    case UIIcon::ReadingStats:
+      return freeink::ui::bitmapFromIcon(icon_reading_stats_24);
+#endif
     default:
       return {};
   }
