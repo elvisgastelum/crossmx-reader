@@ -79,7 +79,10 @@ void FinishedBooksActivity::loadRows() {
   const bool updated = StatsCache::update() != StatsCache::UpdateResult::FAILED;
   std::unique_ptr<StatsCache::Summary> cache;
   if (updated) cache = makeUniqueNoThrow<StatsCache::Summary>();
-  if (!cache || !StatsCache::load(*cache)) {
+  if (updated && !cache) {
+    LOG_ERR("RSFIN", "OOM: stats summary");
+    message = tr(STR_MEMORY_ERROR);
+  } else if (!cache || !StatsCache::load(*cache)) {
     LOG_ERR("RSFIN", "Stats cache unavailable");
     message = tr(STR_FILE_OPEN_FAILED);
   } else if (cache->booksFinished == 0) {
