@@ -160,6 +160,11 @@ TEST_F(SyncTransport, ExchangeNeverParsesABodyOverTheCap) {
   EXPECT_EQ(exchangeGet(sync, doc, SyncRequest::BUFFER_SIZE * 2), 0);
   fakehttp::reply(200, full.substr(0, full.size() - 2) + "]", true, 4096);
   EXPECT_EQ(exchangeGet(sync, doc, SyncRequest::BUFFER_SIZE * 2), 200);
+  // An over-long 200 stops at the cap instead of downloading the rest.
+  fakehttp::chunksDelivered = 0;
+  fakehttp::reply(200, std::string(SyncRequest::BUFFER_SIZE * 4, 'x'), true, 1000);
+  EXPECT_EQ(exchangeGet(sync, doc), 0);
+  EXPECT_EQ(fakehttp::chunksDelivered, 2u);
   // An over-long error page is drained and still reports its status.
   fakehttp::reply(404, std::string(SyncRequest::BUFFER_SIZE * 2, 'x'), true, 4096);
   EXPECT_EQ(exchangeGet(sync, doc), 404);
@@ -280,6 +285,32 @@ TEST_F(SyncTransport, UnknownMarkFileVersionReadsAsNoMarks) {
   EXPECT_EQ(Client::Unsupported::load(), 0);
   fake::add(Client::Unsupported::PATH, std::string("\x01\x01\x00", 3));
   EXPECT_EQ(Client::Unsupported::load(), 0);
+}
+
+TEST_F(SyncTransport, TornMarkFileReadsAsNoMarks) {
+  const std::string account = SyncRequest::account();
+  const std::string header = std::string("\x01\x01", 2) + static_cast<char>(account.size()) + '\0';
+  fake::add(Client::Unsupported::PATH, header + account);
+  ASSERT_EQ(Client::Unsupported::load(), 1);  // the intact file, for contrast
+  fake::add(Client::Unsupported::PATH, header);
+  EXPECT_EQ(Client::Unsupported::load(), 0);
+  fake::add(Client::Unsupported::PATH, header + account.substr(0, account.size() / 2));
+  EXPECT_EQ(Client::Unsupported::load(), 0);
+  fake::add(Client::Unsupported::PATH, header + account + "x");
+  EXPECT_EQ(Client::Unsupported::load(), 0);
+}
+
+TEST_F(SyncTransport, UnknownBookIsNotAnUnsupportedEndpoint) {
+  SyncRequest sync;
+  JsonDocument doc;
+  for (int i = 0; i < 2; ++i) {
+    Client client(sync, true, Mode::SLEEP);
+    fakehttp::reply(404);
+    EXPECT_EQ(client.get(Endpoint::BOOK_ACTIVITY, "/api/v1/stats/books/abc/activity?tz=0", doc, allowAll(), 4, 1024),
+              Outcome::NOT_FOUND);
+  }
+  EXPECT_EQ(fakehttp::requests.size(), 2u);  // the second book is still asked
+  EXPECT_FALSE(HalStorage::getInstance().exists(Client::Unsupported::PATH));
 }
 
 TEST_F(SyncTransport, RefreshRetriesAndClearsTheMark) {

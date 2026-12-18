@@ -87,6 +87,7 @@ StatsSyncClient::Outcome StatsSyncClient::finish(const Endpoint endpoint, const 
     return Outcome::OK;
   }
   if (status == 401) return Outcome::SIGN_IN_FAILED;
+  if (status == 404 && endpoint == Endpoint::BOOK_ACTIVITY) return Outcome::NOT_FOUND;
   if (status == 404) {
     if (!(marks & markBit(endpoint))) {
       marks |= markBit(endpoint);

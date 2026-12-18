@@ -24,11 +24,13 @@ inline std::vector<Request> requests;
 // One entry per request, in order. With none left the request fails with -1 (no connection).
 inline std::deque<Response> responses;
 inline std::string invalidUrl;  // begin() fails for this URL
+inline size_t chunksDelivered = 0;
 
 inline void reset() {
   requests.clear();
   responses.clear();
   invalidUrl.clear();
+  chunksDelivered = 0;
 }
 inline void reply(const int status, std::string body = "", const bool complete = true, const size_t chunk = 0) {
   responses.push_back({status, std::move(body), complete, chunk});
@@ -52,23 +54,28 @@ class SecureHttpClient {
     fakehttp::requests.push_back(
         {method, url_, std::string(reinterpret_cast<const char*>(payload), payload ? length : 0), headers_});
     complete_ = false;
+    status_ = 0;
     if (fakehttp::responses.empty()) return -1;
     const fakehttp::Response response = fakehttp::responses.front();
     fakehttp::responses.pop_front();
     if (response.status < 0) return response.status;
+    status_ = response.status;
     const size_t step = response.chunk ? response.chunk : (response.body.empty() ? 1 : response.body.size());
     for (size_t at = 0; at < response.body.size(); at += step) {
       const size_t size = std::min(step, response.body.size() - at);
+      ++fakehttp::chunksDelivered;
       if (!onData(reinterpret_cast<const uint8_t*>(response.body.data() + at), size)) return response.status;
     }
     complete_ = response.complete;
     return response.status;
   }
   bool responseComplete() const { return complete_; }
+  int getStatus() const { return status_; }
 
  private:
   std::string url_;
   std::vector<std::pair<std::string, std::string>> headers_;
   bool complete_ = false;
+  int status_ = 0;
 };
 }  // namespace freeink

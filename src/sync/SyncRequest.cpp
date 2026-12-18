@@ -124,12 +124,13 @@ int SyncRequest::exchange(const Method method, const std::string& url, const siz
   const size_t cap = maxBody < BUFFER_SIZE ? maxBody : BUFFER_SIZE - 1;
   size_t received = 0;
   bool tooLong = false;
-  // An over-long body is drained, not aborted, so an error page still reports its status.
+  // An over-long 200 stops the transfer. Other bodies are drained unread, so an error page
+  // still reports its status.
   const int status = http->sendRequest(put ? "PUT" : "GET", reinterpret_cast<const uint8_t*>(buffer), put ? length : 0,
                                        [&](const uint8_t* data, const size_t size) {
                                          if (tooLong || size > cap - received) {
                                            tooLong = true;
-                                           return true;
+                                           return http->getStatus() != 200;
                                          }
                                          memcpy(buffer + received, data, size);
                                          received += size;

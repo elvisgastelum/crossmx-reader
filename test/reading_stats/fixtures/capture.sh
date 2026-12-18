@@ -23,9 +23,10 @@ sanitize='
     (if has("device_id") then .device_id = "DEVICE_ID" else . end)
     | (if has("title") then .title = "BOOK_TITLE" else . end)
     | (if has("document") then .document = "DOCUMENT_HASH" else . end)
+    | (if has("device") then .device = "DEVICE_NAME" else . end)
     | (if has("username") then .username = "USERNAME" else . end)
   else . end)
-  | walk(if type == "string" then gsub("[0-9a-f]{32}"; "DOCUMENT_HASH") | gsub($user; "USERNAME") else . end)'
+  | walk(if type == "string" then gsub("[0-9a-f]{32}"; "DOCUMENT_HASH") | split($user) | join("USERNAME") else . end)'
 
 capture() {
   local name=$1 path=$2 status body

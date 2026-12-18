@@ -17,13 +17,15 @@ class SyncRequest;
 //   200 (and, for a PUT, "counter_ids": 1)   OK; clears an unsupported mark
 //   401                                      SIGN_IN_FAILED; nothing is stored
 //   404                                      UNSUPPORTED; the endpoint is marked for this account
+//   404 from BOOK_ACTIVITY                   NOT_FOUND; the server does not know that book
+//                                            (docs/API.md), so nothing is marked
 //   anything else (0, 5xx, 200 without ack)  TRANSIENT; the caller keeps its data and retries
 //                                            on the next sync
 class StatsSyncClient {
  public:
   // One bit each in the mark file: append only, never reorder.
   enum class Endpoint : uint8_t { COUNTERS_GLOBAL, COUNTERS_BOOKS, SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY };
-  enum class Outcome : uint8_t { OK, NOT_OFFERED, SIGN_IN_FAILED, UNSUPPORTED, TRANSIENT };
+  enum class Outcome : uint8_t { OK, NOT_OFFERED, SIGN_IN_FAILED, UNSUPPORTED, NOT_FOUND, TRANSIENT };
   // SLEEP skips marked endpoints without a request. REFRESH (the manual Refresh) is the retry
   // path: it sends to marked endpoints too, and a success clears the mark.
   enum class Mode : uint8_t { SLEEP, REFRESH };
@@ -40,6 +42,9 @@ class StatsSyncClient {
 
   // The upstream gate for sync extensions (src/sync/SyncEngine.cpp:24-37): not a KOSync server,
   // credentials set, and the bookmarks probe answers sync_version 2. Sends one request.
+  // A copy, because syncExtensions keeps its gate local; keep both in step. The sleep sync passes
+  // syncExtensions' own result to the constructor instead. documentHash is any known book's hash,
+  // such as the newest session-log line's; with none, the gate is closed.
   static bool offered(SyncRequest& sync, const std::string& documentHash);
 
   // offered: the gate result. When false every call returns NOT_OFFERED and sends nothing.
