@@ -1098,13 +1098,20 @@ void EpubReaderActivity::loop() {
       queued = turns.now;
       held = turns.held;
     }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    const int runTurns = queued;
+#endif
     bool succeeded = false;
     while (queued > 0 && section && !isAtEndOfBook()) {
       if (!pageTurnLocked(forward)) break;
       succeeded = true;
       --queued;
     }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    readerSession.noteTurns(forward, runTurns - queued);
+#else
     readerSession.noteTurn(forward, succeeded);
+#endif
     queuedTurnTouch = succeeded && pendingManualTurnTouch;
     pendingManualTurnTouch = false;
     requestUpdate();

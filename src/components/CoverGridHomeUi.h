@@ -20,6 +20,19 @@ class CoverGridHomeUi final : public UiAppHost {
   static_assert(MAX_BOOKS <= HomeCoverCache::MAX_COVERS);
   // What the third tab opens; NONE hides it.
   enum class SlotTab : uint8_t { NONE, PLUGINS, OPDS };
+  // Tabs in icon order: File Browser, Library, the slot, [Reading Statistics,]
+  // File Transfer, Settings. The slot stays at position 2.
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  static constexpr int MAX_TABS = 6;
+#else
+  static constexpr int MAX_TABS = 5;
+#endif
+  static constexpr int tabCount(SlotTab slot) { return slot == SlotTab::NONE ? MAX_TABS - 1 : MAX_TABS; }
+  // Icon position of the shown tab at `index`; without the slot, tabs from
+  // index 2 on move one position right.
+  static constexpr int tabPosition(int index, SlotTab slot) {
+    return slot == SlotTab::NONE && index >= 2 ? index + 1 : index;
+  }
 
   explicit CoverGridHomeUi(GfxRenderer& renderer);
   void begin(const std::vector<RecentBook>& books, SlotTab slotTab, bool hasContinueReading);
@@ -63,5 +76,5 @@ class CoverGridHomeUi final : public UiAppHost {
   freeink::ui::CoverGridProps grid;
   freeink::ui::Rect gridBounds{};
   freeink::ui::TabBarProps tabs;
-  std::array<freeink::ui::TabItem, 5> tabItems;
+  std::array<freeink::ui::TabItem, MAX_TABS> tabItems;
 };

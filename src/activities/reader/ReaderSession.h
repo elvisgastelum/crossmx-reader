@@ -33,4 +33,16 @@ class ReaderSession {
   bool startChip = false;
   bool hasAnchor = false;
   bool pendingForward = false;
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+ public:
+  // Successful forward turns this session; back turns and skips report forward=false.
+  uint16_t forwardPages() const { return forwardPageCount; }
+  // A run of turns applied before one render: tracks activity like noteTurn
+  // and adds one page per successful forward turn.
+  void noteTurns(bool forward, int succeededTurns);
+
+ private:
+  uint16_t forwardPageCount = 0;
+#endif
 };

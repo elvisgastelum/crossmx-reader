@@ -26,6 +26,10 @@ class HomeActivity final : public Activity {
     if (hasPlugins) return HomeMenuItem::PLUGINS;
     return hasOpdsServers ? HomeMenuItem::OPDS_BROWSER : HomeMenuItem::NONE;
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Every Home layout shows Reading Statistics: a list row or a Cover Grid tab.
+  bool readingStatsRow() const { return true; }
+#endif
   bool hasContinueReading = false;
   int continueReadingProgress = -1;
   bool coverRendered = false;      // Track if cover has been rendered once
@@ -45,8 +49,16 @@ class HomeActivity final : public Activity {
   const HomeMenuItem initialMenuItem;
   const bool cleanInitialRefresh;
 
+#if CROSSMX_READING_STATS || defined(CROSSMX_HOST_TEST)  // crossmx: reading-stats
+  friend struct HomeMenuMappingPeer;
+#endif
+
   // Convert HomeMenuItem to menu index (used in onEnter)
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot, bool statsRow) {
+#else
   static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot) {
+#endif
     int i = 0;
     if (item == HomeMenuItem::FILE_BROWSER) return i;
     ++i;
@@ -55,6 +67,11 @@ class HomeActivity final : public Activity {
     if (slot != HomeMenuItem::NONE && item == slot) return i;
     if (item == HomeMenuItem::PLUGINS) return 0;
     if (slot != HomeMenuItem::NONE) ++i;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    // Reading Statistics sits after the optional slot, before File Transfer.
+    if (statsRow && item == HomeMenuItem::READING_STATS) return i;
+    if (statsRow) ++i;
+#endif
     // File Transfer also opens the OPDS browser, so it returns there without its slot.
     if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
     ++i;
@@ -63,11 +80,18 @@ class HomeActivity final : public Activity {
   }
 
   // Convert menu index to HomeMenuItem (used in loop)
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  static HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot, bool statsRow) {
+#else
   static HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot) {
+#endif
     int i = 0;
     if (idx == i++) return HomeMenuItem::FILE_BROWSER;
     if (idx == i++) return HomeMenuItem::LIBRARY;
     if (slot != HomeMenuItem::NONE && idx == i++) return slot;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    if (statsRow && idx == i++) return HomeMenuItem::READING_STATS;
+#endif
     if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
     if (idx == i) return HomeMenuItem::SETTINGS_MENU;
     return HomeMenuItem::NONE;
@@ -79,6 +103,9 @@ class HomeActivity final : public Activity {
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
   void onPluginsOpen();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  void onReadingStatsOpen();
+#endif
 
   int getMenuItemCount() const;
   bool storeCoverBuffer();    // Store frame buffer for cover image
