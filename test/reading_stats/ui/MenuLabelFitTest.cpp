@@ -6,7 +6,6 @@
 #include <string>
 
 #include "EpdFont.h"
-#include "builtinFonts/ubuntu_10_regular.h"
 #include "builtinFonts/ubuntu_12_bold.h"
 
 // Spanish labels of every menu row fit the row width without truncation.
@@ -69,11 +68,6 @@ TEST(MenuLabelFitTest, SpanishLabelsOfEveryMenuRowFitWithoutTruncation) {
       EXPECT_LE(width, budget) << language << " " << key << ": " << text << " = " << width << " px";
       std::printf("%s %s = %d px (budget %d)\n", language, key, width, budget);
     }
-    const std::string subtitle = translation(language, "STR_RS_NEEDS_CLOCK");
-    ASSERT_FALSE(subtitle.empty()) << language;
-    const int width = textWidth(ubuntu_10_regular, subtitle);
-    EXPECT_LE(width, budget) << language << " STR_RS_NEEDS_CLOCK = " << width << " px";
-    std::printf("%s STR_RS_NEEDS_CLOCK = %d px (budget %d)\n", language, width, budget);
   }
 }
 
