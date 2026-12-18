@@ -364,6 +364,8 @@ struct Work {
   // Scratch for flush, kept off the task stack.
   Book base;
   uint8_t record[BOOK_RECORD_SIZE];
+  // Page lookups for a rebuild, which reads every session.
+  PageSidecar::Cursor pages;
 };
 static_assert(sizeof(Work) <= 8704, "update() heap budget in StatsCache.h");
 
@@ -539,6 +541,9 @@ UpdateResult update() {
     if (!reader.open(0)) return failed();
   }
   w.haveBase = !rebuild;
+  // An update reads only new sessions and a find() per session is cheap; a
+  // rebuild reads them all, so it reads the sidecar through the cursor.
+  if (rebuild) w.pages.open();
   w.baseBooksOffset = HEADER_SIZE + size_t{w.summary.dayCount} * DAY_RECORD_SIZE;
   const size_t startOffset = reader.offset();
 
@@ -561,7 +566,7 @@ UpdateResult update() {
     }
     const int32_t day = StatsMath::localDay(session.start, session.utcOffsetMinutes);
     uint16_t pages = 0;
-    const bool pagesKnown = PageSidecar::find(session.start, pages);
+    const bool pagesKnown = rebuild ? w.pages.find(session.start, pages) : PageSidecar::find(session.start, pages);
     addSession(w.summary, session, day, pagesKnown, pages);
     addToBook(p->book, session, day, pagesKnown, pages);
     consumed = reader.offset();
