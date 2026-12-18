@@ -1,0 +1,35 @@
+# Reading-stats server fixtures
+
+Response bodies for the host tests. They are written by hand from the
+crosspoint-sync API document, never captured by an agent from a live server:
+
+- Source: `docs/API.md` of `crosspoint-reader/crosspoint-sync` at commit
+  `e1049f8f1b06f1c87f8094e87935a7e76da0f411`.
+- No agent contacts a real sync server or uses its credentials to make or
+  check these files.
+
+## auth/
+
+| File | From docs/API.md |
+| --- | --- |
+| `unauthorized.json` | "Error responses": every error body is `{"code": 2001, "message": "Unauthorized"}`; 401 means missing or invalid auth headers. |
+| `counters_ack.json` | "Reading stats": `PUT /api/v1/stats/global` answers `{"until": ...}`, and the `counters/*` URLs add `counter_ids: 1`. |
+| `legacy_ack.json` | The same answer without `counter_ids`, as an older server sends it. A client must treat it as not acknowledged. |
+| `probe_offered.json` | "Clippings": delta-sync responses advertise `sync_version: 2` and carry `cursor`, `more` and `items`. |
+
+docs/API.md gives no body for a 404 from a server without a route, so the tests
+send an empty one.
+
+## Live captures (optional, owner only)
+
+`capture.sh` saves real responses from a server the owner chooses, for
+comparing with these fixtures. Only the owner runs it; agents never run it
+against a real server. It reads the account from environment variables, never
+from a file in the repository, and before saving it:
+
+- drops every response header, so `x-auth-user`, `x-auth-key` and
+  `Authorization` never reach the file;
+- replaces the username and every `device_id` with placeholders;
+- replaces book titles and document hashes with placeholders.
+
+Check a capture by eye before you commit it.

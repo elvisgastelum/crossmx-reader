@@ -100,3 +100,59 @@ bool SyncRequest::transfer(const std::string& url, const char* method, const siz
   }
   return true;
 }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+int SyncRequest::exchange(const Method method, const std::string& url, const size_t length, JsonDocument& doc,
+                          const JsonDocument& filter, const uint8_t nestingLimit, const size_t maxBody) {
+  doc.clear();
+  const bool put = method == Method::PUT;
+  if ((put && length >= BUFFER_SIZE) || !http->begin(url)) {
+    LOG_ERR("SYNC", "Invalid stats request");
+    return 0;
+  }
+  // The same headers as transfer(); test/reading_stats/sync pins them.
+  bool customAuthorization = false;
+  for (const auto& header : KOREADER_STORE.getCustomHeaders()) {
+    if (header.name.empty()) continue;
+    http->addHeader(header.name, header.value);
+    if (strcasecmp(header.name.c_str(), "Authorization") == 0) customAuthorization = true;
+  }
+  http->addHeader("x-auth-user", KOREADER_STORE.getUsername());
+  http->addHeader("x-auth-key", KOREADER_STORE.getMd5Password());
+  if (!customAuthorization) http->addHeader("Authorization", KOREADER_STORE.getBasicAuthorization());
+  http->addHeader("Content-Type", "application/json");
+  const size_t cap = maxBody < BUFFER_SIZE ? maxBody : BUFFER_SIZE - 1;
+  size_t received = 0;
+  bool tooLong = false;
+  // An over-long body is drained, not aborted, so an error page still reports its status.
+  const int status = http->sendRequest(put ? "PUT" : "GET", reinterpret_cast<const uint8_t*>(buffer), put ? length : 0,
+                                       [&](const uint8_t* data, const size_t size) {
+                                         if (tooLong || size > cap - received) {
+                                           tooLong = true;
+                                           return true;
+                                         }
+                                         memcpy(buffer + received, data, size);
+                                         received += size;
+                                         return true;
+                                       });
+  if (status <= 0 || !http->responseComplete()) {
+    LOG_ERR("SYNC", "Stats HTTP %d (complete=%d)", status, http->responseComplete());
+    return 0;
+  }
+  if (status != 200) {
+    LOG_ERR("SYNC", "Stats HTTP %d", status);
+    return status;
+  }
+  if (tooLong) {
+    LOG_ERR("SYNC", "Stats response exceeds %u bytes", static_cast<unsigned>(cap));
+    return 0;
+  }
+  if (deserializeJson(doc, buffer, received, DeserializationOption::Filter(filter),
+                      DeserializationOption::NestingLimit(nestingLimit))) {
+    doc.clear();
+    LOG_ERR("SYNC", "Invalid stats response");
+    return 0;
+  }
+  return status;
+}
+#endif

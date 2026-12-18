@@ -36,6 +36,16 @@ class SyncRequest {
   char* body() { return buffer; }
   bool sendBody(const std::string& url, size_t length, JsonDocument& response);
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  enum class Method : uint8_t { GET, PUT };
+  // Sends a GET, or a PUT of the first length bytes at body(), with the same headers as send().
+  // Returns the HTTP status, or 0 when no usable answer arrived: bad URL, length >= BUFFER_SIZE,
+  // no connection, timeout, a body cut short, or a 200 body longer than maxBody (capped at
+  // BUFFER_SIZE - 1) or not valid JSON. Only a 200 fills doc, read through filter with nestingLimit.
+  int exchange(Method method, const std::string& url, size_t length, JsonDocument& doc, const JsonDocument& filter,
+               uint8_t nestingLimit, size_t maxBody);
+#endif
+
   // Shared by the sync code so each file does not build its own JSON reader and writer.
   // serialize returns 0 when doc does not fit in size bytes with its terminator.
   static size_t serialize(const JsonDocument& doc, char* out, size_t size);
