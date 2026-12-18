@@ -9,9 +9,10 @@
 
 class SyncRequest;
 
-// The manual Refresh of the stats screens, and the SD cache of what it fetched from
-// CrossPoint Sync. refresh() is the only code that sends the stats GETs: they never run
-// on sleep sync or in the background. StatsNetSession wraps it with Wi-Fi and the
+// The stats refresh, and the SD cache of what it fetched from CrossPoint Sync. The All
+// Devices Sync button and a manual CrossPoint Sync (StatsNetSession::afterSessions under
+// a ManualSyncScope) run it. refresh() is the only code that sends the stats GETs: they
+// never run on sleep sync or in the background. StatsNetSession wraps it with Wi-Fi and the
 // framebuffer loan; screens call that, then read the cache with the functions below,
 // which work offline.
 //
