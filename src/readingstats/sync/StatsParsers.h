@@ -9,12 +9,12 @@
 #include "readingstats/StatsMath.h"
 
 // Bounded readers for the stats GETs (crosspoint-sync docs/API.md): the account-wide ones, one
-// other device's snapshot and its per-book rows. Each fetch sends one GET through StatsSyncClient::get with its own
-// filter, nesting limit and body cap, then copies the kept fields into a fixed-size struct the
-// caller owns. The parsed JSON lives on the heap only inside the call and takes about the
-// endpoint's *_MAX_HEAP at most (plus a small header per block): past it the parse fails.
-// Activity is about 3 KB and BookActivity about 1.4 KB, too big for a small task stack;
-// DeviceStats is about 0.5 KB and DeviceBooks about 3.7 KB.
+// other device's snapshot and its per-book rows. Each fetch sends one GET through
+// StatsSyncClient::get with its own filter, nesting limit and body cap, then copies the kept
+// fields into a fixed-size struct the caller owns. The parsed JSON lives on the heap only inside
+// the call and takes about the endpoint's *_MAX_HEAP at most (plus a small header per block):
+// past it the parse fails. Activity is about 3 KB and BookActivity about 1.4 KB, too big for a
+// small task stack; DeviceStats is about 0.5 KB and DeviceBooks about 2.6 KB.
 //
 // Outcomes are the client's. A 200 whose body lacks a required field, or has it with the wrong
 // type, returns TRANSIENT like any other unusable answer: the caller keeps its data and retries.
@@ -64,11 +64,10 @@ constexpr size_t DEVICE_DAYS = 84;
 // Book rows kept for each other device. An account with more books than the activity keeps is
 // this device only on Finished Books and Book Stats anyway.
 constexpr size_t MAX_DEVICE_BOOKS = MAX_ACTIVITY_BOOKS;
-// Items asked per page of /stats/books. An item with a month of daily is about 1.5 KB, so a page
-// stays well under DEVICE_BOOKS_MAX_BODY and DEVICE_BOOKS_MAX_HEAP.
+// Items asked per page of /stats/books. Each item sends the book's whole daily list (about 36 bytes
+// a day) that the filter drops, so 8 items with about 90 days each still fit DEVICE_BOOKS_MAX_BODY.
+// The kept fields take a few hundred bytes of heap per item.
 constexpr uint8_t DEVICE_BOOKS_PAGE = 8;
-// Monday-first weeks of a book's daily kept per row: StatsCache::BOOK_WEEKS.
-constexpr size_t DEVICE_BOOK_WEEKS = 8;
 // The opaque next cursor of /stats/books ("<document>:<device id>" today), with its terminator.
 // A longer one cannot be sent back: the fetch returns TRANSIENT.
 constexpr size_t CURSOR_SIZE = 129;
@@ -184,13 +183,9 @@ struct DeviceBook {
   uint32_t sessions;
   uint32_t seconds;
   uint32_t pages;
-  // Monday (days since 2000-01-01) of weekSeconds[DEVICE_BOOK_WEEKS - 1]: the week of the newest
-  // stats.daily day with seconds, in the device's local dates. NO_DAY when there is none.
-  int32_t newestWeek;
-  uint32_t weekSeconds[DEVICE_BOOK_WEEKS];  // Monday-first weeks, oldest first
 };
 
-// Every book row of one other device, filled page by page. About 3.7 KB: allocate it.
+// Every book row of one other device, filled page by page. About 2.6 KB: allocate it.
 struct DeviceBooks {
   char deviceId[DEVICE_ID_SIZE];
   uint8_t count;  // rows kept, in the server's order (by document)
@@ -216,10 +211,11 @@ StatsSyncClient::Outcome fetchDeviceStats(StatsSyncClient& client, const char* d
                                           DeviceStats& out);
 // One page of GET /api/v1/stats/books?device_id=&limit=DEVICE_BOOKS_PAGE[&cursor=]. cursor: the
 // previous page's next, or "" for the first page; sent percent-encoded. Required: an items array
-// whose every item has a document and a stats object with sessions and seconds. Items of another
-// device_id are skipped. Appends each item to out, which the caller cleared and named (deviceId):
-// a document out already holds (either case) is skipped, and an item past MAX_DEVICE_BOOKS sets
-// out.cut. next receives the answer's next cursor, or "" when it is null or absent (the last page).
+// whose every item has a document and a stats object with sessions and seconds. Items without
+// out.deviceId as device_id are skipped. stats.daily is not read. Appends each item to out, which
+// the caller cleared and named (deviceId): a document out already holds (either case) is skipped,
+// and an item past MAX_DEVICE_BOOKS sets out.cut. next receives the answer's next cursor, or ""
+// when it is null or absent (the last page).
 // Unlike the other fetches, out is not cleared on a failure: the caller drops the whole fill. An
 // empty or over-long id or cursor sends nothing and returns TRANSIENT.
 StatsSyncClient::Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBooks& out,

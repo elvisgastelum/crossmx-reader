@@ -519,20 +519,11 @@ TEST_F(StatsParsers, DeviceBooksReadsTheDocumentedFields) {
   EXPECT_EQ(first.sessions, 9u);
   EXPECT_EQ(first.seconds, 8400u);
   EXPECT_EQ(first.pages, 310u);
-  // 2026-10-23 is the newest day with seconds, in the week of Monday 2026-10-19. 2026-10-30 has no
-  // seconds, 2026-08-31 is 7 weeks back (kept), 2026-08-24 is 8 (dropped), 2026-13-01 is skipped.
-  EXPECT_EQ(first.newestWeek, 9788);
-  EXPECT_EQ(first.weekSeconds[7], 2400u);
-  EXPECT_EQ(first.weekSeconds[6], 600u);
-  EXPECT_EQ(first.weekSeconds[0], 300u);
-  for (size_t i = 1; i < 6; i++) EXPECT_EQ(first.weekSeconds[i], 0u) << i;
   const statsParsers::DeviceBook& second = books->books[1];
   EXPECT_STREQ(second.document, "b2c3d4e5f60718293a4b5c6d7e8f90a1");
   EXPECT_EQ(second.sessions, 3u);
   EXPECT_EQ(second.seconds, 1200u);
   EXPECT_EQ(second.pages, 80u);
-  EXPECT_EQ(second.newestWeek, StatsMath::NO_DAY);
-  for (size_t i = 0; i < statsParsers::DEVICE_BOOK_WEEKS; i++) EXPECT_EQ(second.weekSeconds[i], 0u) << i;
 }
 
 TEST_F(StatsParsers, DeviceBooksSendsTheCursorPercentEncoded) {
@@ -587,6 +578,46 @@ TEST_F(StatsParsers, DeviceBooksSkipsOtherDevicesItems) {
   ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
   ASSERT_EQ(books->count, 1u);
   EXPECT_STREQ(books->books[0].document, "bbbb");
+}
+
+TEST_F(StatsParsers, DeviceBooksSkipsItemsWithoutADeviceId) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  const std::string noDevice = "{\"document\":\"aaaa\",\"stats\":{\"sessions\":1,\"seconds\":60,\"pages\":2}}";
+  fakehttp::reply(200, "{\"items\":[" + noDevice + "," + bookItem("bbbb") + "],\"next\":null}");
+  char next[statsParsers::CURSOR_SIZE];
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  ASSERT_EQ(books->count, 1u);
+  EXPECT_STREQ(books->books[0].document, "bbbb");
+}
+
+TEST_F(StatsParsers, DeviceBooksFullPageOfLongHistoriesFitsTheBudget) {
+  std::string daily;
+  for (int i = 0; i < 90; i++) {
+    char entry[48];
+    snprintf(entry, sizeof(entry), "%s{\"date\":\"2026-%02d-%02d\",\"seconds\":%d}", i ? "," : "", 1 + i / 28,
+             1 + i % 28, 100 + i);
+    daily += entry;
+  }
+  std::string body = "{\"items\":[";
+  for (size_t i = 0; i < statsParsers::DEVICE_BOOKS_PAGE; i++) {
+    char document[33];
+    snprintf(document, sizeof(document), "%032zx", i + 1);
+    if (i) body += ",";
+    body += std::string("{\"device_id\":\"A1B2C3D4\",\"document\":\"") + document +
+            "\",\"title\":\"A long book title\",\"author\":\"An Author\",\"filename\":\"book.epub\","
+            "\"language\":\"en\",\"updated_at\":1761300000,\"stats\":{\"v\":5,\"sessions\":9,\"seconds\":8400,"
+            "\"pages\":310,\"completed\":false,\"avg_fwd\":12,\"pace_n\":250,\"eta\":5400,"
+            "\"start_manual\":false,\"finish_manual\":false,\"start_date\":1751000000,\"finished_date\":0,"
+            "\"tod\":[0,3000,4000,1400],\"dow\":[0,0,1200,0,2000,3000,2200],\"daily\":[" +
+            daily + "]}}";
+  }
+  body += "],\"next\":null}";
+  EXPECT_LT(body.size(), statsParsers::DEVICE_BOOKS_MAX_BODY);
+  fakehttp::reply(200, body);
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  EXPECT_EQ(books->count, 8u);
 }
 
 TEST_F(StatsParsers, DeviceBooksItemWithoutSecondsIsTransient) {

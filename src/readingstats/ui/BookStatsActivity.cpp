@@ -7,8 +7,6 @@
 #include <Logging.h>
 #include <Memory.h>
 
-#include <cstdio>
-
 #include "MappedInputManager.h"
 #include "readingstats/StatsCache.h"
 
@@ -21,34 +19,30 @@ namespace {
 constexpr uint16_t kChartHeight = 130;
 
 // Merges the book at bookIndex with the server cache. Returns nullptr, or the error state.
-// Heap: the 3 KB Activity, freed; then the Summary and one DeviceBooks, about 4.5 KB, freed.
-// For a SERVER_ROW book the 3.8 KB ServerBooks is freed before that second load.
+// Heap: for a local book, the 3 KB Activity freed, the Summary + DeviceBooks block (about 3.4 KB)
+// freed, then one 1.4 KB BookActivity for the chart; for a SERVER_ROW book, the 3.2 KB ServerBooks
+// while loadServerBooks' blocks are allocated.
 const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, StatsMerge::Scope& scope) {
   scope = StatsMerge::Scope::THIS_DEVICE;
-  StatsMerge::ServerBook entry;
-  StatsMerge::OtherWeeks weeks;  // 36 B
-  bool found = false;
   if ((bookIndex & StatsMerge::SERVER_ROW) != 0) {
     // The list read the same cache just before, so what fails here is memory.
-    char document[statsParsers::DOCUMENT_SIZE];
-    {
-      auto server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
-      if (!server || !StatsMerge::loadServerBooks(*server)) return tr(STR_MEMORY_ERROR);
-      const uint32_t index = bookIndex & ~StatsMerge::SERVER_ROW;
-      if (index >= server->count || !server->books[index].finished) return tr(STR_FILE_OPEN_FAILED);
-      snprintf(document, sizeof(document), "%s", server->books[index].document);
-    }
-    if (!StatsMerge::loadServerBook(document, entry, found, weeks)) return tr(STR_MEMORY_ERROR);
-    StatsMerge::serverOnlyBook(entry, &weeks, out);
+    auto server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
+    if (!server || !StatsMerge::loadServerBooks(*server)) return tr(STR_MEMORY_ERROR);
+    const uint32_t index = bookIndex & ~StatsMerge::SERVER_ROW;
+    if (index >= server->count || !server->books[index].finished) return tr(STR_FILE_OPEN_FAILED);
+    StatsMerge::serverOnlyBook(server->books[index], out);
     scope = StatsMerge::Scope::ALL_DEVICES;
     return nullptr;
   }
 
   StatsCache::Book book{};
   if (!StatsCache::readBook(bookIndex, book)) return tr(STR_FILE_OPEN_FAILED);
-  if (StatsMerge::loadServerBook(book.doc, entry, found, weeks)) {
+  StatsMerge::ServerBook entry;
+  bool found = false;
+  std::unique_ptr<statsParsers::BookActivity> days;
+  if (StatsMerge::loadServerBook(book.doc, entry, found, days)) {
     scope = StatsMerge::Scope::ALL_DEVICES;  // the same rule as the list
-    StatsMerge::mergeBook(book, found ? &entry : nullptr, found ? &weeks : nullptr, out);
+    StatsMerge::mergeBook(book, found ? &entry : nullptr, days.get(), out);
   } else {
     StatsMerge::mergeBook(book, nullptr, nullptr, out);
   }

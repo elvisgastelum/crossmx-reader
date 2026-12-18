@@ -49,7 +49,7 @@ static_assert(sizeof(Overview) == 100, "Overview layout changed: bump StatsPull:
 static_assert(sizeof(Activity) == 3084, "Activity layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(BookActivity) == 1388, "BookActivity layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(DeviceStats) == 472, "DeviceStats layout changed: bump StatsPull::VERSION");
-static_assert(sizeof(DeviceBooks) == 3748, "DeviceBooks layout changed: bump StatsPull::VERSION");
+static_assert(sizeof(DeviceBooks) == 2596, "DeviceBooks layout changed: bump StatsPull::VERSION");
 
 constexpr size_t MAX_ACCOUNT = 512;
 constexpr size_t SECTIONS = 3;  // SUMMARY, OVERVIEW, ACTIVITY
@@ -118,11 +118,11 @@ int fileRank(const Kind kind) {
       return 1;
     case Kind::ACTIVITY:
       return 2;
-    case Kind::BOOK_ACTIVITY:
-      return 3;
     case Kind::DEVICE:
-      return 4;
+      return 3;
     case Kind::DEVICE_BOOKS:
+      return 4;
+    case Kind::BOOK_ACTIVITY:
       return 5;
     case Kind::STATE:
       return 6;
@@ -418,9 +418,9 @@ class Writer {
     keep(Kind::SUMMARY);
     keep(Kind::OVERVIEW);
     keep(Kind::ACTIVITY);
-    keepBooks();
     keepDevices();
     keepAllDeviceBooks();
+    keepBooks();
   }
 
   void keepBooks() {
@@ -688,7 +688,7 @@ void fetchDevices(StatsSyncClient& client, Writer& writer, const uint32_t now, c
 }
 
 // One device's book rows being fetched, with the two page cursors: one heap block for the step
-// (about 3.9 KB) instead of 258 bytes more on the task stack.
+// (about 2.9 KB) instead of 258 bytes more on the task stack.
 struct BookRows {
   DeviceBooks rows;
   char cursor[statsParsers::CURSOR_SIZE];  // sent with the page being fetched
@@ -794,9 +794,10 @@ State fetchAll(StatsSyncClient& client, Writer& writer, const uint32_t now) {
     tally.count(fetchSection<Activity>(
         writer, Kind::ACTIVITY, now, [&](Activity& out) { return statsParsers::fetchActivity(client, offset, out); }));
   }
-  fetchBooks(client, writer, now, offset, tally);
   fetchDevices(client, writer, now, devices.get(), tally);
   fetchDeviceBooks(client, writer, now, devices.get(), tally);
+  // Last: these GETs only feed the Book Stats chart, so their failures cannot stop the others.
+  fetchBooks(client, writer, now, offset, tally);
   return tally.state();
 }
 

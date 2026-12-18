@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <iterator>
 #include <string>
 
 #include "sync/StatsDeviceId.h"
@@ -59,31 +58,48 @@ void addBook(ServerBook& entry, const statsParsers::ActivityBook& book) {
   }
 }
 
-static_assert(statsParsers::DEVICE_BOOK_WEEKS == StatsCache::BOOK_WEEKS, "device rows carry the book's weeks");
-
-constexpr int32_t kWeeks = static_cast<int32_t>(StatsCache::BOOK_WEEKS);
-
-// Adds a week series (oldest first, newest a Monday) into another. The target moves to the newer
-// of the two newest weeks; source weeks older than the window are dropped.
-void addWeeks(int32_t& newest, uint32_t (&weeks)[StatsCache::BOOK_WEEKS], const int32_t sourceNewest,
-              const uint32_t (&source)[StatsCache::BOOK_WEEKS]) {
-  if (sourceNewest == NO_DAY) return;
-  const int32_t merged = newest == NO_DAY ? sourceNewest : std::max(newest, sourceNewest);
-  if (newest != NO_DAY && merged > newest) {
-    const int32_t shift = (merged - newest) / 7;
-    uint32_t moved[StatsCache::BOOK_WEEKS] = {};
-    for (int32_t i = shift; i < kWeeks; i++) moved[i - shift] = weeks[i];
-    std::copy(std::begin(moved), std::end(moved), std::begin(weeks));
+// Seconds per Monday-first week of the server's days, into the BOOK_WEEKS weeks ending with
+// the week of newest (a Monday), oldest first.
+void serverWeeks(const statsParsers::BookActivity& record, const int32_t newest,
+                 uint32_t (&out)[StatsCache::BOOK_WEEKS]) {
+  for (uint16_t i = 0; i < record.dayCount && i < statsParsers::MAX_BOOK_DAYS; i++) {
+    const statsParsers::BookDay& day = record.days[i];
+    if (day.day < 0 || day.seconds == 0) continue;
+    const int32_t monday = day.day - StatsMath::weekday(day.day);
+    if (monday > newest) continue;
+    const int32_t back = (newest - monday) / 7;
+    if (back >= static_cast<int32_t>(StatsCache::BOOK_WEEKS)) continue;
+    uint32_t& slot = out[StatsCache::BOOK_WEEKS - 1 - back];
+    slot = addCapped(slot, day.seconds);
   }
-  newest = merged;
-  const int32_t shift = (merged - sourceNewest) / 7;
-  for (int32_t i = shift; i < kWeeks; i++) weeks[i - shift] = addCapped(weeks[i - shift], source[i]);
+}
+
+void mergeWeeks(StatsCache::Book& book, const statsParsers::BookActivity& record) {
+  int32_t newest = book.newestWeek;
+  for (uint16_t i = 0; i < record.dayCount && i < statsParsers::MAX_BOOK_DAYS; i++) {
+    const statsParsers::BookDay& day = record.days[i];
+    if (day.day >= 0 && day.seconds > 0) newest = std::max(newest, day.day - StatsMath::weekday(day.day));
+  }
+  if (newest == NO_DAY) return;
+
+  uint32_t merged[StatsCache::BOOK_WEEKS] = {};
+  if (book.newestWeek != NO_DAY) {
+    const int32_t shift = (newest - book.newestWeek) / 7;
+    for (int32_t i = shift; i < static_cast<int32_t>(StatsCache::BOOK_WEEKS); i++) {
+      merged[i - shift] = book.weekSeconds[i];
+    }
+  }
+  uint32_t server[StatsCache::BOOK_WEEKS] = {};
+  serverWeeks(record, newest, server);
+  for (size_t i = 0; i < StatsCache::BOOK_WEEKS; i++) book.weekSeconds[i] = std::max(merged[i], server[i]);
+  book.newestWeek = newest;
 }
 
 void addRow(ServerBook& out, const statsParsers::DeviceBook& row) {
   out.sessions = addCapped(out.sessions, row.sessions);
   out.seconds = addCapped(out.seconds, row.seconds);
   out.pages = addCapped(out.pages, row.pages);
+  if (row.pages > 0) out.pagedSeconds = addCapped(out.pagedSeconds, row.seconds);
   out.hasRows = true;
 }
 
@@ -149,28 +165,22 @@ bool addActivity(ServerBooks& out, const statsParsers::Activity& activity) {
 bool addOtherDevices(ServerBooks& out, const OtherDevices& devices) {
   return forEachCountedRow(devices, [&out](const statsParsers::DeviceBook& row) {
     if (row.document[0] == '\0') return true;
-    ServerBook* entry = entryFor(out, row.document);
-    if (entry == nullptr) return false;  // no room
-    addRow(*entry, row);
+    if (ServerBook* entry = find(out, row.document)) addRow(*entry, row);  // a book the activity lacks adds nothing
     return true;
   });
 }
 
-bool addOtherDevices(const char* document, const OtherDevices& devices, ServerBook& out, OtherWeeks& weeks,
-                     bool& found) {
-  return forEachCountedRow(devices, [&](const statsParsers::DeviceBook& row) {
-    if (strcasecmp(row.document, document) != 0) return true;
-    addRow(out, row);
-    addWeeks(weeks.newestWeek, weeks.weekSeconds, row.newestWeek, row.weekSeconds);
-    found = true;
+bool addOtherDevices(const OtherDevices& devices, ServerBook& out) {
+  return forEachCountedRow(devices, [&out](const statsParsers::DeviceBook& row) {
+    if (strcasecmp(row.document, out.document) == 0) addRow(out, row);
     return true;
   });
 }
 
 namespace {
 
-// The cached summary and one device record, about 4.5 KB: one block, freed by the caller. A
-// second DeviceBooks or a stack copy would not fit beside the Activity or the screen.
+// The cached summary and one device record, about 3.4 KB (Summary 0.75 KB + DeviceBooks 2.6 KB): one block, freed by
+// the caller. A second DeviceBooks or a stack copy would not fit beside the Activity or the screen.
 struct OtherBlock {
   statsParsers::Summary summary;
   statsParsers::DeviceBooks scratch;
@@ -214,9 +224,10 @@ bool loadServerBooks(ServerBooks& out) {
   return true;
 }
 
-bool loadServerBook(const char* document, ServerBook& out, bool& found, OtherWeeks& weeks) {
+bool loadServerBook(const char* document, ServerBook& out, bool& found,
+                    std::unique_ptr<statsParsers::BookActivity>& days) {
   found = false;
-  weeks = OtherWeeks{};
+  days.reset();
   out = ServerBook{};
   copyDocument(out.document, sizeof(out.document), document);
   out.firstDay = NO_DAY;
@@ -232,11 +243,19 @@ bool loadServerBook(const char* document, ServerBook& out, bool& found, OtherWee
       }
     }
   }
-  auto block = makeUniqueNoThrow<OtherBlock>();
-  std::string ownId;
-  OtherDevices devices;
-  if (!block || !loadOtherDevices(*block, ownId, devices)) return false;
-  return addOtherDevices(document, devices, out, weeks, found);
+  {
+    // Run the gate even when not found, so the false cases match the list.
+    auto block = makeUniqueNoThrow<OtherBlock>();
+    std::string ownId;
+    OtherDevices devices;
+    if (!block || !loadOtherDevices(*block, ownId, devices)) return false;
+    const bool whole = found ? addOtherDevices(devices, out)
+                             : forEachCountedRow(devices, [](const statsParsers::DeviceBook&) { return true; });
+    if (!whole) return false;
+  }
+  days = makeUniqueNoThrow<statsParsers::BookActivity>();
+  if (!days || !StatsPull::findBookActivity(document, *days)) days.reset();  // the chart stays local
+  return true;
 }
 
 bool claimLocal(ServerBooks& server, const StatsCache::Book& local) {
@@ -254,7 +273,8 @@ size_t serverOnlyFinished(const ServerBooks& server) {
   return count;
 }
 
-void mergeBook(const StatsCache::Book& local, const ServerBook* server, const OtherWeeks* weeks, MergedBook& out) {
+void mergeBook(const StatsCache::Book& local, const ServerBook* server, const statsParsers::BookActivity* days,
+               MergedBook& out) {
   out.book = local;
   out.finished = local.finished;
   out.showTime = true;
@@ -273,12 +293,12 @@ void mergeBook(const StatsCache::Book& local, const ServerBook* server, const Ot
     out.book.sessions = addCapped(out.book.sessions, server->sessions);
     out.book.seconds = addCapped(out.book.seconds, server->seconds);
     out.book.pages = addCapped(out.book.pages, server->pages);
-    if (server->pages > 0) out.book.pagedSeconds = addCapped(out.book.pagedSeconds, server->seconds);
+    out.book.pagedSeconds = addCapped(out.book.pagedSeconds, server->pagedSeconds);
   }
-  if (weeks != nullptr) addWeeks(out.book.newestWeek, out.book.weekSeconds, weeks->newestWeek, weeks->weekSeconds);
+  if (days != nullptr) mergeWeeks(out.book, *days);
 }
 
-void serverOnlyBook(const ServerBook& server, const OtherWeeks* weeks, MergedBook& out) {
+void serverOnlyBook(const ServerBook& server, MergedBook& out) {
   out.book = StatsCache::Book{};
   copyDocument(out.book.doc, sizeof(out.book.doc), server.document);
   out.book.firstDay = server.firstDay;
@@ -287,10 +307,9 @@ void serverOnlyBook(const ServerBook& server, const OtherWeeks* weeks, MergedBoo
   out.book.sessions = server.sessions;
   out.book.seconds = server.seconds;
   out.book.pages = server.pages;
-  out.book.pagedSeconds = server.pages > 0 ? server.seconds : 0;
+  out.book.pagedSeconds = server.pagedSeconds;
   out.book.newestWeek = NO_DAY;
   out.book.finished = server.finished;
-  if (weeks != nullptr) addWeeks(out.book.newestWeek, out.book.weekSeconds, weeks->newestWeek, weeks->weekSeconds);
   out.finished = server.finished;
   out.showTime = server.hasRows;
   out.showSessions = server.hasRows;

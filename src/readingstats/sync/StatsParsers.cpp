@@ -198,9 +198,6 @@ int32_t parseDay(const char* text) {
   return daysFromCivil(static_cast<int32_t>(year), month, day) - daysFromCivil(2000, 1, 1);
 }
 
-// The Monday on or before a day.
-int32_t mondayOf(const int32_t day) { return day - StatsMath::weekday(day); }
-
 std::string query(const char* path, const int16_t utcOffsetMinutes) {
   int16_t offset = utcOffsetMinutes;
   if (offset < MIN_UTC_OFFSET) offset = MIN_UTC_OFFSET;
@@ -500,9 +497,6 @@ Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBook
   item["document"] = true;
   JsonObject stats = item["stats"].to<JsonObject>();
   for (const char* key : {"sessions", "seconds", "pages"}) stats[key] = true;
-  JsonObject day = stats["daily"].add<JsonObject>();
-  day["date"] = true;
-  day["seconds"] = true;
   std::string path =
       "/api/v1/stats/books?device_id=" + urlEncode(out.deviceId) + "&limit=" + std::to_string(DEVICE_BOOKS_PAGE);
   if (cursor[0] != '\0') path += "&cursor=" + urlEncode(cursor);
@@ -515,7 +509,7 @@ Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBook
   if (!doc["items"].is<JsonArrayConst>()) return finish(outcome, false, "device books");
   for (const JsonObjectConst entry : doc["items"].as<JsonArrayConst>()) {
     const char* id = entry["device_id"].as<const char*>();
-    if (id && strcmp(id, out.deviceId) != 0) continue;
+    if (!id || strcmp(id, out.deviceId) != 0) continue;
     const char* document = entry["document"].as<const char*>();
     const JsonObjectConst in = entry["stats"];
     if (!validDocument(document) || !in["sessions"].is<uint32_t>() || !in["seconds"].is<uint32_t>()) {
@@ -536,24 +530,6 @@ Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBook
     book.sessions = count(in["sessions"]);
     book.seconds = count(in["seconds"]);
     book.pages = count(in["pages"]);
-    book.newestWeek = StatsMath::NO_DAY;
-    const JsonArrayConst daily = in["daily"].as<JsonArrayConst>();
-    for (const JsonObjectConst dayItem : daily) {
-      const int32_t dayNumber = parseDay(dayItem["date"].as<const char*>());
-      if (dayNumber == StatsMath::NO_DAY || count(dayItem["seconds"]) == 0) continue;
-      const int32_t monday = mondayOf(dayNumber);
-      if (book.newestWeek == StatsMath::NO_DAY || monday > book.newestWeek) book.newestWeek = monday;
-    }
-    if (book.newestWeek == StatsMath::NO_DAY) continue;
-    for (const JsonObjectConst dayItem : daily) {
-      const int32_t dayNumber = parseDay(dayItem["date"].as<const char*>());
-      const uint32_t seconds = count(dayItem["seconds"]);
-      if (dayNumber == StatsMath::NO_DAY || seconds == 0) continue;
-      const int32_t back = (book.newestWeek - mondayOf(dayNumber)) / 7;
-      if (back >= static_cast<int32_t>(DEVICE_BOOK_WEEKS)) continue;
-      uint32_t& week = book.weekSeconds[DEVICE_BOOK_WEEKS - 1 - back];
-      week = seconds > UINT32_MAX - week ? UINT32_MAX : week + seconds;
-    }
   }
   if (doc["next"].is<const char*>()) {
     const char* text = doc["next"].as<const char*>();

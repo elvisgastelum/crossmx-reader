@@ -18,12 +18,12 @@ class SyncRequest;
 // refresh() order: the upstream extensions probe (StatsSyncClient::offered, with the doc
 // hash of the newest session-log line; when it does not offer them, one more GET of the same
 // URL tells why), readingSessionLog::upload, StatsUploader::upload
-// (counters/*, only changed snapshots), then the GETs: summary, overview, activity and the
-// activity of up to MAX_BOOKS local books, most recently read first, then the snapshot of each
-// other device the summary just fetched lists (GET /stats/global?device_id=, never this
-// device's statsDeviceId), at most MAX_OTHER_DEVICES, in the summary's order, then the book rows
-// of the same devices in the same order (GET /stats/books?device_id=, DEVICE_BOOKS_PAGE items a page,
-// at most MAX_DEVICE_BOOK_PAGES pages each). The client uses
+// (counters/*, only changed snapshots), then the GETs: summary, overview, activity, then the
+// snapshot of each other device the summary just fetched lists (GET /stats/global?device_id=,
+// never this device's statsDeviceId), at most MAX_OTHER_DEVICES, in the summary's order, then
+// the book rows of the same devices in the same order (GET /stats/books?device_id=,
+// DEVICE_BOOKS_PAGE items a page, at most MAX_DEVICE_BOOK_PAGES pages each), and last the
+// activity of up to MAX_BOOKS local books, most recently read first. The client uses
 // StatsSyncClient::Mode::REFRESH, so endpoints marked unsupported are tried again and a
 // success clears their mark; sleep sync keeps skipping them. After a 401, a failed cache
 // write, or two GETs in a row without a usable answer (a 404 does not count), the rest are
@@ -48,10 +48,9 @@ class SyncRequest;
 //     8 u32 FNV-1a of the payload
 //   The payload of SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, DEVICE and DEVICE_BOOKS is the statsParsers
 //   struct as it is in memory (the parsers zero it first, so padding is zero); its size is fixed
-//   per kind. Order: SUMMARY, OVERVIEW and ACTIVITY at most once each, then up to MAX_BOOKS
-//   BOOK_ACTIVITY, then up to MAX_OTHER_DEVICES DEVICE (DeviceStats), then up to
-//   MAX_OTHER_DEVICES DEVICE_BOOKS (DeviceBooks), then exactly one STATE
-//   record, last:
+//   per kind. Order: SUMMARY, OVERVIEW and ACTIVITY at most once each, then up to
+//   MAX_OTHER_DEVICES DEVICE (DeviceStats), then up to MAX_OTHER_DEVICES DEVICE_BOOKS
+//   (DeviceBooks), then up to MAX_BOOKS BOOK_ACTIVITY, then exactly one STATE record, last:
 //     0 u8 State of the last refresh   1 u8 devices skipped (Info::devicesSkipped)   2..3 zero
 //     4 u32 last refresh time   8 u32 time of the last refresh that returned OK (0: none, or no clock)
 // A file with another version, another account, an unknown kind or a size that does not add
@@ -92,8 +91,8 @@ constexpr size_t MAX_DEVICE_BOOK_PAGES = statsParsers::MAX_DEVICE_BOOKS / statsP
 // The days asked of /stats/overview: the server's default and the parser's limit.
 constexpr uint16_t OVERVIEW_DAYS = statsParsers::MAX_OVERVIEW_DAYS;
 
-// Append only: the byte is stored. The file order is not this order: DEVICE and DEVICE_BOOKS come
-// before STATE.
+// Append only: the byte is stored. The file order is not this order: DEVICE, DEVICE_BOOKS and
+// BOOK_ACTIVITY come before STATE.
 enum class Kind : uint8_t { SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, STATE, DEVICE, DEVICE_BOOKS };
 
 struct Info {
@@ -132,7 +131,7 @@ State precheck();
 // 3 KB) beside the parser's own block, freed before the next request, plus the book list
 // (about 0.4 KB) during the per-book GETs and the device id list (about 0.3 KB) from the
 // summary GET to the end of the device-book GETs, and one block of the device book rows
-// (about 3.7 KB plus two page cursors, under 4 KB) during those GETs.
+// (about 2.6 KB plus two page cursors, under 3 KB) during those GETs.
 State refresh(SyncRequest& sync);
 
 // Header and STATE record. False when there is no valid cache for the configured account.
@@ -150,7 +149,7 @@ bool findBookActivity(const char* document, statsParsers::BookActivity& out, uin
 // device. fetchedAt is when the snapshot was fetched, not out.device.updatedAt.
 bool readDeviceStats(size_t index, statsParsers::DeviceStats& out, uint32_t* fetchedAt = nullptr);
 // The index-th DEVICE_BOOKS record (0 .. Info::deviceBookCount - 1), in the summary's order. Never
-// this device. DeviceBooks is about 3.7 KB: allocate it.
+// this device. DeviceBooks is about 2.6 KB: allocate it.
 bool readDeviceBooks(size_t index, statsParsers::DeviceBooks& out, uint32_t* fetchedAt = nullptr);
 
 }  // namespace StatsPull
