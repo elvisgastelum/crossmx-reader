@@ -133,13 +133,15 @@ struct AllDevicesContent {
 // account-wide figures. Server day figures (Today, This Week, streaks) show on
 // every board, so the X4 without a clock gets them too. With a set clock, a
 // cached overview from another day shows "--" for Today, This Week and Current
-// Streak: Refresh brings them up to date.
+// Streak: Refresh brings them up to date. Without an overview, the streaks come
+// from the summary.
 template <typename View>
 void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& content) {
   const statsParsers::Summary* summary = data.summary;
   const statsParsers::Overview* overview = data.overview;
   if (summary == nullptr && overview == nullptr) {
-    const char* text = stateText(data.state);
+    // FAILED says "Showing saved data", which is wrong with nothing saved.
+    const char* text = data.state == StatsPull::State::FAILED ? nullptr : stateText(data.state);
     view.setStateMessage(text != nullptr ? text : tr(STR_RS_NEVER_SYNCED));
     return;
   }
@@ -174,6 +176,11 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
     view.addRow(tr(STR_RS_THIS_WEEK), stale ? "--" : duration(overview->weekSeconds));
     view.addRow(tr(STR_RS_CURRENT_STREAK), stale ? "--" : days(overview->currentStreak));
     view.addRow(tr(STR_RS_LONGEST_STREAK), days(overview->longestStreak));
+  } else if (summary != nullptr) {
+    // The overview GET failed: the summary still has both streaks (streak is the longest).
+    const bool stale = data.today != StatsMath::NO_DAY && summary->anchorDay != data.today;
+    view.addRow(tr(STR_RS_CURRENT_STREAK), stale ? "--" : days(summary->currentStreak));
+    view.addRow(tr(STR_RS_LONGEST_STREAK), days(summary->streak));
   }
 
   view.addHeading(tr(STR_RS_TOTALS));
@@ -191,7 +198,10 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
   uint8_t order[statsParsers::MAX_DEVICES];
   uint8_t count = 0;
   for (uint8_t i = 0; i < summary->deviceCount; ++i) {
-    if (strcasecmp(summary->devices[i].id, data.thisDeviceId) == 0) order[count++] = i;
+    if (strcasecmp(summary->devices[i].id, data.thisDeviceId) == 0) {
+      order[count++] = i;
+      break;
+    }
   }
   const bool tagged = count > 0;
   for (uint8_t i = 0; i < summary->deviceCount; ++i) {

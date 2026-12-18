@@ -222,7 +222,7 @@ TEST_F(AllDevicesTest, StatesWithoutCachedSectionsShowOnlyTheMessage) {
       {State::NEVER_SYNCED, StrId::STR_RS_NEVER_SYNCED},
       {State::SIGN_IN_FAILED, StrId::STR_RS_SYNC_SIGN_IN_FAILED},
       {State::UNSUPPORTED, StrId::STR_RS_SYNC_UNSUPPORTED},
-      {State::FAILED, StrId::STR_RS_SYNC_FAILED},
+      {State::FAILED, StrId::STR_RS_NEVER_SYNCED},  // nothing saved to show
       {State::NO_SESSIONS, StrId::STR_RS_NO_SESSIONS},
       {State::OK, StrId::STR_RS_NEVER_SYNCED},
   };
@@ -266,7 +266,10 @@ TEST_F(AllDevicesTest, OnlyOverviewCachedHidesSummaryFigures) {
   EXPECT_EQ("133", view.value("Reading Days"));
 }
 
-TEST_F(AllDevicesTest, OnlySummaryCachedHidesDayRows) {
+TEST_F(AllDevicesTest, OnlySummaryCachedShowsItsStreaksWithoutDayRows) {
+  summary.anchorDay = kToday;
+  summary.currentStreak = 4;
+  summary.streak = 30;
   AllDevicesData data = okData();
   data.overview = nullptr;
   const RecordingView view = fill(data);
@@ -274,13 +277,39 @@ TEST_F(AllDevicesTest, OnlySummaryCachedHidesDayRows) {
   EXPECT_EQ("--", view.value("Reading Days"));
   EXPECT_EQ("<missing>", view.value("Today"));
   EXPECT_EQ("<missing>", view.value("This Week"));
-  EXPECT_EQ("<missing>", view.value("Current Streak"));
-  EXPECT_EQ("<missing>", view.value("Longest Streak"));
+  EXPECT_EQ("4 days", view.value("Current Streak"));
+  EXPECT_EQ("30 days", view.value("Longest Streak"));
   EXPECT_EQ("120h 05m", view.value("Total Time"));
   EXPECT_EQ("412", view.value("Sessions"));
-  ASSERT_FALSE(view.items.empty());
+  ASSERT_GE(view.items.size(), 4u);
   EXPECT_EQ("note", view.items[0].kind);
-  EXPECT_EQ("Totals", view.items[1].label);
+  EXPECT_EQ("Current Streak", view.items[1].label);
+  EXPECT_EQ("Totals", view.items[3].label);
+
+  // A summary from another day: the current streak may have ended.
+  summary.anchorDay = kToday - 1;
+  const RecordingView stale = fill(data);
+  EXPECT_EQ("--", stale.value("Current Streak"));
+  EXPECT_EQ("30 days", stale.value("Longest Streak"));
+}
+
+TEST_F(AllDevicesTest, DuplicateIdOfThisDeviceIsListedOnce) {
+  summary = {};
+  summary.devicesTotal = 8;
+  summary.deviceCount = 8;
+  for (int i = 0; i < 8; i++) {
+    char name[16];
+    snprintf(name, sizeof(name), "Reader %d", i);
+    setDevice(summary.devices[i], i < 2 ? "SELF" : "other", name, noonOf(kToday));
+  }
+  AllDevicesData data = okData();
+  data.thisDeviceId = "self";
+  const RecordingView view = fill(data);
+
+  EXPECT_EQ("", view.value("Reader 0 (this device)"));
+  EXPECT_EQ("", view.value("Reader 1"));
+  EXPECT_EQ("<missing>", view.value("Reader 1 (this device)"));
+  EXPECT_LE(view.items.size(), static_cast<size_t>(PagedStatsView::kMaxItems));
 }
 
 TEST_F(AllDevicesTest, CountFinishedFollowsTheActivityList) {
