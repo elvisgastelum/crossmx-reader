@@ -36,6 +36,11 @@ int HomeActivity::getMenuItemCount() const {
   if (slotItem() != HomeMenuItem::NONE) {
     count++;
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (readingStatsRow()) {
+    count++;
+  }
+#endif
   return count;
 }
 
@@ -296,7 +301,13 @@ void HomeActivity::onEnter() {
   }
 
   const auto base = static_cast<int>(recentBooks.size());
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  selectorIndex = initialMenuItem == HomeMenuItem::NONE
+                      ? 0
+                      : base + menuItemToIndex(initialMenuItem, slotItem(), readingStatsRow());
+#else
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
+#endif
 
   // Trigger first update
   requestUpdate();
@@ -358,7 +369,14 @@ void HomeActivity::loop() {
       return;
     }
     const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    switch (indexToMenuItem(menuIndex, slotItem(), readingStatsRow())) {
+      case HomeMenuItem::READING_STATS:
+        onReadingStatsOpen();
+        break;
+#else
     switch (indexToMenuItem(menuIndex, slotItem())) {
+#endif
       case HomeMenuItem::FILE_BROWSER:
         onFileBrowserOpen();
         break;
@@ -589,6 +607,14 @@ void HomeActivity::render(RenderLock&&) {
     menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Before File Transfer and Settings, matching indexToMenuItem.
+  if (readingStatsRow()) {
+    menuItems.insert(menuItems.end() - 2, tr(STR_RS_HOME_ENTRY));
+    menuIcons.insert(menuIcons.end() - 2, ReadingStats);
+  }
+#endif
+
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
     // Insert Continue Reading at the top if enabled in theme
     menuItems.insert(menuItems.begin(), tr(STR_CONTINUE_READING));
@@ -632,3 +658,7 @@ void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
 
 void HomeActivity::onPluginsOpen() { activityManager.goToPlugins(); }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void HomeActivity::onReadingStatsOpen() { activityManager.goToReadingStats(); }
+#endif

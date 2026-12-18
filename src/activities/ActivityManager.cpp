@@ -35,6 +35,9 @@
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/ui/ReadingStatsMenuActivity.h"
+#endif
 
 static portMUX_TYPE activityManagerSpinlock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -323,6 +326,17 @@ void ActivityManager::goToLibrary() {
   }
   replaceActivity(std::move(activity));
 }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void ActivityManager::goToReadingStats() {
+  auto activity = makeUniqueNoThrow<ReadingStatsMenuActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: reading stats menu");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+#endif
 
 void ActivityManager::goToBrowser() {
   const auto& servers = OPDS_STORE.getServers();
