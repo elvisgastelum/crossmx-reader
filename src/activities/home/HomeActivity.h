@@ -27,8 +27,8 @@ class HomeActivity final : public Activity {
     return hasOpdsServers ? HomeMenuItem::OPDS_BROWSER : HomeMenuItem::NONE;
   }
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // List themes show the Reading Statistics row; Cover Grid has no tab for it yet.
-  bool readingStatsRow() const { return !coverGridUi; }
+  // Every Home layout shows Reading Statistics: a list row or a Cover Grid tab.
+  bool readingStatsRow() const { return true; }
 #endif
   bool hasContinueReading = false;
   int continueReadingProgress = -1;

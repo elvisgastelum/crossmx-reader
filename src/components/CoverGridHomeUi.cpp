@@ -14,6 +14,9 @@
 #include "icons/book.h"
 #include "icons/folder.h"
 #include "icons/library.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "icons/readingStatsIcon.h"
+#endif
 #include "icons/settings2.h"
 #include "icons/transfer.h"
 #include "util/BookProgress.h"
@@ -288,15 +291,19 @@ void CoverGridHomeUi::drawGrid(UiScreen& screen) {
 }
 
 void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  static constexpr const uint8_t* ICONS[] = {FolderIcon,       LibraryIcon,  BlocksIcon,
+                                             ReadingStatsIcon, TransferIcon, Settings2Icon};
+#else
   static constexpr const uint8_t* ICONS[] = {FolderIcon, LibraryIcon, BlocksIcon, TransferIcon, Settings2Icon};
-  int count = 0;
-  for (int i = 0; i < 5; ++i) {
-    if (i == 2 && slotTab == SlotTab::NONE) continue;
-    auto& tab = tabItems[count];
-    tab.value = books->size() + count;
+#endif
+  static_assert(sizeof(ICONS) / sizeof(ICONS[0]) == MAX_TABS);
+  const int count = tabCount(slotTab);
+  for (int i = 0; i < count; ++i) {
+    auto& tab = tabItems[i];
+    tab.value = books->size() + i;
     tab.selected = selected == tab.value;
     tab.label = nullptr;
-    ++count;
   }
   tabs.tabs = tabItems.data();
   tabs.count = count;
@@ -308,7 +315,7 @@ void CoverGridHomeUi::drawTabs(UiScreen& screen, fui::Rect rect) {
   tabs.iconPainter = [](fui::DrawTarget&, fui::Rect iconRect, const fui::TabItem& tab, uint8_t, void* user) {
     const auto& self = *static_cast<CoverGridHomeUi*>(user);
     const int index = tab.value - static_cast<int>(self.books->size());
-    const int icon = self.slotTab == SlotTab::NONE && index >= 2 ? index + 1 : index;
+    const int icon = tabPosition(index, self.slotTab);
     const uint8_t* bitmap = icon == 2 && self.slotTab == SlotTab::OPDS ? BookIcon : ICONS[icon];
     self.renderer.drawIcon(bitmap, iconRect.x, iconRect.y, iconRect.width);
     return true;
