@@ -11,7 +11,12 @@ uint16_t ReaderSession::clampProgress(const int progressBp) {
   return static_cast<uint16_t>(std::clamp(progressBp, 0, 10000));
 }
 
-void ReaderSession::noteTurn(const bool forward, const bool succeeded) { pendingForward = forward && succeeded; }
+void ReaderSession::noteTurn(const bool forward, const bool succeeded) {
+  pendingForward = forward && succeeded;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (pendingForward && forwardPageCount < UINT16_MAX) ++forwardPageCount;
+#endif
+}
 
 void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t sessionEpoch, const bool epochFromChip,
                                      const int progressBp) {
@@ -51,4 +56,7 @@ void ReaderSession::reset() {
   endProgress = 0;
   hasAnchor = false;
   pendingForward = false;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  forwardPageCount = 0;
+#endif
 }

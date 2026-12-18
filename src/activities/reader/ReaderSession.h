@@ -33,4 +33,13 @@ class ReaderSession {
   bool startChip = false;
   bool hasAnchor = false;
   bool pendingForward = false;
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+ public:
+  // Successful forward turns this session; back turns and skips report forward=false.
+  uint16_t forwardPages() const { return forwardPageCount; }
+
+ private:
+  uint16_t forwardPageCount = 0;
+#endif
 };
