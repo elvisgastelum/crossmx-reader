@@ -7,12 +7,15 @@
 #include "FinishedBooksRows.h"
 #include "PagedStatsView.h"
 #include "activities/Activity.h"
+#include "readingstats/StatsMerge.h"
 
 // Stats for one finished book, opened from Finished Books. Reads the book's
-// cache record once in onEnter; the list already ran StatsCache::update().
+// cache record and its server data once in onEnter, merged by the same rule as
+// the list (StatsMerge); the list already ran StatsCache::update().
 class BookStatsActivity final : public Activity {
  public:
-  // bookIndex: StatsCache::readBook index. nullptr when out of memory.
+  // bookIndex: StatsCache::readBook index, or StatsMerge::SERVER_ROW | the
+  // ServerBooks index of a book only the server knows. nullptr when out of memory.
   static std::unique_ptr<Activity> create(GfxRenderer& renderer, MappedInputManager& mappedInput, uint32_t bookIndex);
 
   BookStatsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const uint32_t bookIndex)
@@ -30,7 +33,7 @@ class BookStatsActivity final : public Activity {
   readingstats::BarChartData chart;
   readingstats::PagedStatsView view;
 
-  // nullptr shows the error state. Call under RenderLock.
-  void fillView(const StatsCache::Book* book);
+  // book nullptr shows error (tr() text) as the state. Call under RenderLock.
+  void fillView(const StatsMerge::MergedBook* book, StatsMerge::Scope scope, const char* error);
 };
 #endif

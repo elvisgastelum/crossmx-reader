@@ -15,6 +15,8 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "readingstats/StatsCache.h"
+#include "readingstats/StatsMerge.h"
+#include "readingstats/sync/StatsPull.h"
 #include "sync/ReadingSessionLog.h"
 
 namespace {
@@ -70,6 +72,21 @@ const char* weekdayLabel(const uint8_t weekday) {
   }
 }
 
+// The two cached server sections Rhythm merges, about 0.8 KB.
+struct ServerRhythm {
+  statsParsers::Summary summary;
+  statsParsers::Overview overview;
+};
+
+// Merges the server cache into days, or leaves them local when a section is missing.
+StatsMerge::Scope mergeServer(const StatsCache::Summary& local, const int32_t today, StatsMath::ScreenDays& days,
+                              uint32_t& readingDays) {
+  auto server = makeUniqueNoThrow<ServerRhythm>();
+  const bool cached = server && StatsPull::loadSummary(server->summary) && StatsPull::loadOverview(server->overview);
+  return StatsMerge::mergeRhythm(local, today, cached ? &server->summary : nullptr,
+                                 cached ? &server->overview : nullptr, days, readingDays);
+}
+
 }  // namespace
 
 std::unique_ptr<Activity> RhythmActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput) {
@@ -86,6 +103,8 @@ void RhythmActivity::load() {
   const char* state = nullptr;
   StatsMath::ScreenDays days;
   int32_t today = StatsMath::NO_DAY;
+  StatsMerge::Scope scope = StatsMerge::Scope::THIS_DEVICE;
+  uint32_t readingDays = 0;
 
   if (!halClock.isAvailable()) {
     state = tr(STR_RS_NEEDS_CLOCK);
@@ -103,6 +122,8 @@ void RhythmActivity::load() {
       state = tr(STR_RS_NO_SESSIONS);
     } else if (!summary->screenDays(true, today, days)) {
       state = tr(STR_RS_CLOCK_NOT_SET);  // the clock reads before 2000
+    } else {
+      scope = mergeServer(*summary, today, days, readingDays);
     }
   }
 
@@ -113,9 +134,15 @@ void RhythmActivity::load() {
   RenderLock lock;
   view.clear();
   hasGrid_ = false;
+  readingDaysValue_[0] = '\0';
   if (state != nullptr) {
     view.setStateMessage(state);
     return;
+  }
+  scopeText_ = StatsMerge::scopeText(scope);
+  // Reading days are new with the server data; the local screen stays as it was.
+  if (scope == StatsMerge::Scope::ALL_DEVICES) {
+    snprintf(readingDaysValue_, sizeof(readingDaysValue_), "%u", static_cast<unsigned>(readingDays));
   }
   build(days, today, shares);
 }
@@ -132,6 +159,7 @@ void RhythmActivity::build(const StatsMath::ScreenDays& days, const int32_t toda
   char range[16];
   snprintf(range, sizeof(range), "%u:00–%u:00", static_cast<unsigned>(from), static_cast<unsigned>(to));
   snprintf(shareText_, sizeof(shareText_), tr(STR_RS_RHYTHM_SHARE), static_cast<unsigned>(shares[top]), range);
+  view.addNote(scopeText_);
   view.addHeading(readerType(top));
   view.addNote(shareText_);
 
@@ -208,7 +236,14 @@ void RhythmActivity::renderGridPage() {
   renderer.drawText(UI_12_FONT_ID, x, y, tr(STR_RS_LAST_12_WEEKS), true, EpdFontFamily::BOLD);
   y += renderer.getLineHeight(UI_12_FONT_ID) + kSectionGap / 2;
   renderer.drawText(UI_10_FONT_ID, x, y, streakText_);
-  y += renderer.getLineHeight(UI_10_FONT_ID) + kSectionGap;
+  y += renderer.getLineHeight(UI_10_FONT_ID);
+  if (readingDaysValue_[0] != '\0') {
+    renderer.drawText(UI_10_FONT_ID, x, y, tr(STR_RS_READING_DAYS));
+    const int valueWidth = renderer.getTextWidth(UI_10_FONT_ID, readingDaysValue_);
+    renderer.drawText(UI_10_FONT_ID, x + width - valueWidth, y, readingDaysValue_);
+    y += renderer.getLineHeight(UI_10_FONT_ID);
+  }
+  y += kSectionGap;
 
   int labelWidth = 0;
   for (uint8_t d = 0; d < 7; ++d) {

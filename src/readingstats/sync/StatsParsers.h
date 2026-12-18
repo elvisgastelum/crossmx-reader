@@ -1,0 +1,157 @@
+#pragma once
+
+#if CROSSMX_READING_STATS
+
+#include <cstddef>
+#include <cstdint>
+
+#include "StatsSyncClient.h"
+#include "readingstats/StatsMath.h"
+
+// Bounded readers for the account-wide stats GETs (crosspoint-sync docs/API.md). Each fetch sends
+// one GET through StatsSyncClient::get with its own filter, nesting limit and body cap, then copies
+// the kept fields into a fixed-size struct the caller owns. The parsed JSON lives on the heap only
+// inside the call and takes about the endpoint's *_MAX_HEAP at most (plus a small header per
+// block): past it the parse fails.
+// Activity is about 3 KB and BookActivity about 1.4 KB, too big for a small task stack.
+//
+// Outcomes are the client's. A 200 whose body lacks a required field, or has it with the wrong
+// type, returns TRANSIENT like any other unusable answer: the caller keeps its data and retries.
+// On any outcome but OK the struct is cleared.
+//
+// Lists keep their first entries in response order; the *Total fields count every valid entry, so
+// a caller can tell when a list was cut.
+//
+// /stats/activity sends every book and the account's whole day history, and the server cannot
+// limit either. The filter keeps every book, at about 200 bytes of heap each on the device, so
+// ACTIVITY_MAX_HEAP trips first, at roughly 80 books. Past that, or past ACTIVITY_MAX_BODY, every
+// fetchActivity returns TRANSIENT; per-book activity and the overview keep working.
+//
+// GET /api/v1/stats/sessions/export is never fetched: it has no size bound.
+namespace statsParsers {
+
+// Body caps, all below SyncRequest::BUFFER_SIZE: a body of 32 KiB or more is never parsed.
+constexpr size_t SUMMARY_MAX_BODY = 8 * 1024;
+constexpr size_t OVERVIEW_MAX_BODY = 4 * 1024;
+constexpr size_t ACTIVITY_MAX_BODY = 32 * 1024 - 1;
+constexpr size_t BOOK_ACTIVITY_MAX_BODY = 32 * 1024 - 1;
+// Heap for one parsed answer: ArduinoJson pools and copied strings. TLS stays open while it parses,
+// and SyncRequest::ready() asks for only 40 KB free before the handshake.
+constexpr size_t SUMMARY_MAX_HEAP = 8 * 1024;
+constexpr size_t OVERVIEW_MAX_HEAP = 8 * 1024;
+constexpr size_t ACTIVITY_MAX_HEAP = 16 * 1024;
+constexpr size_t BOOK_ACTIVITY_MAX_HEAP = 16 * 1024;
+
+// Server ids and names are cut to these sizes; names at a UTF-8 character boundary.
+constexpr size_t DEVICE_ID_SIZE = 33;
+constexpr size_t DEVICE_NAME_SIZE = 32;
+// docs/API.md "Document identity": up to 64 chars of [A-Za-z0-9._-].
+constexpr size_t DOCUMENT_SIZE = 65;
+constexpr size_t MAX_DEVICES = 8;
+constexpr size_t MAX_ACTIVITY_BOOKS = 32;
+constexpr size_t MAX_BOOK_DAYS = 64;
+// days for /stats/overview is clamped to 1..MAX_OVERVIEW_DAYS (the server's default), so its
+// bitmap fits OVERVIEW_HISTORY_BYTES.
+constexpr uint16_t MAX_OVERVIEW_DAYS = 365;
+constexpr size_t OVERVIEW_HISTORY_BYTES = (MAX_OVERVIEW_DAYS + 7) / 8;
+
+struct Device {
+  char id[DEVICE_ID_SIZE];
+  char name[DEVICE_NAME_SIZE];  // empty when the server knows none
+  uint32_t updatedAt;           // Unix seconds; 0 when absent
+};
+
+// GET /api/v1/stats/summary. Required: sessions, seconds.
+struct Summary {
+  uint32_t sessions;
+  uint32_t seconds;
+  uint32_t pages;
+  // Books the server counts as completed. Never shown in place of the local 100% rule.
+  uint32_t serverCompleted;
+  uint32_t tod[StatsMath::TIME_OF_DAY_COUNT];  // seconds, StatsMath::TimeOfDay order
+  uint32_t dow[7];
+  int32_t anchorDay;  // days since 2000-01-01; StatsMath::NO_DAY when absent
+  bool hasHistory;    // history holds a decoded history_b64: bit N is anchorDay - N
+  uint8_t history[StatsMath::HISTORY_BYTES];
+  uint32_t streak;
+  uint32_t currentStreak;
+  uint8_t deviceCount;
+  uint16_t devicesTotal;
+  Device devices[MAX_DEVICES];
+};
+
+// GET /api/v1/stats/overview?tz=&days=. Required: anchor_day, reading_days.
+struct Overview {
+  int32_t anchorDay;
+  uint16_t days;
+  uint16_t historyBytes;  // bytes of history decoded; bit N is anchorDay - N
+  uint8_t history[OVERVIEW_HISTORY_BYTES];
+  uint32_t readingDays;
+  uint32_t currentStreak;
+  uint32_t longestStreak;
+  // The server's finished counts. Parsed for completeness; never shown in place of the local
+  // 100% rule (books_finished counts every source and a manual status).
+  uint32_t serverBooksFinished;
+  uint32_t serverFinishedThisYear;
+  uint32_t pagesRead;
+  uint32_t pageCountsPending;
+  uint32_t seconds;
+  uint32_t sessions;
+  uint32_t todaySeconds;
+  uint32_t weekSeconds;
+};
+
+struct ActivityBook {
+  char document[DOCUMENT_SIZE];
+  uint32_t startedAt;  // Unix seconds; 0 when absent
+  uint32_t lastAt;
+  uint32_t finishedAt;  // 0 when not finished
+  uint32_t pageCount;
+  uint32_t pagesRead;
+  int32_t daysToFinish;   // -1 when null
+  uint16_t percentageBp;  // 0..StatsMath::FINISHED_BP
+};
+
+// GET /api/v1/stats/activity?tz=. Required: books (an array). The per-day "days" list is not read.
+struct Activity {
+  uint32_t pagesTotal;
+  uint32_t pageCountsPending;
+  uint16_t bookCount;
+  uint16_t booksTotal;
+  ActivityBook books[MAX_ACTIVITY_BOOKS];
+};
+
+struct BookDay {
+  int32_t day;  // days since 2000-01-01
+  uint32_t syncs;
+  uint32_t pages;
+  uint32_t seconds;
+  uint16_t fromBp;
+  uint16_t toBp;
+};
+
+// GET /api/v1/stats/books/{document}/activity?tz=. Required: document. Days with a malformed
+// "day" are skipped.
+struct BookActivity {
+  ActivityBook book;  // document is the server's canonical hash
+  bool completed;
+  bool startManual;
+  bool finishManual;
+  uint32_t totalSeconds;  // over every valid day, kept or not
+  uint16_t dayCount;
+  uint16_t daysTotal;
+  BookDay days[MAX_BOOK_DAYS];
+};
+
+// utcOffsetMinutes: local time minus UTC, as StatsMath::utcOffsetMinutesAt gives it. The query's
+// tz is its negation (JavaScript getTimezoneOffset), clamped to -840..720.
+StatsSyncClient::Outcome fetchSummary(StatsSyncClient& client, Summary& out);
+StatsSyncClient::Outcome fetchOverview(StatsSyncClient& client, int16_t utcOffsetMinutes, uint16_t days, Overview& out);
+StatsSyncClient::Outcome fetchActivity(StatsSyncClient& client, int16_t utcOffsetMinutes, Activity& out);
+// A document that is not a valid server key sends nothing and returns TRANSIENT.
+StatsSyncClient::Outcome fetchBookActivity(StatsSyncClient& client, const char* document, int16_t utcOffsetMinutes,
+                                           BookActivity& out);
+
+}  // namespace statsParsers
+
+#endif

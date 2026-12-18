@@ -9,6 +9,7 @@
 
 #include "MappedInputManager.h"
 #include "readingstats/StatsCache.h"
+#include "readingstats/sync/StatsPull.h"
 
 namespace rsf = readingstats::finished;
 
@@ -17,6 +18,36 @@ static_assert(rsf::kValueBytes == readingstats::PagedStatsView::kValueBytes, "ro
 namespace {
 // Chart height in the body, about a third of the X4 portrait body.
 constexpr uint16_t kChartHeight = 130;
+
+// Merges the book at bookIndex with the server cache. Returns nullptr, or the error state.
+// Heap: for a local book, the 3 KB Activity, then one 1.4 KB BookActivity for the week chart;
+// for a SERVER_ROW book, the 3.4 KB ServerBooks while loadServerBooks' blocks are allocated.
+const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, StatsMerge::Scope& scope) {
+  scope = StatsMerge::Scope::THIS_DEVICE;
+  if ((bookIndex & StatsMerge::SERVER_ROW) != 0) {
+    // The list read the same cache just before, so what fails here is memory.
+    auto server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
+    if (!server || !StatsMerge::loadServerBooks(*server)) return tr(STR_MEMORY_ERROR);
+    const uint32_t index = bookIndex & ~StatsMerge::SERVER_ROW;
+    if (index >= server->count || !server->books[index].finished) return tr(STR_FILE_OPEN_FAILED);
+    StatsMerge::serverOnlyBook(server->books[index], out);
+    scope = StatsMerge::Scope::ALL_DEVICES;
+    return nullptr;
+  }
+
+  StatsCache::Book book{};
+  if (!StatsCache::readBook(bookIndex, book)) return tr(STR_FILE_OPEN_FAILED);
+  StatsMerge::ServerBook entry;
+  bool found = false;
+  std::unique_ptr<statsParsers::BookActivity> days;
+  if (StatsMerge::loadServerBook(book.doc, entry, found, days)) {
+    scope = StatsMerge::Scope::ALL_DEVICES;  // the same rule as the list
+    StatsMerge::mergeBook(book, found ? &entry : nullptr, days.get(), out);
+  } else {
+    StatsMerge::mergeBook(book, nullptr, nullptr, out);
+  }
+  return nullptr;
+}
 }  // namespace
 
 std::unique_ptr<Activity> BookStatsActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -26,25 +57,27 @@ std::unique_ptr<Activity> BookStatsActivity::create(GfxRenderer& renderer, Mappe
 
 void BookStatsActivity::onEnter() {
   Activity::onEnter();
-  StatsCache::Book book{};
-  const bool found = StatsCache::readBook(bookIndex, book);
-  if (!found) LOG_ERR("RSBOOK", "Book %u unreadable", static_cast<unsigned>(bookIndex));
+  StatsMerge::MergedBook book{};
+  StatsMerge::Scope scope;
+  const char* error = loadBook(bookIndex, book, scope);
+  if (error != nullptr) LOG_ERR("RSBOOK", "Book %x unreadable", static_cast<unsigned>(bookIndex));
   {
     RenderLock lock;
-    fillView(found ? &book : nullptr);
+    fillView(error == nullptr ? &book : nullptr, scope, error);
   }
   requestUpdate();
 }
 
-void BookStatsActivity::fillView(const StatsCache::Book* book) {
+void BookStatsActivity::fillView(const StatsMerge::MergedBook* book, const StatsMerge::Scope scope, const char* error) {
   view.clear();
   if (book == nullptr) {
-    view.setStateMessage(tr(STR_FILE_OPEN_FAILED));
+    view.setStateMessage(error);
   } else {
-    rsf::buildBookStats(*book, halClock.isAvailable(), content);
+    StatsMerge::buildBookStats(*book, halClock.isAvailable(), content);
     char title[readingstats::PagedStatsView::kLabelBytes];  // cut here with "…", not silently by the view
-    rsf::copyTitle(title, sizeof(title), book->title, book->doc);
+    rsf::copyTitle(title, sizeof(title), book->book.title, book->book.doc);
     view.addHeading(title);
+    view.addNote(StatsMerge::scopeText(scope));
     for (uint8_t i = 0; i < content.count; i++) {
       const rsf::StatRow& row = content.rows[i];
       if (row.valueBelow) {

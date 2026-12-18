@@ -1,0 +1,6 @@
+{"document": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "started_at": 1779616800, "last_at": 1782900000, "percentage": 0.3,
+ "finished_at": null, "completed": false, "page_count": 400, "pages_read": 120, "days_to_finish": null,
+ "start_manual": false, "finish_manual": false,
+ "reading_days": ["2026-05-24", "2026-07-01", "2026-10-23"],
+ "days": [{"day": "2026-05-24", "syncs": 1, "pages": 0, "seconds": 0, "from": 0.05, "to": 0.05},
+          {"day": "2026-10-23", "syncs": 0, "pages": 0, "seconds": 600, "from": 0, "to": 0}]}
