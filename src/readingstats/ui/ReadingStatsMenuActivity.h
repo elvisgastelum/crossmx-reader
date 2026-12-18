@@ -1,6 +1,7 @@
 #pragma once
 
 #if CROSSMX_READING_STATS
+#include "ReadingStatsMenuRows.h"
 #include "SleepOptionRow.h"
 #include "activities/UiListActivity.h"
 
@@ -12,15 +13,17 @@ class ReadingStatsMenuActivity final : public UiListActivity {
       : UiListActivity("ReadingStatsMenu", renderer, mappedInput) {}
 
  private:
-  enum Row : int { ThisDevice, AllDevices, Rhythm, FinishedBooks, Sleep, RowCount };
+  using MenuRow = readingstats::MenuRow;
 
-  freeink::ui::ListItem rows[RowCount]{};
+  freeink::ui::ListItem rows[static_cast<int>(MenuRow::Count)]{};
   readingstats::SleepOptionRow sleepRow;
 
-  // False when activating the row would do nothing (no clock, no sleep option yet).
-  bool rowWorks(int index) const;
+  // The row at a list position; Rhythm is left out without a clock chip.
+  static MenuRow rowAt(int position);
+  // False when activating the row would do nothing (no sleep option yet).
+  bool rowWorks(int position) const;
 
-  int listCount() const override { return RowCount; }
+  int listCount() const override;
   const char* headerTitle() const override { return tr(STR_RS_MENU_TITLE); }
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;

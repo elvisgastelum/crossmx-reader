@@ -18,30 +18,38 @@
 
 namespace fui = freeink::ui;
 
-bool ReadingStatsMenuActivity::rowWorks(const int index) const {
-  if (index == Rhythm) return halClock.isAvailable();
-  if (index == Sleep) return sleepRow.canActivate();
+ReadingStatsMenuActivity::MenuRow ReadingStatsMenuActivity::rowAt(const int position) {
+  return readingstats::menuRowAt(position, halClock.isAvailable());
+}
+
+int ReadingStatsMenuActivity::listCount() const { return readingstats::menuRowCount(halClock.isAvailable()); }
+
+bool ReadingStatsMenuActivity::rowWorks(const int position) const {
+  const MenuRow row = rowAt(position);
+  if (row == MenuRow::Count) return false;
+  if (row == MenuRow::Sleep) return sleepRow.canActivate();
   return true;
 }
 
 void ReadingStatsMenuActivity::activateIndex(const int index) {
-  if (index < 0 || index >= RowCount || !rowWorks(index)) return;
+  if (!rowWorks(index)) return;
+  const MenuRow row = rowAt(index);
   app.clearTapFlash();
   nav.selected = index;
-  if (index == Sleep) {
+  if (row == MenuRow::Sleep) {
     sleepRow.activate();
     requestUpdate();
     return;
   }
   std::unique_ptr<Activity> child;
-  switch (index) {
-    case ThisDevice:
+  switch (row) {
+    case MenuRow::ThisDevice:
       child = ThisDeviceActivity::create(renderer, mappedInput);
       break;
-    case AllDevices:
+    case MenuRow::AllDevices:
       child = AllDevicesActivity::create(renderer, mappedInput);
       break;
-    case Rhythm:
+    case MenuRow::Rhythm:
       child = RhythmActivity::create(renderer, mappedInput);
       break;
     default:
@@ -80,20 +88,35 @@ void ReadingStatsMenuActivity::buildScreen(UiScreen& screen) {
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
-  rows[ThisDevice].label = tr(STR_RS_SCOPE_THIS_DEVICE);
-  rows[AllDevices].label = tr(STR_RS_SCOPE_ALL_DEVICES);
-  rows[Rhythm].label = tr(STR_RS_RHYTHM);
-  // Without a clock the Rhythm row stays selectable but does nothing.
-  rows[Rhythm].subtitle = halClock.isAvailable() ? nullptr : tr(STR_RS_NEEDS_CLOCK);
-  rows[FinishedBooks].label = tr(STR_RS_FINISHED_BOOKS);
-  rows[Sleep].label = sleepRow.label();
-  rows[Sleep].value = sleepRow.value();
-  for (int i = 0; i < RowCount; ++i) rows[i].actionValue = static_cast<int16_t>(i);
+  const int count = listCount();
+  for (int i = 0; i < count; ++i) {
+    fui::ListItem& item = rows[i];
+    item = fui::ListItem{};
+    switch (rowAt(i)) {
+      case MenuRow::ThisDevice:
+        item.label = tr(STR_RS_SCOPE_THIS_DEVICE);
+        break;
+      case MenuRow::AllDevices:
+        item.label = tr(STR_RS_SCOPE_ALL_DEVICES);
+        break;
+      case MenuRow::Rhythm:
+        item.label = tr(STR_RS_RHYTHM);
+        break;
+      case MenuRow::FinishedBooks:
+        item.label = tr(STR_RS_FINISHED_BOOKS);
+        break;
+      default:
+        item.label = sleepRow.label();
+        item.value = sleepRow.value();
+        break;
+    }
+    item.actionValue = static_cast<int16_t>(i);
+  }
 
   // Row heights come from the theme (40 px, 60 px with a subtitle), not the design preview.
   fui::ListProps props;
   props.items = rows;
-  props.count = listCount();
+  props.count = count;
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   syncListViewport(screen, props);
