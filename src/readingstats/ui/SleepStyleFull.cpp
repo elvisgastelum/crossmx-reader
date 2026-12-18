@@ -1,0 +1,155 @@
+#if CROSSMX_READING_STATS
+#include "SleepStyleFull.h"
+
+#include <GfxRenderer.h>
+#include <HalClock.h>
+#include <I18n.h>
+#include <Logging.h>
+#include <Memory.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "RecentBooksStore.h"
+#include "fontIds.h"
+#include "readingstats/SleepStats.h"
+#include "readingstats/StatsCache.h"
+#include "readingstats/StatsMath.h"
+#include "sync/ReadingSessionLog.h"
+#include "util/BookProgress.h"
+
+namespace readingstats {
+
+namespace {
+
+using SleepStats::FullPage;
+
+// Layout of the Full sleep page (design preview 4-extras.html, style A), in
+// portrait. Sizes scale with the screen width where the preview does.
+constexpr int kTopRatioPermille = 88;  // first line at 8.8% of the height
+constexpr int kMarginDivisor = 24;  // side margin: 20 px on a 480 px screen
+constexpr int kBoxGap = 8;
+constexpr int kBoxPadding = 12;  // above and below the text
+constexpr int kBoxInset = 6;     // beside the text
+constexpr int kBoxLabelLines = 2;  // "Libros terminados" needs two
+constexpr int kBoxRadius = 8;
+constexpr int kFrame = 2;
+constexpr int kBarHeight = 16;
+constexpr int kBottomGap = 36;
+
+void drawBoxes(const GfxRenderer& renderer, const FullPage& page, const int margin, const int y, const int boxHeight) {
+  const int width = renderer.getScreenWidth();
+  const int boxWidth = (width - 2 * margin - 2 * kBoxGap) / 3;
+  const int total = page.boxCount * boxWidth + (page.boxCount - 1) * kBoxGap;
+  int x = (width - total) / 2;
+  const int inner = boxWidth - 2 * kBoxInset;
+  for (uint8_t i = 0; i < page.boxCount; i++, x += boxWidth + kBoxGap) {
+    const FullPage::Box& box = page.boxes[i];
+    renderer.drawRoundedRect(x, y, boxWidth, boxHeight, kFrame, kBoxRadius, true);
+    // Long durations ("167 h 53 min") are wider than a box in UI_12 bold.
+    const int valueFont =
+        renderer.getTextWidth(UI_12_FONT_ID, box.value, EpdFontFamily::BOLD) <= inner ? UI_12_FONT_ID : UI_10_FONT_ID;
+    const std::string value = renderer.truncatedText(valueFont, box.value, inner, EpdFontFamily::BOLD);
+    const int valueWidth = renderer.getTextWidth(valueFont, value.c_str(), EpdFontFamily::BOLD);
+    renderer.drawText(valueFont, x + (boxWidth - valueWidth) / 2, y + kBoxPadding, value.c_str(), true,
+                      EpdFontFamily::BOLD);
+    int labelY = y + kBoxPadding + renderer.getLineHeight(UI_12_FONT_ID) + 4;
+    for (const std::string& line : renderer.wrappedText(SMALL_FONT_ID, box.label, inner, kBoxLabelLines)) {
+      renderer.drawText(SMALL_FONT_ID, x + (boxWidth - renderer.getTextWidth(SMALL_FONT_ID, line.c_str())) / 2,
+                        labelY, line.c_str());
+      labelY += renderer.getLineHeight(SMALL_FONT_ID);
+    }
+  }
+}
+
+void drawBook(const GfxRenderer& renderer, const FullPage& page, const int margin, int y) {
+  const int width = renderer.getScreenWidth() - 2 * margin;
+  renderer.fillRect(margin, y, width, 3, true);
+  y += 18;
+  if (!page.hasBook) {
+    for (const std::string& line : renderer.wrappedText(UI_10_FONT_ID, tr(STR_RS_SLEEP_NO_BOOK), width, 3)) {
+      renderer.drawText(UI_10_FONT_ID, margin, y, line.c_str());
+      y += renderer.getLineHeight(UI_10_FONT_ID);
+    }
+    return;
+  }
+  renderer.drawText(SMALL_FONT_ID, margin, y, tr(STR_RS_CURRENTLY_READING));
+  y += renderer.getLineHeight(SMALL_FONT_ID) + 4;
+  const std::string title = renderer.truncatedText(UI_12_FONT_ID, page.title, width, EpdFontFamily::BOLD);
+  renderer.drawText(UI_12_FONT_ID, margin, y, title.c_str(), true, EpdFontFamily::BOLD);
+  y += renderer.getLineHeight(UI_12_FONT_ID) + 8;
+  if (page.progress < 0) return;
+  renderer.drawRoundedRect(margin, y, width, kBarHeight, kFrame, 4, true);
+  const int filled = (width - 2 * kFrame) * page.progress / 100;
+  if (filled > 0) renderer.fillRect(margin + kFrame, y + kFrame, filled, kBarHeight - 2 * kFrame, true);
+  y += kBarHeight + 6;
+  renderer.drawText(SMALL_FONT_ID, margin, y, page.progressText);
+}
+
+void drawPage(const GfxRenderer& renderer, const FullPage& page) {
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  const int margin = width / kMarginDivisor;
+  const int line12 = renderer.getLineHeight(UI_12_FONT_ID);
+  int y = height * kTopRatioPermille / 1000;
+
+  if (page.dated) {
+    renderer.drawCenteredText(UI_12_FONT_ID, y, page.todayLabel);
+    y += line12 + 6;
+    renderer.drawCenteredText(NOTOSANS_18_FONT_ID, y, page.todayValue, true, EpdFontFamily::BOLD);
+    y += renderer.getLineHeight(NOTOSANS_18_FONT_ID) + 6;
+    renderer.drawCenteredText(UI_12_FONT_ID, y, page.streakLine);
+    y += line12 + 40;
+  }
+  const int boxHeight = 2 * kBoxPadding + line12 + 4 + kBoxLabelLines * renderer.getLineHeight(SMALL_FONT_ID);
+  drawBoxes(renderer, page, margin, y, boxHeight);
+  y += boxHeight + 44;
+  drawBook(renderer, page, margin, y);
+
+  renderer.drawCenteredText(SMALL_FONT_ID, height - kBottomGap - renderer.getLineHeight(SMALL_FONT_ID),
+                            tr(STR_SLEEPING));
+}
+
+}  // namespace
+
+bool drawSleepStyleFull(GfxRenderer& renderer) {
+  // update() frees its own work memory before the page data is allocated.
+  if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
+    LOG_ERR("RSSLP", "Stats cache update failed");
+    return false;
+  }
+  // Summary (about 4.5 KB) and page text on the heap, freed before the panel refresh.
+  struct Work {
+    StatsCache::Summary summary;
+    FullPage page;
+  };
+  const auto work = makeUniqueNoThrow<Work>();
+  if (!work) {
+    LOG_ERR("RSSLP", "OOM: sleep stats");
+    return false;
+  }
+  if (!StatsCache::load(work->summary)) {
+    LOG_ERR("RSSLP", "Stats cache load failed");
+    return false;
+  }
+
+  std::string title;
+  int progress = -1;
+  const auto& books = RECENT_BOOKS.getBooks();
+  if (!books.empty()) {
+    const RecentBook& book = books.front();
+    title = book.title.empty() ? book.path.substr(book.path.find_last_of('/') + 1) : book.title;
+    progress = loadBookProgress(book.path);
+  }
+  const bool hasClock = halClock.isAvailable();
+  SleepStats::fillFullPage(work->summary, hasClock, StatsMath::today(hasClock, readingSessionLog::clockNow()),
+                           title.c_str(), progress, work->page);
+
+  renderer.clearScreen();
+  drawPage(renderer, work->page);
+  return true;
+}
+
+}  // namespace readingstats
+#endif
