@@ -66,7 +66,8 @@ TEST(HomeMenuMapping, StatsRowOrderCountAndRoundTrip) {
   }
 }
 
-TEST(HomeMenuMapping, CoverGridHasNoStatsRow) {
+// Without the row (statsRow false) the tables keep the upstream order.
+TEST(HomeMenuMapping, NoStatsRowKeepsUpstreamOrder) {
   for (const Item slot : kSlots) {
     expectMapping(slot, false);
     EXPECT_EQ(rowCount(slot, false), slot == Item::NONE ? 4 : 5);
