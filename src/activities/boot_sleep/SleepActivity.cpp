@@ -32,6 +32,11 @@
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/SleepStats.h"
+#include "readingstats/ui/SleepStyleFull.h"
+#endif
+
 namespace {
 // Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
 // 0xFC partials), matching the clean pass before absolute gray below.
@@ -791,6 +796,20 @@ void SleepActivity::onEnter() {
   // Under the popup, before the sleep screen replaces it (see above). Quick
   // Resume keeps its frame, so it never measures.
   if (gpio.isUsbConnected()) display.refreshVcom();
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Stats on Sleep Screen replaces the modes below; Off, or a page that
+  // cannot be drawn, keeps them.
+  switch (readingstats::SleepStats::load()) {
+    case readingstats::SleepStats::Style::Full:
+      if (readingstats::drawSleepStyleFull(renderer, [this] { renderBlankSleepScreen(); })) {
+        return renderer.displayBuffer(kSleepClean);
+      }
+      break;
+    default:
+      break;
+  }
+#endif
 
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
