@@ -1,0 +1,17 @@
+{"device_id": "A0A1A2A3A4A5", "device": "CrossPoint", "items": [
+  {"counter_id": "0102030405060708090a0b0c0d0e0f10", "document": "0123456789abcdef0123456789abcdef", "title": "Book A", "v": 5,
+   "sessions": 2, "seconds": 1800, "pages": 80, "completed": true,
+   "avg_fwd": 22, "pace_n": 80, "eta": 0,
+   "start_manual": false, "finish_manual": false,
+   "start_date": 1793404800, "finished_date": 1793491200,
+   "tod": [600, 1200, 0, 0], "dow": [0, 0, 0, 0, 0, 600, 1200],
+   "daily": [{"date": "2026-10-31", "seconds": 600, "counter_id": "0102030405060708090a0b0c0d0e0f10"},
+             {"date": "2026-11-01", "seconds": 1200, "counter_id": "0102030405060708090a0b0c0d0e0f10"}]},
+  {"counter_id": "0102030405060708090a0b0c0d0e0f10", "document": "fedcba9876543210fedcba9876543210", "title": "Book \"B\"", "v": 5,
+   "sessions": 2, "seconds": 360, "pages": 0, "completed": false,
+   "avg_fwd": 0, "pace_n": 0, "eta": 0,
+   "start_manual": false, "finish_manual": false,
+   "start_date": 1793491200, "finished_date": 0,
+   "tod": [0, 0, 300, 0], "dow": [0, 0, 0, 0, 0, 0, 300],
+   "daily": [{"date": "2026-11-01", "seconds": 300, "counter_id": "0102030405060708090a0b0c0d0e0f10"}]}
+]}

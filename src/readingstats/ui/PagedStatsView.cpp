@@ -270,7 +270,8 @@ void PagedStatsView::renderBody(GfxRenderer& renderer, const int x, const int y,
   }
 }
 
-void PagedStatsView::render(GfxRenderer& renderer, const MappedInputManager& input, const char* title) {
+void PagedStatsView::render(GfxRenderer& renderer, const MappedInputManager& input, const char* title,
+                            const char* confirmLabel) {
   renderer.clearScreen();
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int screenW = renderer.getScreenWidth();
@@ -286,7 +287,7 @@ void PagedStatsView::render(GfxRenderer& renderer, const MappedInputManager& inp
   renderBody(renderer, x, y, width, height);
 
   const bool canFlip = stateMessage_ == nullptr;
-  const auto labels = input.mapLabels(tr(STR_BACK), "", canFlip && page_ > 0 ? tr(STR_DIR_UP) : "",
+  const auto labels = input.mapLabels(tr(STR_BACK), confirmLabel, canFlip && page_ > 0 ? tr(STR_DIR_UP) : "",
                                       canFlip && page_ + 1 < pages_ ? tr(STR_DIR_DOWN) : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 

@@ -62,8 +62,9 @@ class PagedStatsView {
 
   // Draws the header, the current page and the button hints, then pushes the
   // frame. The first frame after open uses HALF_REFRESH to clear the previous
-  // screen; page flips use FAST_REFRESH.
-  void render(GfxRenderer& renderer, const MappedInputManager& input, const char* title);
+  // screen; page flips use FAST_REFRESH. confirmLabel: the Confirm hint, if the
+  // screen gives Confirm an action.
+  void render(GfxRenderer& renderer, const MappedInputManager& input, const char* title, const char* confirmLabel = "");
 
   uint8_t pageCount() const { return pages_; }
   uint8_t currentPage() const { return page_; }
