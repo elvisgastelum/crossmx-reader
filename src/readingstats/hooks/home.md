@@ -1,6 +1,7 @@
 # Home hooks
 
-Reading Statistics row on Home in the list themes, and its menu (RST-16).
+Reading Statistics row on Home, and its menu (RST-16). Cover Grid shows the
+same entry as a tab; see [cover_grid.md](cover_grid.md).
 
 | File | Line | Why |
 | --- | --- | --- |
@@ -8,7 +9,7 @@ Reading Statistics row on Home in the list themes, and its menu (RST-16).
 | src/activities/ActivityManager.h | 107 | Declares `goToReadingStats()`. |
 | src/activities/ActivityManager.cpp | 38 | Includes the Reading Statistics menu activity. |
 | src/activities/ActivityManager.cpp | 330 | Opens the Reading Statistics menu from Home. |
-| src/activities/home/HomeActivity.h | 29 | Shows the row in list themes only; Cover Grid has no tab for it yet. |
+| src/activities/home/HomeActivity.h | 29 | Shows the row in every Home layout; Cover Grid shows it as a tab (RST-20). |
 | src/activities/home/HomeActivity.h | 52 | Lets the host test call the private index tables. |
 | src/activities/home/HomeActivity.h | 57 | Adds the row flag to `menuItemToIndex`. |
 | src/activities/home/HomeActivity.h | 70 | Maps `READING_STATS` to its index after the optional slot. |
@@ -25,5 +26,6 @@ Reading Statistics row on Home in the list themes, and its menu (RST-16).
 
 File Browser, Library, the optional Plugins/OPDS slot, Reading Statistics,
 File Transfer, Settings. Placing the row after the slot keeps the slot at
-index 2. Cover Grid keeps the upstream order until it gets its own tab
-(RST-20). `test/reading_stats/home/` pins the order with the flag on and off.
+index 2. Cover Grid uses the same order for its tabs (see
+[cover_grid.md](cover_grid.md)). `test/reading_stats/home/` pins the order
+with the flag on and off.
