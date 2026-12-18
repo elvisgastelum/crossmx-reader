@@ -11,6 +11,7 @@
 
 #include "fontIds.h"
 #include "readingstats/StatsMath.h"
+#include "readingstats/StatsSource.h"
 #include "sync/ReadingSessionLog.h"
 #include "util/BookProgress.h"
 
@@ -110,10 +111,12 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const SleepBandImage i
   const bool hasBook = !bookPath.empty();
   const bool tryImage = hasBook || image == SleepBandImage::Custom;
   {
-    // Summary (about 4.5 KB) and Full page figures: freed before the image
-    // decode needs the memory.
+    // Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and Full page
+    // figures: freed before the image decode needs the memory. StatsSource::load
+    // adds about 1.3 KB, freed on return; it uses no network.
     struct Work {
       StatsCache::Summary summary;
+      StatsSource::View view;
       SleepStats::FullPage page;
     };
     const auto work = makeUniqueNoThrow<Work>();
@@ -127,8 +130,10 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const SleepBandImage i
     }
     const int progress = hasBook ? loadBookProgress(bookPath) : -1;
     const bool hasClock = halClock.isAvailable();
-    fillSleepBand(work->summary, hasClock, StatsMath::today(hasClock, readingSessionLog::clockNow()), tryImage,
-                  progress, work->page, *band);
+    const int32_t today = StatsMath::today(hasClock, readingSessionLog::clockNow());
+    StatsSource::load(work->summary, today, work->view);
+    fillSleepBand(work->summary, hasClock, today, tryImage, progress, work->page, *band,
+                  work->view.hasDays ? &work->view.days : nullptr);
   }
 
   if (tryImage) {

@@ -2,11 +2,18 @@
 
 #if CROSSMX_READING_STATS
 
+#include <Logging.h>
+
+#include <cstdint>
+
 #include "StatsPull.h"
+#include "StatsUploader.h"
 
 class GfxRenderer;
+class SyncRequest;
 
-// The device side of a stats screen's Refresh (StatsPull::refresh does the requests).
+// The device side of a stats screen's Refresh and of the manual book sync's stats download
+// (StatsPull::refresh does the requests).
 namespace StatsNetSession {
 
 // Joins a saved Wi-Fi network when none is up: the last one used first, then one other, at
@@ -20,6 +27,33 @@ namespace StatsNetSession {
 // joining Wi-Fi when there is nothing to refresh, and FAILED when no network could be joined
 // (nothing recorded then).
 StatsPull::State refresh(GfxRenderer& renderer);
+
+// Marks a manual book sync (KOReaderSyncActivity::performSync) for afterSessions. Hold it
+// around syncEngine::pull, on the task that calls pull. Not thread-safe: sleep sync and the
+// manual sync run on the same loop task, never at the same time.
+class ManualSyncScope {
+ public:
+  ManualSyncScope() { depth++; }
+  ~ManualSyncScope() { depth--; }
+  ManualSyncScope(const ManualSyncScope&) = delete;
+  ManualSyncScope& operator=(const ManualSyncScope&) = delete;
+  static bool active() { return depth > 0; }
+
+ private:
+  static inline uint8_t depth = 0;
+};
+
+// The sync hook in syncExtensions, after readingSessionLog::upload once the extensions probe
+// offered them. Uploads the stats snapshots; inside a ManualSyncScope it then runs
+// StatsPull::refresh on the same sync, so a manual sync also downloads the stats. Sleep sync
+// and every other caller only upload. The refresh repeats the probe GET and finds nothing
+// left to upload. On the C3 the caller already holds the FrameBufferLoan that sync lives in.
+inline void afterSessions(SyncRequest& sync) {
+  StatsUploader::uploadAfterSessions(sync);
+  if (!ManualSyncScope::active()) return;
+  [[maybe_unused]] const StatsPull::State state = StatsPull::refresh(sync);
+  LOG_INF("RSN", "Manual sync refresh: state=%d", static_cast<int>(state));
+}
 
 }  // namespace StatsNetSession
 

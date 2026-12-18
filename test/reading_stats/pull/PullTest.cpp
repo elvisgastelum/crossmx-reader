@@ -16,6 +16,7 @@
 
 #include "SessionLogReader.h"
 #include "StatsCache.h"
+#include "StatsNetSession.h"
 #include "StatsParsers.h"
 #include "StatsPull.h"
 #include "StatsSyncClient.h"
@@ -531,6 +532,84 @@ TEST_F(StatsPullTest, RefreshRetriesMarkedEndpointsAndSleepSyncSkipsThem) {
   EXPECT_EQ(fakehttp::requests[2].url, BASE + StatsUploader::GLOBAL_PATH);
   EXPECT_EQ(fakehttp::requests[3].url, BASE + "/api/v1/stats/summary");
   EXPECT_EQ(StatsSyncClient::Unsupported::load(), 0);
+}
+
+TEST_F(StatsPullTest, SleepSyncHookSendsNoStatsGet) {
+  writeLog();
+  replyAcks();
+  SyncRequest sync;
+  StatsNetSession::afterSessions(sync);
+
+  // Only the two counter uploads; no GET at all, and nothing cached.
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 2u);
+  EXPECT_EQ(r[0].method, "PUT");
+  EXPECT_EQ(r[0].url, BASE + StatsUploader::GLOBAL_PATH);
+  EXPECT_EQ(r[1].method, "PUT");
+  EXPECT_EQ(r[1].url, BASE + StatsUploader::BOOKS_PATH);
+  for (const auto& req : r) EXPECT_NE(req.method, "GET") << req.url;
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+  EXPECT_FALSE(Storage.exists(StatsPull::PATH));
+}
+
+TEST_F(StatsPullTest, ManualSyncHookAlsoDownloadsTheStats) {
+  writeLog();
+  replyAcks();   // the hook's own uploads
+  replyProbe();  // then the refresh
+  replySessions();
+  replyGets();
+  {
+    StatsNetSession::ManualSyncScope scope;
+    SyncRequest sync;
+    StatsNetSession::afterSessions(sync);
+  }
+  EXPECT_TRUE(fakehttp::responses.empty());
+
+  const auto& r = fakehttp::requests;
+  ASSERT_GE(r.size(), 9u);
+  EXPECT_EQ(r[0].url, BASE + StatsUploader::GLOBAL_PATH);
+  EXPECT_EQ(r[1].url, BASE + StatsUploader::BOOKS_PATH);
+  size_t summary = 0, overview = 0, activity = 0;
+  for (size_t i = 2; i < r.size(); i++) {
+    if (r[i].url == BASE + "/api/v1/stats/summary") summary = i;
+    if (startsWith(r[i].url, BASE + "/api/v1/stats/overview?tz=")) overview = i;
+    if (startsWith(r[i].url, BASE + "/api/v1/stats/activity?tz=")) activity = i;
+  }
+  EXPECT_GT(summary, 1u);
+  EXPECT_GT(overview, summary);
+  EXPECT_GT(activity, overview);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+  EXPECT_TRUE(info.hasSummary && info.hasOverview && info.hasActivity);
+  EXPECT_EQ(info.summaryAt, 1800000000u);
+}
+
+TEST_F(StatsPullTest, ManualSyncScopeEndsWithItsLifetime) {
+  EXPECT_FALSE(StatsNetSession::ManualSyncScope::active());
+  {
+    StatsNetSession::ManualSyncScope outer;
+    EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
+    {
+      StatsNetSession::ManualSyncScope inner;
+      EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
+    }
+    // The outer scope still holds it.
+    EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
+  }
+  EXPECT_FALSE(StatsNetSession::ManualSyncScope::active());
+
+  writeLog();
+  replyAcks();
+  SyncRequest sync;
+  StatsNetSession::afterSessions(sync);
+  ASSERT_EQ(fakehttp::requests.size(), 2u);
+  for (const auto& req : fakehttp::requests) EXPECT_EQ(req.method, "PUT") << req.url;
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
 }
 
 TEST_F(StatsPullTest, UnknownBookIsDropped) {
