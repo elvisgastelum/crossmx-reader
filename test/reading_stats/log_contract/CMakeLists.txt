@@ -1,0 +1,1 @@
+rs_add_test(ReadingStatsLogContractTest SOURCES SessionLogContractTest.cpp LIBS rs_session_log)
