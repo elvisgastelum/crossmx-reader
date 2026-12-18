@@ -28,6 +28,7 @@ namespace {
 using statsParsers::Activity;
 using statsParsers::ActivityBook;
 using statsParsers::BookActivity;
+using statsParsers::DeviceBooks;
 using statsParsers::DeviceStats;
 using statsParsers::Overview;
 using statsParsers::Summary;
@@ -42,11 +43,13 @@ static_assert(std::is_trivially_copyable_v<Overview> && std::is_standard_layout_
 static_assert(std::is_trivially_copyable_v<Activity> && std::is_standard_layout_v<Activity>);
 static_assert(std::is_trivially_copyable_v<BookActivity> && std::is_standard_layout_v<BookActivity>);
 static_assert(std::is_trivially_copyable_v<DeviceStats> && std::is_standard_layout_v<DeviceStats>);
+static_assert(std::is_trivially_copyable_v<DeviceBooks> && std::is_standard_layout_v<DeviceBooks>);
 static_assert(sizeof(Summary) == 748, "Summary layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(Overview) == 100, "Overview layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(Activity) == 3084, "Activity layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(BookActivity) == 1388, "BookActivity layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(DeviceStats) == 472, "DeviceStats layout changed: bump StatsPull::VERSION");
+static_assert(sizeof(DeviceBooks) == 3748, "DeviceBooks layout changed: bump StatsPull::VERSION");
 
 constexpr size_t MAX_ACCOUNT = 512;
 constexpr size_t SECTIONS = 3;  // SUMMARY, OVERVIEW, ACTIVITY
@@ -100,11 +103,13 @@ size_t payloadSize(const uint8_t kind) {
       return StatsPull::STATE_SIZE;
     case Kind::DEVICE:
       return sizeof(DeviceStats);
+    case Kind::DEVICE_BOOKS:
+      return sizeof(DeviceBooks);
   }
   return 0;
 }
 
-// Where a kind comes in the file. Only BOOK_ACTIVITY and DEVICE repeat.
+// Where a kind comes in the file. Only BOOK_ACTIVITY, DEVICE and DEVICE_BOOKS repeat.
 int fileRank(const Kind kind) {
   switch (kind) {
     case Kind::SUMMARY:
@@ -117,8 +122,10 @@ int fileRank(const Kind kind) {
       return 3;
     case Kind::DEVICE:
       return 4;
-    case Kind::STATE:
+    case Kind::DEVICE_BOOKS:
       return 5;
+    case Kind::STATE:
+      return 6;
   }
   return -1;
 }
@@ -162,6 +169,17 @@ bool valid(const Activity& a) {
 
 bool valid(const DeviceStats& d) { return valid(d.device); }
 
+bool valid(const DeviceBooks& d) {
+  if (d.deviceId[0] == '\0' || !terminated(d.deviceId, sizeof(d.deviceId)) ||
+      !boolByte(&d, offsetof(DeviceBooks, cut)) || d.count > statsParsers::MAX_DEVICE_BOOKS) {
+    return false;
+  }
+  for (size_t i = 0; i < d.count; i++) {
+    if (!terminated(d.books[i].document, sizeof(d.books[i].document))) return false;
+  }
+  return true;
+}
+
 bool valid(const BookActivity& b) {
   return valid(b.book) && boolByte(&b, offsetof(BookActivity, completed)) &&
          boolByte(&b, offsetof(BookActivity, startManual)) && boolByte(&b, offsetof(BookActivity, finishManual)) &&
@@ -185,6 +203,8 @@ struct Index {
   Record books[StatsPull::MAX_BOOKS];
   uint8_t deviceCount = 0;
   Record devices[StatsPull::MAX_OTHER_DEVICES];
+  uint8_t deviceBookCount = 0;
+  Record deviceBooks[StatsPull::MAX_OTHER_DEVICES];
   Record state;
 
   ~Index() { closeIfOpen(file); }
@@ -240,7 +260,10 @@ struct Index {
       if (payload == 0 || size - at - sizeof(rh) < payload) return false;
       const Kind kind = static_cast<Kind>(rh[0]);
       const int rank = fileRank(kind);
-      if (rank < last || (rank == last && kind != Kind::BOOK_ACTIVITY && kind != Kind::DEVICE)) return false;
+      if (rank < last ||
+          (rank == last && kind != Kind::BOOK_ACTIVITY && kind != Kind::DEVICE && kind != Kind::DEVICE_BOOKS)) {
+        return false;
+      }
       const Record r{static_cast<uint32_t>(at), getU32(rh + 4), getU32(rh + 8)};
       if (checkPayloads && !payloadMatches(r, payload)) return false;
       if (kind == Kind::STATE) {
@@ -252,6 +275,9 @@ struct Index {
       } else if (kind == Kind::DEVICE) {
         if (deviceCount == StatsPull::MAX_OTHER_DEVICES) return false;
         devices[deviceCount++] = r;
+      } else if (kind == Kind::DEVICE_BOOKS) {
+        if (deviceBookCount == StatsPull::MAX_OTHER_DEVICES) return false;
+        deviceBooks[deviceBookCount++] = r;
       } else {
         has[static_cast<size_t>(kind)] = true;
         sections[static_cast<size_t>(kind)] = r;
@@ -299,6 +325,19 @@ struct Index {
       char stored[statsParsers::DEVICE_ID_SIZE];
       if (file.seek(devices[i].offset + StatsPull::RECORD_HEADER_SIZE + offsetof(DeviceStats, device) +
                     offsetof(statsParsers::Device, id)) &&
+          file.read(stored, sizeof(stored)) == static_cast<int>(sizeof(stored)) && terminated(stored, sizeof(stored)) &&
+          strcmp(stored, id) == 0) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  // The device-books record whose device id matches exactly; -1 when none does.
+  int findDeviceBooks(const char* id) {
+    for (uint8_t i = 0; i < deviceBookCount; i++) {
+      char stored[statsParsers::DEVICE_ID_SIZE];
+      if (file.seek(deviceBooks[i].offset + StatsPull::RECORD_HEADER_SIZE + offsetof(DeviceBooks, deviceId)) &&
           file.read(stored, sizeof(stored)) == static_cast<int>(sizeof(stored)) && terminated(stored, sizeof(stored)) &&
           strcmp(stored, id) == 0) {
         return i;
@@ -381,6 +420,7 @@ class Writer {
     keep(Kind::ACTIVITY);
     keepBooks();
     keepDevices();
+    keepAllDeviceBooks();
   }
 
   void keepBooks() {
@@ -396,6 +436,17 @@ class Writer {
 
   void keepDevices() {
     for (uint8_t i = 0; i < old_.deviceCount; i++) copy(old_.devices[i], sizeof(DeviceStats));
+  }
+
+  // Keeps the old file's book rows of this device, when it has them.
+  void keepDeviceBooks(const char* id) {
+    if (!old_.file) return;
+    const int i = old_.findDeviceBooks(id);
+    if (i >= 0) copy(old_.deviceBooks[i], sizeof(DeviceBooks));
+  }
+
+  void keepAllDeviceBooks() {
+    for (uint8_t i = 0; i < old_.deviceBookCount; i++) copy(old_.deviceBooks[i], sizeof(DeviceBooks));
   }
 
   // Replaces the old file's count, after a successful summary.
@@ -636,6 +687,63 @@ void fetchDevices(StatsSyncClient& client, Writer& writer, const uint32_t now, c
   }
 }
 
+// One device's book rows being fetched, with the two page cursors: one heap block for the step
+// (about 3.9 KB) instead of 258 bytes more on the task stack.
+struct BookRows {
+  DeviceBooks rows;
+  char cursor[statsParsers::CURSOR_SIZE];  // sent with the page being fetched
+  char next[statsParsers::CURSOR_SIZE];    // the answer's cursor for the page after
+};
+
+// The book rows of each other device the summary listed, in the same order. Needs no clock. A
+// device's rows are replaced only when every page of them was fetched: else its old rows stay.
+void fetchDeviceBooks(StatsSyncClient& client, Writer& writer, const uint32_t now, const DeviceIds* devices,
+                      Tally& tally) {
+  if (!devices || !devices->listed) {
+    writer.keepAllDeviceBooks();
+    return;
+  }
+  auto data = makeUniqueNoThrow<BookRows>();
+  if (!data) LOG_ERR("RSP", "No memory for device book rows");
+  for (size_t i = 0; i < devices->count; i++) {
+    const char* id = devices->ids[i];
+    if (!data || tally.stop() || !writer.ok()) {
+      writer.keepDeviceBooks(id);
+      continue;
+    }
+    std::memset(&data->rows, 0, sizeof(data->rows));
+    std::memcpy(data->rows.deviceId, id, sizeof(data->rows.deviceId));
+    data->cursor[0] = '\0';
+    data->next[0] = '\0';
+    Outcome outcome = Outcome::OK;
+    bool done = false;
+    size_t pages = 0;
+    while (!done) {
+      outcome = statsParsers::fetchDeviceBooks(client, data->cursor, data->rows, data->next);
+      tally.count(outcome);
+      pages++;
+      if (outcome != Outcome::OK) break;
+      if (data->next[0] == '\0' || data->rows.cut) {
+        done = true;
+      } else if (pages == StatsPull::MAX_DEVICE_BOOK_PAGES) {
+        data->rows.cut = true;
+        done = true;
+      } else if (tally.stop()) {
+        break;
+      } else {
+        std::memcpy(data->cursor, data->next, sizeof(data->cursor));
+      }
+    }
+    if (done) {
+      writer.add(Kind::DEVICE_BOOKS, now, &data->rows, sizeof(DeviceBooks));
+    } else if (!(outcome == Outcome::NOT_FOUND && pages == 1)) {
+      writer.keepDeviceBooks(id);
+    }
+    LOG_INF("RSP", "Device book rows: outcome=%d pages=%u rows=%u", static_cast<int>(outcome),
+            static_cast<unsigned>(pages), done ? data->rows.count : 0u);
+  }
+}
+
 // The per-book GETs, newest local book first.
 void fetchBooks(StatsSyncClient& client, Writer& writer, const uint32_t now, const int16_t offset, Tally& tally) {
   const auto books = makeUniqueNoThrow<Books>();
@@ -688,6 +796,7 @@ State fetchAll(StatsSyncClient& client, Writer& writer, const uint32_t now) {
   }
   fetchBooks(client, writer, now, offset, tally);
   fetchDevices(client, writer, now, devices.get(), tally);
+  fetchDeviceBooks(client, writer, now, devices.get(), tally);
   return tally.state();
 }
 
@@ -768,6 +877,7 @@ bool StatsPull::loadInfo(Info& out) {
   out.activityAt = out.hasActivity ? index.sections[static_cast<size_t>(Kind::ACTIVITY)].at : 0;
   out.bookCount = index.bookCount;
   out.deviceCount = index.deviceCount;
+  out.deviceBookCount = index.deviceBookCount;
   out.devicesSkipped = state[1];
   return true;
 }
@@ -808,6 +918,18 @@ bool StatsPull::readDeviceStats(const size_t index, DeviceStats& out, uint32_t* 
     return false;
   }
   if (fetchedAt) *fetchedAt = file.devices[index].at;
+  return true;
+}
+
+bool StatsPull::readDeviceBooks(const size_t index, DeviceBooks& out, uint32_t* fetchedAt) {
+  std::memset(&out, 0, sizeof(out));
+  if (fetchedAt) *fetchedAt = 0;
+  Index file;
+  if (!file.open(SyncRequest::account(), false) || index >= file.deviceBookCount ||
+      !file.read(file.deviceBooks[index], out)) {
+    return false;
+  }
+  if (fetchedAt) *fetchedAt = file.deviceBooks[index].at;
   return true;
 }
 

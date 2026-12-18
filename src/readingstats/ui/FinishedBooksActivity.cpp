@@ -73,7 +73,7 @@ void addServerOnlyRows(BuildState& s) {
     const StatsMerge::ServerBook& entry = s.server->books[i];
     if (!entry.finished || entry.matched) continue;
     StatsMerge::MergedBook merged;
-    StatsMerge::serverOnlyBook(entry, merged);
+    StatsMerge::serverOnlyBook(entry, nullptr, merged);
     addRow(s, merged, StatsMerge::SERVER_ROW | static_cast<uint32_t>(i));
   }
 }
@@ -121,7 +121,7 @@ void FinishedBooksActivity::loadRows() {
   } else {
     finished = cache->booksFinished;
     cache.reset();  // about 4.5 KB back before the server books and the rows
-    // About 3.4 KB, kept while the rows are built. Without it the list is this device's alone.
+    // About 3.8 KB, kept while the rows are built. Without it the list is this device's alone.
     server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
     if (server && !StatsMerge::loadServerBooks(*server)) server.reset();
     CountState counted{server.get(), 0};

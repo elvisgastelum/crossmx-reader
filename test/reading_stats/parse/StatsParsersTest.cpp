@@ -491,4 +491,178 @@ TEST_F(StatsParsers, DeviceStatsRefusesIdsThatCannotBeServerIds) {
   EXPECT_EQ(fakehttp::requests.size(), 1u);
 }
 
+statsParsers::DeviceBooks namedBooks(const char* deviceId = "A1B2C3D4") {
+  statsParsers::DeviceBooks books;
+  memset(&books, 0, sizeof(books));
+  strcpy(books.deviceId, deviceId);
+  return books;
+}
+
+std::string bookItem(const std::string& document, const std::string& device = "A1B2C3D4") {
+  return "{\"device_id\":\"" + device + "\",\"document\":\"" + document +
+         "\",\"stats\":{\"sessions\":1,\"seconds\":60,\"pages\":2}}";
+}
+
+TEST_F(StatsParsers, DeviceBooksReadsTheDocumentedFields) {
+  fakehttp::reply(200, fixture("device_books.json"));
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE] = "stale";
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  ASSERT_EQ(fakehttp::requests.size(), 1u);
+  EXPECT_EQ(fakehttp::requests[0].method, "GET");
+  EXPECT_EQ(fakehttp::requests[0].url, std::string(BASE) + "/api/v1/stats/books?device_id=A1B2C3D4&limit=8");
+  EXPECT_STREQ(next, "b2c3d4e5f60718293a4b5c6d7e8f90a1:A1B2C3D4");
+  ASSERT_EQ(books->count, 2u);
+  EXPECT_FALSE(books->cut);
+  const statsParsers::DeviceBook& first = books->books[0];
+  EXPECT_STREQ(first.document, "a1b2c3d4e5f60718293a4b5c6d7e8f90");
+  EXPECT_EQ(first.sessions, 9u);
+  EXPECT_EQ(first.seconds, 8400u);
+  EXPECT_EQ(first.pages, 310u);
+  // 2026-10-23 is the newest day with seconds, in the week of Monday 2026-10-19. 2026-10-30 has no
+  // seconds, 2026-08-31 is 7 weeks back (kept), 2026-08-24 is 8 (dropped), 2026-13-01 is skipped.
+  EXPECT_EQ(first.newestWeek, 9788);
+  EXPECT_EQ(first.weekSeconds[7], 2400u);
+  EXPECT_EQ(first.weekSeconds[6], 600u);
+  EXPECT_EQ(first.weekSeconds[0], 300u);
+  for (size_t i = 1; i < 6; i++) EXPECT_EQ(first.weekSeconds[i], 0u) << i;
+  const statsParsers::DeviceBook& second = books->books[1];
+  EXPECT_STREQ(second.document, "b2c3d4e5f60718293a4b5c6d7e8f90a1");
+  EXPECT_EQ(second.sessions, 3u);
+  EXPECT_EQ(second.seconds, 1200u);
+  EXPECT_EQ(second.pages, 80u);
+  EXPECT_EQ(second.newestWeek, StatsMath::NO_DAY);
+  for (size_t i = 0; i < statsParsers::DEVICE_BOOK_WEEKS; i++) EXPECT_EQ(second.weekSeconds[i], 0u) << i;
+}
+
+TEST_F(StatsParsers, DeviceBooksSendsTheCursorPercentEncoded) {
+  fakehttp::reply(200, fixture("device_books_last_page.json"));
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "a1b2:A1B2C3D4", *books, next), Outcome::OK);
+  ASSERT_EQ(fakehttp::requests.size(), 1u);
+  EXPECT_EQ(fakehttp::requests[0].url,
+            std::string(BASE) + "/api/v1/stats/books?device_id=A1B2C3D4&limit=8&cursor=a1b2%3AA1B2C3D4");
+}
+
+TEST_F(StatsParsers, DeviceBooksAppendsPagesAndSkipsKnownDocuments) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  fakehttp::reply(200, fixture("device_books.json"));
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  ASSERT_EQ(books->count, 2u);
+  fakehttp::reply(200, "{\"items\":[" + bookItem("A1B2C3D4E5F60718293A4B5C6D7E8F90") + "," +
+                           bookItem("c3d4e5f60718293a4b5c6d7e8f90a1b2") + "],\"next\":null}");
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, next, *books, next), Outcome::OK);
+  ASSERT_EQ(books->count, 3u);
+  EXPECT_FALSE(books->cut);
+  EXPECT_STREQ(books->books[0].document, "a1b2c3d4e5f60718293a4b5c6d7e8f90");
+  EXPECT_EQ(books->books[0].seconds, 8400u);
+  EXPECT_STREQ(books->books[2].document, "c3d4e5f60718293a4b5c6d7e8f90a1b2");
+  EXPECT_STREQ(next, "");
+}
+
+TEST_F(StatsParsers, DeviceBooksPastTheCapSetsCut) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  std::string body = "{\"items\":[";
+  for (size_t i = 0; i < statsParsers::MAX_DEVICE_BOOKS + 1; i++) {
+    if (i) body += ",";
+    body += bookItem("doc" + std::to_string(i));
+  }
+  body += "],\"next\":null}";
+  char next[statsParsers::CURSOR_SIZE];
+  // 33 items need more than one page; the server is not asked to cap, the parser is.
+  fakehttp::reply(200, body);
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  EXPECT_EQ(books->count, statsParsers::MAX_DEVICE_BOOKS);
+  EXPECT_TRUE(books->cut);
+  EXPECT_STREQ(books->books[statsParsers::MAX_DEVICE_BOOKS - 1].document,
+               ("doc" + std::to_string(statsParsers::MAX_DEVICE_BOOKS - 1)).c_str());
+}
+
+TEST_F(StatsParsers, DeviceBooksSkipsOtherDevicesItems) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  fakehttp::reply(200, "{\"items\":[" + bookItem("aaaa", "ZZZZ") + "," + bookItem("bbbb") + "],\"next\":null}");
+  char next[statsParsers::CURSOR_SIZE];
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  ASSERT_EQ(books->count, 1u);
+  EXPECT_STREQ(books->books[0].document, "bbbb");
+}
+
+TEST_F(StatsParsers, DeviceBooksItemWithoutSecondsIsTransient) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  fakehttp::reply(200, "{\"items\":[{\"device_id\":\"A1B2C3D4\",\"document\":\"aaaa\",\"stats\":{\"sessions\":1}}]}");
+  char next[statsParsers::CURSOR_SIZE] = "stale";
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::TRANSIENT);
+  EXPECT_STREQ(next, "");
+  fakehttp::reply(
+      200,
+      "{\"items\":[{\"device_id\":\"A1B2C3D4\",\"document\":\"bad/key\",\"stats\":{\"sessions\":1,\"seconds\":2}}]}");
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::TRANSIENT);
+  fakehttp::reply(200, "{\"rows\":[]}");
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::TRANSIENT);
+}
+
+TEST_F(StatsParsers, DeviceBooksLastPageHasNoNext) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  fakehttp::reply(200, fixture("device_books_last_page.json"));
+  char next[statsParsers::CURSOR_SIZE] = "stale";
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  EXPECT_STREQ(next, "");
+  EXPECT_EQ(books->count, 2u);
+}
+
+TEST_F(StatsParsers, DeviceBooksOverlongCursorIsTransient) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  const std::string longest(statsParsers::CURSOR_SIZE - 1, 'c');
+  fakehttp::reply(200, "{\"items\":[],\"next\":\"" + longest + "\"}");
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  EXPECT_EQ(std::string(next), longest);
+  fakehttp::reply(200, "{\"items\":[],\"next\":\"" + longest + "c\"}");
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::TRANSIENT);
+  EXPECT_STREQ(next, "");
+}
+
+TEST_F(StatsParsers, DeviceBooksBodiesOf32KiBOrMoreAreNeverParsed) {
+  const size_t limit = SyncRequest::BUFFER_SIZE;
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  fakehttp::reply(200, padded(fixture("device_books.json"), limit - 1));
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  auto other = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  fakehttp::reply(200, padded(fixture("device_books.json"), limit));
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *other, next), Outcome::TRANSIENT);
+  EXPECT_EQ(other->count, 0u);
+}
+
+TEST_F(StatsParsers, DeviceBooks404IsNotFoundAndSetsNoUnsupportedMark) {
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  fakehttp::reply(404, "");
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::NOT_FOUND);
+  EXPECT_EQ(StatsSyncClient::Unsupported::load(), 0);
+  EXPECT_EQ(books->count, 0u);
+}
+
+TEST_F(StatsParsers, DeviceBooksRefusesBadIdsOrCursors) {
+  char next[statsParsers::CURSOR_SIZE] = "stale";
+  const std::string tooLongCursor(statsParsers::CURSOR_SIZE, 'c');
+  auto empty = std::make_unique<statsParsers::DeviceBooks>(namedBooks(""));
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *empty, next), Outcome::TRANSIENT);
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, tooLongCursor.c_str(), *books, next), Outcome::TRANSIENT);
+  EXPECT_STREQ(next, "");
+  // An id that fills the whole field has no terminator.
+  auto unterminated = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  memset(unterminated->deviceId, 'A', sizeof(unterminated->deviceId));
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *unterminated, next), Outcome::TRANSIENT);
+  EXPECT_TRUE(fakehttp::requests.empty());
+  // The longest cursor goes out.
+  fakehttp::reply(200, fixture("device_books_last_page.json"));
+  const std::string longest(statsParsers::CURSOR_SIZE - 1, 'c');
+  EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, longest.c_str(), *books, next), Outcome::OK);
+  EXPECT_EQ(fakehttp::requests.size(), 1u);
+}
+
 }  // namespace

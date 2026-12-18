@@ -13,6 +13,9 @@ The examples use `...` as placeholders; here they hold valid values.
 | `book_activity.json` | `GET /api/v1/stats/books/{document}/activity` example, with a 32-hex `document`. |
 | `device_stats.json` | `GET /api/v1/stats/global?device_id=&since=`. docs/API.md gives its shape in prose only (`{"devices": [{"device_id", "device", "updated_at", "stats": {...}}], "until": ...}`), so `stats` is the `PUT /api/v1/stats/global` example and `stats.daily` uses the `{"date", "seconds"}` items of `PUT /api/v1/stats/books` ("the same shape as the global upload's"). The days: 84 and 83 days before the newest (one dropped, one kept), the day before it, the newest day twice (900 and 300), and an invalid `2026-13-01`. |
 
+| `device_books.json` | `GET /api/v1/stats/books?device_id=&limit=&cursor=&since=`. From the example at docs/API.md commit `cbe191ee09907eab4ba8b565a20930b8db1526fa` (the older fixtures stay at their commit), with the `"...": "..."` placeholder in `stats` filled from the `PUT /api/v1/stats/books` item. Two items of device `A1B2C3D4` with 32-hex documents, `next` and `until`. The first one's `daily` has the newest day, the day before it, a day in the previous week, a day 7 weeks back (kept), one 8 weeks back (dropped), a newer day without seconds and an invalid `2026-13-01`. The second has no `daily`. |
+| `device_books_last_page.json` | The same answer with `next` null: the last page. |
+
 Broken copies of those examples:
 
 | File | Change |

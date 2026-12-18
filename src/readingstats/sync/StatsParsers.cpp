@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <Logging.h>
 #include <Utf8.h>
+#include <strings.h>
 
 #include <cmath>
 #include <cstddef>
@@ -20,11 +21,11 @@ namespace statsParsers {
 namespace {
 static_assert(SUMMARY_MAX_BODY < SyncRequest::BUFFER_SIZE && OVERVIEW_MAX_BODY < SyncRequest::BUFFER_SIZE &&
                   ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE && BOOK_ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE &&
-                  DEVICE_STATS_MAX_BODY < SyncRequest::BUFFER_SIZE,
+                  DEVICE_STATS_MAX_BODY < SyncRequest::BUFFER_SIZE && DEVICE_BOOKS_MAX_BODY < SyncRequest::BUFFER_SIZE,
               "a stats body must fit the SyncRequest buffer with its terminator");
 static_assert(std::is_trivially_copyable<Summary>::value && std::is_trivially_copyable<Overview>::value &&
                   std::is_trivially_copyable<Activity>::value && std::is_trivially_copyable<BookActivity>::value &&
-                  std::is_trivially_copyable<DeviceStats>::value,
+                  std::is_trivially_copyable<DeviceStats>::value && std::is_trivially_copyable<DeviceBooks>::value,
               "results are cleared with memset");
 
 // Deepest nesting each body needs, the root object being 1. Values the filter skips still count.
@@ -33,6 +34,7 @@ constexpr uint8_t OVERVIEW_NESTING = 2;       // flat, plus a "bookorbit" object
 constexpr uint8_t ACTIVITY_NESTING = 5;       // days[] items hold a books[] list of objects
 constexpr uint8_t BOOK_ACTIVITY_NESTING = 3;  // days[] items
 constexpr uint8_t DEVICE_STATS_NESTING = 6;   // devices[] items hold stats, whose daily[] holds objects
+constexpr uint8_t DEVICE_BOOKS_NESTING = 6;   // items[] hold stats, whose daily[] holds objects
 
 constexpr int16_t MIN_UTC_OFFSET = -720;
 constexpr int16_t MAX_UTC_OFFSET = 840;
@@ -195,6 +197,9 @@ int32_t parseDay(const char* text) {
   if (day > DAYS_IN_MONTH[month - 1] + (month == 2 && leap ? 1u : 0u)) return StatsMath::NO_DAY;
   return daysFromCivil(static_cast<int32_t>(year), month, day) - daysFromCivil(2000, 1, 1);
 }
+
+// The Monday on or before a day.
+int32_t mondayOf(const int32_t day) { return day - StatsMath::weekday(day); }
 
 std::string query(const char* path, const int16_t utcOffsetMinutes) {
   int16_t offset = utcOffsetMinutes;
@@ -476,6 +481,87 @@ Outcome fetchDeviceStats(StatsSyncClient& client, const char* deviceId, const ui
     uint32_t& kept = out.daySeconds[out.lastDay - dayNumber];
     const uint32_t seconds = count(item["seconds"]);
     if (seconds > kept) kept = seconds;  // the server keeps the larger value of a day sent twice
+  }
+  return Outcome::OK;
+}
+
+Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBooks& out, char (&next)[CURSOR_SIZE]) {
+  next[0] = '\0';
+  if (!cursor) cursor = "";
+  const size_t idLength = strnlen(out.deviceId, DEVICE_ID_SIZE);
+  if (idLength == 0 || idLength >= DEVICE_ID_SIZE || strnlen(cursor, CURSOR_SIZE) >= CURSOR_SIZE) {
+    LOG_ERR("RSS", "Invalid stats device id or cursor");
+    return Outcome::TRANSIENT;
+  }
+  JsonDocument filter;
+  filter["next"] = true;
+  JsonObject item = filter["items"].add<JsonObject>();
+  item["device_id"] = true;
+  item["document"] = true;
+  JsonObject stats = item["stats"].to<JsonObject>();
+  for (const char* key : {"sessions", "seconds", "pages"}) stats[key] = true;
+  JsonObject day = stats["daily"].add<JsonObject>();
+  day["date"] = true;
+  day["seconds"] = true;
+  std::string path =
+      "/api/v1/stats/books?device_id=" + urlEncode(out.deviceId) + "&limit=" + std::to_string(DEVICE_BOOKS_PAGE);
+  if (cursor[0] != '\0') path += "&cursor=" + urlEncode(cursor);
+  BudgetAllocator heap(DEVICE_BOOKS_MAX_HEAP);
+  JsonDocument doc(&heap);
+  // BOOK_ACTIVITY's mapping, as for fetchDeviceStats: a 404 marks nothing.
+  const Outcome outcome =
+      client.get(Endpoint::BOOK_ACTIVITY, path, doc, filter, DEVICE_BOOKS_NESTING, DEVICE_BOOKS_MAX_BODY);
+  if (outcome != Outcome::OK) return outcome;
+  if (!doc["items"].is<JsonArrayConst>()) return finish(outcome, false, "device books");
+  for (const JsonObjectConst entry : doc["items"].as<JsonArrayConst>()) {
+    const char* id = entry["device_id"].as<const char*>();
+    if (id && strcmp(id, out.deviceId) != 0) continue;
+    const char* document = entry["document"].as<const char*>();
+    const JsonObjectConst in = entry["stats"];
+    if (!validDocument(document) || !in["sessions"].is<uint32_t>() || !in["seconds"].is<uint32_t>()) {
+      return finish(outcome, false, "device books");
+    }
+    bool known = false;
+    for (size_t i = 0; i < out.count; ++i) {
+      if (strcasecmp(out.books[i].document, document) == 0) known = true;
+    }
+    if (known) continue;
+    if (out.count == MAX_DEVICE_BOOKS) {
+      out.cut = true;
+      continue;
+    }
+    DeviceBook& book = out.books[out.count++];
+    memset(&book, 0, sizeof(book));
+    strcpy(book.document, document);
+    book.sessions = count(in["sessions"]);
+    book.seconds = count(in["seconds"]);
+    book.pages = count(in["pages"]);
+    book.newestWeek = StatsMath::NO_DAY;
+    const JsonArrayConst daily = in["daily"].as<JsonArrayConst>();
+    for (const JsonObjectConst dayItem : daily) {
+      const int32_t dayNumber = parseDay(dayItem["date"].as<const char*>());
+      if (dayNumber == StatsMath::NO_DAY || count(dayItem["seconds"]) == 0) continue;
+      const int32_t monday = mondayOf(dayNumber);
+      if (book.newestWeek == StatsMath::NO_DAY || monday > book.newestWeek) book.newestWeek = monday;
+    }
+    if (book.newestWeek == StatsMath::NO_DAY) continue;
+    for (const JsonObjectConst dayItem : daily) {
+      const int32_t dayNumber = parseDay(dayItem["date"].as<const char*>());
+      const uint32_t seconds = count(dayItem["seconds"]);
+      if (dayNumber == StatsMath::NO_DAY || seconds == 0) continue;
+      const int32_t back = (book.newestWeek - mondayOf(dayNumber)) / 7;
+      if (back >= static_cast<int32_t>(DEVICE_BOOK_WEEKS)) continue;
+      uint32_t& week = book.weekSeconds[DEVICE_BOOK_WEEKS - 1 - back];
+      week = seconds > UINT32_MAX - week ? UINT32_MAX : week + seconds;
+    }
+  }
+  if (doc["next"].is<const char*>()) {
+    const char* text = doc["next"].as<const char*>();
+    if (strnlen(text, CURSOR_SIZE) >= CURSOR_SIZE) {
+      LOG_ERR("RSS", "Stats books cursor too long");
+      return Outcome::TRANSIENT;
+    }
+    strcpy(next, text);
   }
   return Outcome::OK;
 }
