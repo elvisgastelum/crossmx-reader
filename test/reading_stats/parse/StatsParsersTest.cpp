@@ -254,9 +254,20 @@ TEST_F(StatsParsers, ParsedHeapStaysWithinTheBudget) {
   statsParsers::Activity activity;
   EXPECT_EQ(statsParsers::fetchActivity(*client, 0, activity), Outcome::TRANSIENT);
   EXPECT_EQ(activity.booksTotal, 0);
-  // A normal answer still fits.
-  fakehttp::reply(200, fixture("activity.json"));
+  // A full list of the longest documented entries still fits.
+  const std::string entry = fixture("activity.json").substr(fixture("activity.json").find("{\"document\""));
+  const std::string fullBook = entry.substr(0, entry.find('}') + 1);
+  std::string full = "{\"books\":[";
+  for (size_t i = 0; i < statsParsers::MAX_ACTIVITY_BOOKS; ++i) {
+    std::string book = fullBook;
+    book.replace(book.find("0123456789abcdef0123456789abcdef"), 32, std::string(62, 'b') + std::to_string(10 + i));
+    full += (i ? "," : "") + book;
+  }
+  full += "]}";
+  fakehttp::reply(200, full);
   EXPECT_EQ(statsParsers::fetchActivity(*client, 0, activity), Outcome::OK);
+  EXPECT_EQ(activity.bookCount, statsParsers::MAX_ACTIVITY_BOOKS);
+  EXPECT_EQ(activity.books[31].daysToFinish, 7);
 }
 
 TEST_F(StatsParsers, MalformedAndIncompleteBodiesAreTransientAndClearTheResult) {

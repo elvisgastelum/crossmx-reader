@@ -11,7 +11,8 @@
 // Bounded readers for the account-wide stats GETs (crosspoint-sync docs/API.md). Each fetch sends
 // one GET through StatsSyncClient::get with its own filter, nesting limit and body cap, then copies
 // the kept fields into a fixed-size struct the caller owns. The parsed JSON lives on the heap only
-// inside the call, and never takes more than the endpoint's *_MAX_HEAP: past it the parse fails.
+// inside the call and takes about the endpoint's *_MAX_HEAP at most (plus a small header per
+// block): past it the parse fails.
 // Activity is about 3 KB and BookActivity about 1.4 KB, too big for a small task stack.
 //
 // Outcomes are the client's. A 200 whose body lacks a required field, or has it with the wrong
@@ -21,9 +22,10 @@
 // Lists keep their first entries in response order; the *Total fields count every valid entry, so
 // a caller can tell when a list was cut.
 //
-// /stats/activity sends the account's whole day history, and the server cannot limit it. Once
-// that grows past ACTIVITY_MAX_BODY or ACTIVITY_MAX_HEAP, every fetchActivity returns TRANSIENT;
-// per-book activity and the overview keep working.
+// /stats/activity sends every book and the account's whole day history, and the server cannot
+// limit either. The filter keeps every book, at about 200 bytes of heap each on the device, so
+// ACTIVITY_MAX_HEAP trips first, at roughly 80 books. Past that, or past ACTIVITY_MAX_BODY, every
+// fetchActivity returns TRANSIENT; per-book activity and the overview keep working.
 //
 // GET /api/v1/stats/sessions/export is never fetched: it has no size bound.
 namespace statsParsers {
