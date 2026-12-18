@@ -25,8 +25,9 @@
 //    68 u32 tod[4]          84 u32 dow[7]
 //   112 u32 book count     116 u16 day count     118 u16 zero
 //   Day records, day count x 6 bytes, days ascending: u16 day, u32 seconds.
-//     The newest MAX_DAYS reading days. Every session dated 2000-01-01 or later
-//     counts, on every board: the cache never looks at the clock.
+//     The newest MAX_DAYS reading days. Every session dated 2000-01-01 to
+//     2099-12-31 (StatsMath::localDay) counts, on every board: the cache never
+//     looks at the clock.
 //   Book records, book count x BOOK_RECORD_SIZE (180) bytes, in order of the
 //   book's first session in the log:
 //     0 doc[16] (binary)  16 title[80] (UTF-8, NUL padded)
@@ -39,8 +40,12 @@
 // Rebuild rule: update() starts again from log offset 0 when the file is missing,
 // has another version byte or an inconsistent size, or when the log is now
 // smaller than the stored log size (the log was replaced). Otherwise it reads only
-// the log bytes after the stored offset. Bump VERSION whenever the layout or a
-// derived rule changes.
+// the log bytes after the stored offset. Bump VERSION whenever the layout changes
+// or a StatsMath rule stored here changes (localDay, localHour, timeOfDay,
+// weekday, FINISHED_BP).
+//
+// update() and the readers below open the file on each call: run them on one
+// task, or a reader may see a newer file than the Summary it loaded.
 namespace StatsCache {
 
 constexpr char PATH[] = "/.crosspoint/reading_stats.bin";
@@ -99,7 +104,10 @@ struct Summary {
   uint32_t daySeconds[MAX_DAYS] = {};
 
   // Same meaning as StatsMath::Accumulator::totals(), screenDays() and snapshot()
-  // over the whole log, with hasClockChip and today passed the same way.
+  // over the whole log, with hasClockChip and today passed the same way, with two
+  // differences, since the cache never knows today: a day after today still
+  // counts in readingDays and in the log-order run (longestRun), and readingDays
+  // counts distinct days instead of the Accumulator's estimate.
   StatsMath::Totals totals() const;
   bool screenDays(bool hasClockChip, int32_t today, StatsMath::ScreenDays& out) const;
   void snapshot(int32_t today, StatsMath::Snapshot& out) const;
@@ -108,9 +116,12 @@ struct Summary {
 enum class UpdateResult : uint8_t { UNCHANGED, UPDATED, REBUILT, FAILED };
 
 // Reads the new log lines and rewrites the cache when they changed it.
-// Heap: one block of about 7.6 KB (Summary and PENDING_BOOKS book changes) plus
-// SessionLogReader's 513-byte line, freed on return. On FAILED the old file is
-// kept. Blocks for the SD reads and writes; a rebuild reads the whole log once.
+// Heap: one block of about 8.4 KB (Summary, PENDING_BOOKS book changes and
+// scratch records) plus SessionLogReader's 513-byte line, freed on return.
+// On FAILED the file holds the last complete write: the old cache, or an earlier
+// batch of this update with its own offset. Blocks for the SD reads and writes.
+// A rebuild reads the whole log once, and PageSidecar::find rereads the sidecar
+// for every session, so its time grows with sessions times sidecar records.
 UpdateResult update();
 
 // Reads the header and day records. False when the file is missing or invalid.

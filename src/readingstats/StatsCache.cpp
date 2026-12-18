@@ -361,7 +361,11 @@ struct Work {
   size_t pendingCount;
   bool haveBase;  // PATH holds the books that summary counts
   size_t baseBooksOffset;
+  // Scratch for flush, kept off the task stack.
+  Book base;
+  uint8_t record[BOOK_RECORD_SIZE];
 };
+static_assert(sizeof(Work) <= 8704, "update() heap budget in StatsCache.h");
 
 Pending* findPending(Work& w, const uint8_t key[KEY_SIZE]) {
   for (size_t i = 0; i < w.pendingCount; i++) {
@@ -379,7 +383,8 @@ bool flush(Work& w, const uint32_t logOffset, const uint32_t logSize) {
   Storage.mkdir("/.crosspoint");
   HalFile out = Storage.open(TEMP_PATH, O_WRONLY | O_CREAT | O_TRUNC);
   if (!out) return false;
-  uint8_t buf[BOOK_RECORD_SIZE] = {};
+  uint8_t* const buf = w.record;
+  std::memset(buf, 0, BOOK_RECORD_SIZE);
   // The header goes last, once the book count is known.
   if (!writeAll(out, buf, HEADER_SIZE)) return false;
   for (size_t first = 0; first < s.dayCount; first += DAYS_PER_CHUNK) {
@@ -400,10 +405,9 @@ bool flush(Work& w, const uint32_t logOffset, const uint32_t logSize) {
     for (uint32_t i = 0; i < s.bookCount; i++) {
       if (in.read(buf, BOOK_RECORD_SIZE) != static_cast<int>(BOOK_RECORD_SIZE)) return false;
       if (Pending* p = findPending(w, buf)) {
-        Book base;
-        decodeBook(buf, base);
-        if (mergeBook(base, p->book)) newlyFinished++;
-        encodeBook(base, p->key, buf);
+        decodeBook(buf, w.base);
+        if (mergeBook(w.base, p->book)) newlyFinished++;
+        encodeBook(w.base, p->key, buf);
         merged[p - w.pending] = true;
       }
       if (!writeAll(out, buf, BOOK_RECORD_SIZE)) return false;
@@ -429,6 +433,11 @@ bool flush(Work& w, const uint32_t logOffset, const uint32_t logSize) {
   w.haveBase = true;
   w.baseBooksOffset = HEADER_SIZE + size_t{s.dayCount} * DAY_RECORD_SIZE;
   return true;
+}
+
+// The log can grow while it is read, so the stored size is never below the offset.
+uint32_t storedLogSize(const size_t consumed, const size_t logSize) {
+  return static_cast<uint32_t>(consumed > logSize ? consumed : logSize);
 }
 
 UpdateResult failed() {
@@ -543,7 +552,7 @@ UpdateResult update() {
     if (!p) {
       if (w.pendingCount == PENDING_BOOKS) {
         // Write what came before this session, then start a new batch with it.
-        if (!flush(w, static_cast<uint32_t>(consumed), static_cast<uint32_t>(reader.logSize()))) return failed();
+        if (!flush(w, static_cast<uint32_t>(consumed), storedLogSize(consumed, reader.logSize()))) return failed();
         wrote = true;
       }
       p = &w.pending[w.pendingCount++];
@@ -560,7 +569,7 @@ UpdateResult update() {
   // Also step over bad lines after the last session.
   consumed = reader.offset();
   if (rebuild || consumed != startOffset || w.pendingCount > 0) {
-    if (!flush(w, static_cast<uint32_t>(consumed), static_cast<uint32_t>(reader.logSize()))) return failed();
+    if (!flush(w, static_cast<uint32_t>(consumed), storedLogSize(consumed, reader.logSize()))) return failed();
     wrote = true;
   }
   if (!wrote) return UpdateResult::UNCHANGED;
@@ -570,14 +579,13 @@ UpdateResult update() {
 bool load(Summary& out) {
   resetSummary(out);
   HalFile file;
-  uint8_t h[HEADER_SIZE];
+  uint8_t buf[DAYS_PER_CHUNK * DAY_RECORD_SIZE];  // header first, then day chunks
   size_t booksOffset = 0;
   uint32_t bookCount = 0;
-  if (!openCache(file, h, booksOffset, bookCount) || !decodeHeader(h, out)) {
+  if (!openCache(file, buf, booksOffset, bookCount) || !decodeHeader(buf, out)) {
     resetSummary(out);
     return false;
   }
-  uint8_t buf[DAYS_PER_CHUNK * DAY_RECORD_SIZE];
   bool ok = true;
   for (size_t first = 0; ok && first < out.dayCount; first += DAYS_PER_CHUNK) {
     const size_t n = out.dayCount - first < DAYS_PER_CHUNK ? out.dayCount - first : DAYS_PER_CHUNK;

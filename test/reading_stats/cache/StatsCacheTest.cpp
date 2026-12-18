@@ -124,7 +124,7 @@ void expectMatchesLog(const bool clock, const int32_t today) {
 // About two months of reading on two books: streaks, gaps, a finish and a reread.
 void writeMixedLog() {
   for (int32_t d = TODAY - 60; d <= TODAY; d++) {
-    if (d % 5 == 0) continue;  // gaps break streaks
+    if (d % 5 == 1) continue;  // gaps break streaks
     Line l;
     l.start = at(d, 7 + d % 15);
     l.secs = 300 + static_cast<uint32_t>(d % 7) * 120;
@@ -230,6 +230,51 @@ TEST_F(StatsCacheTest, IncrementalUpdateReadsOnlyNewLinesAndMatchesRebuild) {
   EXPECT_STREQ("Book B, new title", b.title);
   EXPECT_EQ(10000, b.lastToBp);
   EXPECT_EQ(2u, loaded()->booksFinished);
+}
+
+TEST_F(StatsCacheTest, FinishInALaterUpdateDoesNotCountAgain) {
+  writeMixedLog();
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  ASSERT_EQ(1u, loaded()->booksFinished);
+  StatsCache::Book before{};
+  ASSERT_TRUE(StatsCache::findBook(DOC_A, before));
+  ASSERT_TRUE(before.finished);
+  Line again;
+  again.start = at(TODAY, 23);
+  again.from = 9500;
+  again.to = 10000;
+  append(again);
+  ASSERT_EQ(UpdateResult::UPDATED, StatsCache::update());
+  EXPECT_EQ(1u, loaded()->booksFinished);
+  StatsCache::Book a{};
+  ASSERT_TRUE(StatsCache::findBook(DOC_A, a));
+  EXPECT_EQ(TODAY - 30, a.finishDay);
+  expectMatchesLog(true, TODAY);
+}
+
+// Documented difference: the cache cannot drop a day after today, Accumulator can.
+TEST_F(StatsCacheTest, DayAfterTodayStillCountsInTheCache) {
+  for (int32_t d = TODAY - 5; d <= TODAY; d++) {
+    Line l;
+    l.start = at(d);
+    append(l);
+    if (d == TODAY - 3) {
+      Line future = l;
+      future.start = at(TODAY + 400);  // clock error
+      append(future);
+    }
+  }
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  const auto summary = loaded();
+  EXPECT_EQ(7u, summary->readingDays);
+  EXPECT_EQ(3u, summary->longestRun);  // the run stopped at the future day
+  StatsMath::ScreenDays days{};
+  ASSERT_TRUE(summary->screenDays(true, TODAY, days));
+  EXPECT_EQ(6u, days.currentStreak);
+  EXPECT_EQ(6u, days.longestStreak);  // the 730-day window still finds the run
+  StatsMath::Snapshot snap{};
+  summary->snapshot(TODAY, snap);
+  EXPECT_EQ(6u, snap.streak);
 }
 
 TEST_F(StatsCacheTest, NoNewLinesLeavesTheFileAlone) {
