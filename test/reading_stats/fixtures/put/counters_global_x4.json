@@ -1,0 +1,8 @@
+{"counter_id": "0102030405060708090a0b0c0d0e0f10", "device_id": "A0A1A2A3A4A5", "device": "CrossPoint",
+ "v": 5,
+ "sessions": 4, "seconds": 2160, "pages": 80, "completed": 1,
+ "tod": [600, 1200, 300, 0],
+ "dow": [0, 0, 0, 0, 0, 600, 1500],
+ "anchor_day": 9801,
+ "history_b64": "AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+ "streak": 2}
