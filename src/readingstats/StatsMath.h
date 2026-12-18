@@ -18,6 +18,8 @@
 namespace StatsMath {
 
 constexpr int32_t NO_DAY = -1;
+// 2100-01-01 UTC. Later starts are treated as undated, so day numbers stay small.
+constexpr int64_t MAX_DATED_START = 4102444800;
 constexpr uint16_t FINISHED_BP = 10000;
 constexpr size_t RECENT_DAYS = 7;
 constexpr size_t CALENDAR_WEEKS = 12;
@@ -33,10 +35,11 @@ constexpr size_t MAX_FINISHED_BOOKS = 256;
 // Array order of the upload's tod field: [morning, afternoon, evening, night].
 enum TimeOfDay : uint8_t { MORNING, AFTERNOON, EVENING, NIGHT, TIME_OF_DAY_COUNT };
 
-// Local day of a Unix time. NO_DAY before 2000-01-01 UTC (no clock was set) or
-// when the local date falls before 2000-01-01.
+// Local day of a Unix time. NO_DAY before 2000-01-01 UTC (no clock was set),
+// from MAX_DATED_START on (a corrupt log line), or when the local date falls
+// before 2000-01-01.
 int32_t localDay(int64_t unixSeconds, int16_t utcOffsetMinutes);
-// Local hour 0..23. Undefined for times before 2000-01-01.
+// Local hour 0..23. Only meaningful when localDay() is not NO_DAY.
 uint8_t localHour(int64_t unixSeconds, int16_t utcOffsetMinutes);
 // Night 0-6, morning 6-12, afternoon 12-18, evening 18-24.
 TimeOfDay timeOfDay(uint8_t hour);
@@ -60,7 +63,7 @@ struct Totals {
   int32_t firstDay = NO_DAY;          // oldest dated session ("Reading since")
 };
 
-// Local day figures. Only boards with a clock chip show them (decision 28).
+// Local day figures. Only boards with a clock chip show them.
 struct ScreenDays {
   uint32_t todaySeconds = 0;
   uint32_t lastDaysSeconds[RECENT_DAYS] = {};  // index 0 = 6 days ago, 6 = today
@@ -76,7 +79,7 @@ struct ScreenDays {
 };
 
 // Global snapshot of the stats upload (PUT /api/v1/stats/global). Built on every
-// board: buckets take every session dated 2000-01-01 or later (decision 35).
+// board: buckets take every session dated 2000-01-01 or later.
 struct Snapshot {
   uint32_t sessions = 0;
   uint64_t seconds = 0;
@@ -107,8 +110,7 @@ class Accumulator {
   // False, leaving out untouched, without a clock chip or while today is NO_DAY.
   bool screenDays(ScreenDays& out) const;
   void snapshot(Snapshot& out) const;
-  // More than MAX_FINISHED_BOOKS books finished: a reread of one not remembered
-  // counts again.
+  // The finished list is full: a later reread of a book not in it counts again.
   bool finishedListFull() const { return finishedCount_ >= MAX_FINISHED_BOOKS; }
 
  private:
@@ -131,7 +133,8 @@ class Accumulator {
   uint32_t longestRun_ = 0;
   uint32_t trackedDays_ = 0;  // distinct dated days, counted as the log grows
   // Ring of HISTORY_DAYS bits, bit (day % HISTORY_DAYS), covering the days up to
-  // historyTop_: today when the clock reads 2000 or later, else the newest dated day.
+  // historyTop_: today when the clock reads 2000 or later, else the newest dated day
+  // (then one session dated in the future moves the anchor and clears older days).
   uint8_t ring_[HISTORY_BYTES] = {};
   int32_t historyTop_ = NO_DAY;
   uint8_t finished_[MAX_FINISHED_BOOKS][16] = {};  // sorted 16-byte doc ids

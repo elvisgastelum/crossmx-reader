@@ -233,7 +233,39 @@ TEST(StatsMathDayEdges, MidnightSplitsDays) {
   ScreenDays d;
   ASSERT_TRUE(a->screenDays(d));
   EXPECT_EQ(100u, d.todaySeconds);
-  EXPECT_EQ(2u, a->totals().readingDays);
+  EXPECT_EQ(1u, a->totals().readingDays);  // a day after today does not count
+}
+
+TEST(StatsMathDayEdges, FutureSessionDoesNotStopLaterDays) {
+  Acc a(true, TODAY);
+  a->add(make(at(TODAY + 400)), false, 0);  // clock once read a future date
+  for (int32_t d = TODAY - 1000; d <= TODAY - 990; d++) a->add(make(at(d)), false, 0);
+  const auto t = a->totals();
+  EXPECT_EQ(11u, t.readingDays);  // outside the 730-day window: only the run tracker sees them
+  Snapshot s;
+  a->snapshot(s);
+  EXPECT_EQ(11u, s.streak);
+}
+
+TEST(StatsMathDays, CorruptHugeStartIsUndated) {
+  EXPECT_EQ(NO_DAY, StatsMath::localDay(INT64_MAX, 840));
+  EXPECT_EQ(NO_DAY, StatsMath::localDay(int64_t{1000000000000000}, 0));
+  EXPECT_EQ(NO_DAY, StatsMath::localDay(StatsMath::MAX_DATED_START, 0));
+  EXPECT_NE(NO_DAY, StatsMath::localDay(StatsMath::MAX_DATED_START - 1, 0));
+  for (const int64_t start : {INT64_MAX, int64_t{1000000000000000}}) {
+    Acc a(false, NO_DAY);
+    a->add(make(at(100)), false, 0);
+    a->add(make(start), false, 0);
+    const auto t = a->totals();
+    EXPECT_EQ(2u, t.sessions);
+    EXPECT_EQ(1u, t.undatedSessions);
+    EXPECT_EQ(1u, t.readingDays);
+    Snapshot s;
+    a->snapshot(s);
+    EXPECT_EQ(100, s.anchorDay);
+    EXPECT_TRUE(bit(s, 0));
+    EXPECT_EQ(1u, bitCount(s));
+  }
 }
 
 TEST(StatsMathDayEdges, SessionUsesItsOwnOffset) {

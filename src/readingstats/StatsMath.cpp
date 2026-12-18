@@ -43,7 +43,7 @@ size_t ringBit(const int32_t day) { return static_cast<size_t>(day % static_cast
 }  // namespace
 
 int32_t localDay(const int64_t unixSeconds, const int16_t utcOffsetMinutes) {
-  if (unixSeconds < SessionLogReader::MIN_DATED_START) return NO_DAY;
+  if (unixSeconds < SessionLogReader::MIN_DATED_START || unixSeconds >= MAX_DATED_START) return NO_DAY;
   const int64_t local = unixSeconds + int64_t{utcOffsetMinutes} * 60;
   const int64_t day = floorDiv(local - EPOCH_2000, SECONDS_PER_DAY);
   if (day < 0) return NO_DAY;
@@ -200,7 +200,9 @@ bool Accumulator::add(const SessionLogReader::Session& s, const bool pagesKnown,
     lastDaysSeconds_[day - (today_ - static_cast<int32_t>(RECENT_DAYS - 1))] += s.seconds;
   }
 
-  if (lastDay_ == NO_DAY || day > lastDay_) {
+  // A day after today is a clock error: it would stop later real days from counting.
+  const bool afterToday = today_ != NO_DAY && day > today_;
+  if (!afterToday && (lastDay_ == NO_DAY || day > lastDay_)) {
     trackedDays_++;
     run_ = (lastDay_ != NO_DAY && day == lastDay_ + 1) ? run_ + 1 : 1;
     if (run_ > longestRun_) longestRun_ = run_;
