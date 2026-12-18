@@ -1,0 +1,584 @@
+#include <HalClock.h>
+#include <HalStorage.h>
+#include <KOReaderCredentialStore.h>
+#include <SecureHttpClient.h>
+#include <TrustedTime.h>
+#include <esp_random.h>
+#include <gtest/gtest.h>
+
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "SessionLogReader.h"
+#include "StatsCache.h"
+#include "StatsParsers.h"
+#include "StatsPull.h"
+#include "StatsSyncClient.h"
+#include "StatsUploader.h"
+#include "sync/SyncRequest.h"
+
+namespace {
+
+using State = StatsPull::State;
+
+constexpr int64_t DAY = 86400;
+constexpr int64_t EPOCH = 946684800;  // 2000-01-01 00:00 UTC, day 0
+constexpr int32_t DAY_1 = 9800;       // 2026-10-31
+constexpr int32_t DAY_2 = 9801;       // 2026-11-01
+const char* const DOC_A = "0123456789abcdef0123456789abcdef";
+const char* const DOC_B = "fedcba9876543210fedcba9876543210";
+const std::string BASE = "https://sync.test";
+const std::string LOG = SessionLogReader::LOG_PATH;
+
+std::string fixture(const std::string& name) {
+  std::ifstream in(std::string(RS_FIXTURES) + "/" + name);
+  std::stringstream text;
+  text << in.rdbuf();
+  return text.str();
+}
+
+// get/book_activity.json for another document.
+std::string bookBody(const std::string& doc) {
+  std::string body = fixture("get/book_activity.json");
+  const std::string from = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+  body.replace(body.find(from), from.size(), doc);
+  return body;
+}
+
+void append(const std::string& doc, const std::string& title, const int64_t start, const uint32_t secs) {
+  fake::add(LOG, fake::contents(LOG) + "{\"doc\":\"" + doc + "\",\"start\":" + std::to_string(start) +
+                     ",\"secs\":" + std::to_string(secs) + ",\"tz\":0,\"from\":0,\"to\":100,\"title\":\"" + title +
+                     "\",\"path\":\"/books/" + doc + ".epub\"}\n");
+}
+
+// Book A read on DAY_1, book B on DAY_2: B is the newest line and the most recent book.
+void writeLog() {
+  append(DOC_A, "Book A", EPOCH + DAY_1 * DAY + 8 * 3600, 600);
+  append(DOC_B, "Book B", EPOCH + DAY_2 * DAY + 20 * 3600, 900);
+}
+
+std::string probeUrl(const std::string& doc) { return BASE + "/api/v1/bookmarks/" + doc + "?cursor=0&limit=1"; }
+std::string bookUrl(const std::string& doc) { return BASE + "/api/v1/stats/books/" + doc + "/activity?tz="; }
+
+bool startsWith(const std::string& text, const std::string& prefix) { return text.rfind(prefix, 0) == 0; }
+
+void replyProbe() { fakehttp::reply(200, fixture("auth/probe_offered.json")); }
+// An older server stores nothing: readingSessionLog::upload sends one batch and stops.
+void replySessions() { fakehttp::reply(200, "{}"); }
+void replyAcks() {
+  fakehttp::reply(200, fixture("auth/counters_ack.json"));
+  fakehttp::reply(200, fixture("auth/counters_ack.json"));
+}
+// The five GETs, in refresh order.
+void replyGets() {
+  fakehttp::reply(200, fixture("get/summary.json"));
+  fakehttp::reply(200, fixture("get/overview.json"));
+  fakehttp::reply(200, fixture("get/activity.json"));
+  fakehttp::reply(200, bookBody(DOC_B));
+  fakehttp::reply(200, bookBody(DOC_A));
+}
+
+State runRefresh() {
+  SyncRequest sync;
+  return StatsPull::refresh(sync);
+}
+
+// A first refresh that fills every section.
+void fullRefresh() {
+  replyProbe();
+  replySessions();
+  replyAcks();
+  replyGets();
+  ASSERT_EQ(runRefresh(), State::OK);
+  ASSERT_TRUE(fakehttp::responses.empty());
+  fakehttp::reset();
+}
+
+uint8_t markBit(const StatsSyncClient::Endpoint endpoint) {
+  return static_cast<uint8_t>(1u << static_cast<uint8_t>(endpoint));
+}
+
+class StatsPullTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    fake::reset();
+    fake::chipNow = 0;
+    fake::now = 1800000000;
+    fakehttp::reset();
+    syncCredentials = SyncCredentials{};
+    fake::nextRandom = 0;
+    fake::failReplace = false;
+  }
+};
+
+TEST_F(StatsPullTest, EmptyLogSendsNothing) {
+  EXPECT_EQ(StatsPull::state(), State::NO_SESSIONS);
+  EXPECT_EQ(runRefresh(), State::NO_SESSIONS);
+  // A log with no valid line counts as empty too.
+  fake::add(LOG, "not json\n{\"doc\":\"xyz\"}\n");
+  EXPECT_EQ(runRefresh(), State::NO_SESSIONS);
+  EXPECT_TRUE(fakehttp::requests.empty());
+  EXPECT_FALSE(Storage.exists(StatsPull::PATH));
+  EXPECT_EQ(StatsPull::state(), State::NO_SESSIONS);
+}
+
+TEST_F(StatsPullTest, NotSetUpAndKosyncSendNothing) {
+  writeLog();
+  syncCredentials.credentials = false;
+  EXPECT_EQ(StatsPull::state(), State::NOT_SET_UP);
+  EXPECT_EQ(runRefresh(), State::NOT_SET_UP);
+  syncCredentials.credentials = true;
+  syncCredentials.serverType = KOReaderServerType::KOSYNC;
+  EXPECT_EQ(StatsPull::state(), State::UNSUPPORTED);
+  EXPECT_EQ(runRefresh(), State::UNSUPPORTED);
+  EXPECT_TRUE(fakehttp::requests.empty());
+  EXPECT_FALSE(Storage.exists(StatsPull::PATH));
+}
+
+TEST_F(StatsPullTest, NeverSyncedBeforeTheFirstRefresh) {
+  writeLog();
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  statsParsers::Summary summary;
+  EXPECT_FALSE(StatsPull::loadSummary(summary));
+}
+
+TEST_F(StatsPullTest, RefreshRunsProbeSessionsPutsThenGets) {
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  replyGets();
+  EXPECT_EQ(runRefresh(), State::OK);
+
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 9u);
+  // The probe uses the newest log line's doc hash.
+  EXPECT_EQ(r[0].method, "GET");
+  EXPECT_EQ(r[0].url, probeUrl(DOC_B));
+  EXPECT_EQ(r[1].method, "PUT");
+  EXPECT_EQ(r[1].url, BASE + "/api/v1/stats/sessions");
+  EXPECT_EQ(r[2].url, BASE + StatsUploader::GLOBAL_PATH);
+  EXPECT_EQ(r[3].url, BASE + StatsUploader::BOOKS_PATH);
+  EXPECT_EQ(r[4].url, BASE + "/api/v1/stats/summary");
+  EXPECT_TRUE(startsWith(r[5].url, BASE + "/api/v1/stats/overview?tz=")) << r[5].url;
+  EXPECT_NE(r[5].url.find("&days=365"), std::string::npos) << r[5].url;
+  EXPECT_TRUE(startsWith(r[6].url, BASE + "/api/v1/stats/activity?tz=")) << r[6].url;
+  // Most recently read book first.
+  EXPECT_TRUE(startsWith(r[7].url, bookUrl(DOC_B))) << r[7].url;
+  EXPECT_TRUE(startsWith(r[8].url, bookUrl(DOC_A))) << r[8].url;
+  for (size_t i = 4; i < r.size(); i++) EXPECT_EQ(r[i].method, "GET") << i;
+}
+
+TEST_F(StatsPullTest, CacheReadsBackWhatTheGetsParsed) {
+  writeLog();
+  fullRefresh();
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+  EXPECT_EQ(info.refreshedAt, 1800000000u);
+  EXPECT_EQ(info.syncedAt, 1800000000u);
+  EXPECT_TRUE(info.hasSummary && info.hasOverview && info.hasActivity);
+  EXPECT_EQ(info.summaryAt, 1800000000u);
+  EXPECT_EQ(info.bookCount, 2u);
+  EXPECT_EQ(StatsPull::state(), State::OK);
+
+  // The same parsers, run on the same fixtures, give the bytes the cache must hold.
+  syncCredentials = SyncCredentials{};
+  SyncRequest sync;
+  StatsSyncClient client(sync, true, StatsSyncClient::Mode::REFRESH);
+  statsParsers::Summary expected;
+  fakehttp::reply(200, fixture("get/summary.json"));
+  ASSERT_EQ(statsParsers::fetchSummary(client, expected), StatsSyncClient::Outcome::OK);
+  statsParsers::Summary summary;
+  uint32_t at = 0;
+  ASSERT_TRUE(StatsPull::loadSummary(summary, &at));
+  EXPECT_EQ(at, 1800000000u);
+  EXPECT_EQ(std::memcmp(&summary, &expected, sizeof(summary)), 0);
+  EXPECT_EQ(summary.sessions, 402u);
+
+  statsParsers::Overview overview;
+  ASSERT_TRUE(StatsPull::loadOverview(overview));
+  EXPECT_EQ(overview.readingDays, 53u);
+  EXPECT_EQ(overview.longestStreak, 6u);
+  auto activity = std::make_unique<statsParsers::Activity>();
+  ASSERT_TRUE(StatsPull::loadActivity(*activity));
+  EXPECT_EQ(activity->bookCount, 1u);
+  EXPECT_STREQ(activity->books[0].document, DOC_A);
+
+  auto book = std::make_unique<statsParsers::BookActivity>();
+  ASSERT_TRUE(StatsPull::readBookActivity(0, *book));
+  EXPECT_STREQ(book->book.document, DOC_B);
+  ASSERT_TRUE(StatsPull::findBookActivity("0123456789ABCDEF0123456789ABCDEF", *book));
+  EXPECT_STREQ(book->book.document, DOC_A);
+  EXPECT_EQ(book->book.pageCount, 400u);
+  EXPECT_FALSE(StatsPull::readBookActivity(2, *book));
+  EXPECT_FALSE(StatsPull::findBookActivity("00000000000000000000000000000000", *book));
+}
+
+TEST_F(StatsPullTest, FailedGetKeepsOnlyItsOwnSection) {
+  writeLog();
+  fullRefresh();
+  statsParsers::Summary before;
+  ASSERT_TRUE(StatsPull::loadSummary(before));
+
+  // No new reading: the counters PUTs are not sent again.
+  fake::now += 3600;
+  replyProbe();
+  replySessions();
+  fakehttp::reply(503, "");                                     // summary
+  fakehttp::reply(200, fixture("get/overview.json"));           // overview
+  fakehttp::reply(200, fixture("get/activity_too_deep.json"));  // activity: unusable
+  fakehttp::reply(200, bookBody(DOC_B));                        // book B
+  fakehttp::reply(-1);                                          // book A: no connection
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fakehttp::requests.size(), 7u);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+  EXPECT_EQ(info.summaryAt, 1800000000u);  // kept from the first refresh
+  EXPECT_EQ(info.overviewAt, 1800003600u);
+  EXPECT_EQ(info.activityAt, 1800000000u);
+  EXPECT_EQ(info.bookCount, 2u);
+  statsParsers::Summary after;
+  ASSERT_TRUE(StatsPull::loadSummary(after));
+  EXPECT_EQ(std::memcmp(&before, &after, sizeof(after)), 0);
+  auto activity = std::make_unique<statsParsers::Activity>();
+  EXPECT_TRUE(StatsPull::loadActivity(*activity));
+  auto book = std::make_unique<statsParsers::BookActivity>();
+  uint32_t at = 0;
+  ASSERT_TRUE(StatsPull::findBookActivity(DOC_B, *book, &at));
+  EXPECT_EQ(at, 1800003600u);
+  ASSERT_TRUE(StatsPull::findBookActivity(DOC_A, *book, &at));
+  EXPECT_EQ(at, 1800000000u);
+}
+
+TEST_F(StatsPullTest, FailedRefreshKeepsTheCache) {
+  writeLog();
+  fullRefresh();
+  const std::string sectionsBefore = fake::contents(StatsPull::PATH);
+
+  fake::now += 60;
+  fakehttp::reply(-1);  // probe: no connection
+  fakehttp::reply(-1);  // its diagnosis: still none
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  EXPECT_EQ(fakehttp::requests.size(), 2u);
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::FAILED);
+  EXPECT_EQ(info.refreshedAt, 1800000060u);
+  EXPECT_EQ(info.syncedAt, 1800000000u);
+  EXPECT_TRUE(info.hasSummary && info.hasOverview && info.hasActivity);
+  EXPECT_EQ(info.bookCount, 2u);
+  EXPECT_EQ(StatsPull::state(), State::FAILED);
+  // Only the STATE record changed.
+  const std::string after = fake::contents(StatsPull::PATH);
+  ASSERT_EQ(after.size(), sectionsBefore.size());
+  const size_t stateAt = after.size() - StatsPull::RECORD_HEADER_SIZE - StatsPull::STATE_SIZE;
+  EXPECT_EQ(after.substr(0, stateAt), sectionsBefore.substr(0, stateAt));
+
+  // Every GET failing is FAILED as well, and keeps every section. Two failures in a row stop
+  // the rest.
+  fakehttp::reset();
+  replyProbe();
+  replySessions();
+  fakehttp::reply(500, "");
+  fakehttp::reply(500, "");
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  EXPECT_EQ(fakehttp::requests.size(), 4u);
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_TRUE(info.hasSummary && info.hasOverview && info.hasActivity);
+  EXPECT_EQ(info.bookCount, 2u);
+}
+
+TEST_F(StatsPullTest, TimeoutsStopTheRemainingGets) {
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  // No answers left: every further request fails as with no connection.
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  ASSERT_EQ(fakehttp::requests.size(), 6u);
+  EXPECT_TRUE(startsWith(fakehttp::requests[5].url, BASE + "/api/v1/stats/overview?tz="));
+}
+
+TEST_F(StatsPullTest, NewestLineFoundBehindALongInvalidTail) {
+  writeLog();
+  std::string tail;
+  while (tail.size() < 3 * SessionLogReader::MAX_LINE) tail += "{\"doc\":\"not-a-doc\",\"start\":1}\n";
+  fake::add(LOG, fake::contents(LOG) + tail);
+  EXPECT_EQ(StatsPull::precheck(), State::OK);
+  fakehttp::reply(-1);
+  fakehttp::reply(-1);
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  ASSERT_FALSE(fakehttp::requests.empty());
+  EXPECT_EQ(fakehttp::requests[0].url, probeUrl(DOC_B));
+}
+
+TEST_F(StatsPullTest, ProbeFailureStates) {
+  writeLog();
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));
+  EXPECT_EQ(runRefresh(), State::SIGN_IN_FAILED);
+  ASSERT_EQ(fakehttp::requests.size(), 2u);
+  EXPECT_EQ(fakehttp::requests[1].url, probeUrl(DOC_B));
+  EXPECT_EQ(StatsPull::state(), State::SIGN_IN_FAILED);
+
+  fakehttp::reset();
+  fakehttp::reply(404, "");
+  fakehttp::reply(404, "");
+  EXPECT_EQ(runRefresh(), State::UNSUPPORTED);
+  EXPECT_EQ(StatsPull::state(), State::UNSUPPORTED);
+
+  // A server that answers without the delta protocol does not offer the extensions.
+  fakehttp::reset();
+  fakehttp::reply(200, "{\"sync_version\": 1}");
+  fakehttp::reply(200, "{\"sync_version\": 1}");
+  EXPECT_EQ(runRefresh(), State::UNSUPPORTED);
+
+  fakehttp::reset();
+  fakehttp::reply(502, "");
+  fakehttp::reply(502, "");
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  // No stats data went to a server that did not offer the extensions.
+  for (const auto& r : fakehttp::requests) EXPECT_EQ(r.method, "GET");
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_FALSE(info.hasSummary);
+  EXPECT_EQ(info.syncedAt, 0u);
+}
+
+TEST_F(StatsPullTest, SignInFailureDuringUploadStopsBeforeGets) {
+  writeLog();
+  replyProbe();
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));  // sessions
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));  // counters/global
+  EXPECT_EQ(runRefresh(), State::SIGN_IN_FAILED);
+  EXPECT_EQ(fakehttp::requests.size(), 3u);
+  for (const auto& r : fakehttp::requests) EXPECT_EQ(r.url.find("/api/v1/stats/summary"), std::string::npos);
+  EXPECT_EQ(StatsPull::state(), State::SIGN_IN_FAILED);
+}
+
+TEST_F(StatsPullTest, SignInFailureDuringGetsStopsThem) {
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));  // summary
+  EXPECT_EQ(runRefresh(), State::SIGN_IN_FAILED);
+  EXPECT_EQ(fakehttp::requests.size(), 5u);
+}
+
+TEST_F(StatsPullTest, EveryAccountGetMissingIsUnsupported) {
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  for (int i = 0; i < 5; i++) fakehttp::reply(404, "");
+  EXPECT_EQ(runRefresh(), State::UNSUPPORTED);
+  EXPECT_EQ(StatsPull::state(), State::UNSUPPORTED);
+  const uint8_t marks = StatsSyncClient::Unsupported::load();
+  EXPECT_TRUE(marks & markBit(StatsSyncClient::Endpoint::SUMMARY));
+  EXPECT_TRUE(marks & markBit(StatsSyncClient::Endpoint::ACTIVITY));
+  // A 404 for a book means the server does not know it: never marked.
+  EXPECT_FALSE(marks & markBit(StatsSyncClient::Endpoint::BOOK_ACTIVITY));
+}
+
+TEST_F(StatsPullTest, RefreshRetriesMarkedEndpointsAndSleepSyncSkipsThem) {
+  writeLog();
+  StatsSyncClient::Unsupported::save(markBit(StatsSyncClient::Endpoint::COUNTERS_GLOBAL) |
+                                     markBit(StatsSyncClient::Endpoint::SUMMARY));
+  // Sleep sync sends nothing to a marked endpoint.
+  {
+    fakehttp::reply(200, fixture("auth/counters_ack.json"));  // counters/books only
+    SyncRequest sync;
+    StatsUploader::uploadAfterSessions(sync);
+    ASSERT_EQ(fakehttp::requests.size(), 1u);
+    EXPECT_EQ(fakehttp::requests[0].url, BASE + StatsUploader::BOOKS_PATH);
+  }
+  fakehttp::reset();
+  // Refresh tries them again; their success clears the marks.
+  replyProbe();
+  replySessions();
+  fakehttp::reply(200, fixture("auth/counters_ack.json"));  // counters/global
+  replyGets();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_EQ(fakehttp::requests[2].url, BASE + StatsUploader::GLOBAL_PATH);
+  EXPECT_EQ(fakehttp::requests[3].url, BASE + "/api/v1/stats/summary");
+  EXPECT_EQ(StatsSyncClient::Unsupported::load(), 0);
+}
+
+TEST_F(StatsPullTest, UnknownBookIsDropped) {
+  writeLog();
+  fullRefresh();
+  replyProbe();
+  replySessions();
+  fakehttp::reply(200, fixture("get/summary.json"));
+  fakehttp::reply(200, fixture("get/overview.json"));
+  fakehttp::reply(200, fixture("get/activity.json"));
+  fakehttp::reply(404, "");  // book B: unknown to the server
+  fakehttp::reply(200, bookBody(DOC_A));
+  EXPECT_EQ(runRefresh(), State::OK);
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.bookCount, 1u);
+  auto book = std::make_unique<statsParsers::BookActivity>();
+  EXPECT_FALSE(StatsPull::findBookActivity(DOC_B, *book));
+  EXPECT_TRUE(StatsPull::findBookActivity(DOC_A, *book));
+}
+
+TEST_F(StatsPullTest, UnreadableLocalCacheKeepsTheBooks) {
+  writeLog();
+  fullRefresh();
+  // The local stats cache is gone and its rebuild cannot be written: no book list to ask for.
+  fake::files.erase(StatsCache::PATH);
+  fake::failReplace = true;
+  replyProbe();
+  replySessions();
+  fakehttp::reply(200, fixture("get/summary.json"));
+  fakehttp::reply(200, fixture("get/overview.json"));
+  fakehttp::reply(200, fixture("get/activity.json"));
+  EXPECT_EQ(runRefresh(), State::OK);
+  ASSERT_FALSE(Storage.exists(StatsCache::PATH));
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fakehttp::requests.size(), 5u);
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.bookCount, 2u);
+  auto book = std::make_unique<statsParsers::BookActivity>();
+  EXPECT_TRUE(StatsPull::findBookActivity(DOC_A, *book));
+  EXPECT_TRUE(StatsPull::findBookActivity(DOC_B, *book));
+}
+
+TEST_F(StatsPullTest, OtherVersionReadsAsNoCacheAndIsRebuilt) {
+  writeLog();
+  fullRefresh();
+  std::string bytes = fake::contents(StatsPull::PATH);
+  bytes[0] = static_cast<char>(StatsPull::VERSION + 1);
+  fake::add(StatsPull::PATH, bytes);
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  statsParsers::Summary summary;
+  EXPECT_FALSE(StatsPull::loadSummary(summary));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+
+  // Nothing of the old file is carried over: with every GET failing no section is cached.
+  replyProbe();
+  replySessions();
+  for (int i = 0; i < 5; i++) fakehttp::reply(500, "");
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(fake::contents(StatsPull::PATH)[0], static_cast<char>(StatsPull::VERSION));
+  EXPECT_FALSE(info.hasSummary || info.hasOverview || info.hasActivity);
+  EXPECT_EQ(info.bookCount, 0u);
+  EXPECT_EQ(info.syncedAt, 0u);
+}
+
+TEST_F(StatsPullTest, OtherAccountReadsAsNoCache) {
+  writeLog();
+  fullRefresh();
+  syncCredentials.username = "someone-else";
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+  syncCredentials.username = SyncCredentials{}.username;
+  EXPECT_TRUE(StatsPull::loadInfo(info));
+}
+
+TEST_F(StatsPullTest, DamagedFileReadsAsNoCache) {
+  writeLog();
+  fullRefresh();
+  const std::string good = fake::contents(StatsPull::PATH);
+  StatsPull::Info info;
+
+  // A flipped payload byte fails that section's checksum.
+  std::string bytes = good;
+  const size_t summaryPayload = StatsPull::HEADER_SIZE + SyncRequest::account().size() + StatsPull::RECORD_HEADER_SIZE;
+  bytes[summaryPayload] ^= 1;
+  fake::add(StatsPull::PATH, bytes);
+  statsParsers::Summary summary;
+  EXPECT_FALSE(StatsPull::loadSummary(summary));
+  statsParsers::Overview overview;
+  EXPECT_TRUE(StatsPull::loadOverview(overview));
+
+  // A file cut short is invalid as a whole.
+  fake::add(StatsPull::PATH, good.substr(0, good.size() - 1));
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+
+  // A bool byte other than 0 or 1 is refused even with a matching checksum.
+  bytes = good;
+  const size_t hasHistory = summaryPayload + offsetof(statsParsers::Summary, hasHistory);
+  bytes[hasHistory] = 2;
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < sizeof(statsParsers::Summary); i++) {
+    hash = (hash ^ static_cast<uint8_t>(bytes[summaryPayload + i])) * 16777619u;
+  }
+  for (int i = 0; i < 4; i++) bytes[summaryPayload - 4 + i] = static_cast<char>(hash >> (8 * i));
+  fake::add(StatsPull::PATH, bytes);
+  EXPECT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_FALSE(StatsPull::loadSummary(summary));
+}
+
+TEST_F(StatsPullTest, BackupIsReadAfterACutOffReplace) {
+  writeLog();
+  fullRefresh();
+  fake::add(StatsPull::BACKUP_PATH, fake::contents(StatsPull::PATH));
+  fake::files.erase(StatsPull::PATH);
+  StatsPull::Info info;
+  EXPECT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+}
+
+TEST_F(StatsPullTest, FailedWriteKeepsTheOldCache) {
+  writeLog();
+  fullRefresh();
+  const std::string good = fake::contents(StatsPull::PATH);
+  replyProbe();
+  replySessions();
+  replyGets();
+  fake::failReplace = true;
+  EXPECT_EQ(runRefresh(), State::FAILED);
+  EXPECT_EQ(fake::contents(StatsPull::PATH), good);
+  EXPECT_FALSE(Storage.exists(StatsPull::TEMP_PATH));
+}
+
+TEST_F(StatsPullTest, PerBookActivityIsBounded) {
+  // More local books than MAX_BOOKS: only the most recent ones are asked for.
+  const size_t books = StatsPull::MAX_BOOKS + 3;
+  std::vector<std::string> docs;
+  for (size_t i = 0; i < books; i++) {
+    char doc[33];
+    std::snprintf(doc, sizeof(doc), "%032zx", i + 1);
+    docs.emplace_back(doc);
+    append(doc, "Book", EPOCH + (DAY_1 + static_cast<int64_t>(i)) * DAY + 8 * 3600, 600);
+  }
+  replyProbe();
+  replySessions();
+  replyAcks();
+  fakehttp::reply(200, fixture("get/summary.json"));
+  fakehttp::reply(200, fixture("get/overview.json"));
+  fakehttp::reply(200, fixture("get/activity.json"));
+  for (size_t i = 0; i < StatsPull::MAX_BOOKS; i++) fakehttp::reply(200, bookBody(docs[books - 1 - i]));
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 7u + StatsPull::MAX_BOOKS);
+  for (size_t i = 0; i < StatsPull::MAX_BOOKS; i++) {
+    EXPECT_TRUE(startsWith(r[7 + i].url, bookUrl(docs[books - 1 - i]))) << r[7 + i].url;
+  }
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.bookCount, StatsPull::MAX_BOOKS);
+}
+
+}  // namespace
