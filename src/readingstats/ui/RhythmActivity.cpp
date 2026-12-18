@@ -15,8 +15,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "readingstats/StatsCache.h"
-#include "readingstats/StatsMerge.h"
-#include "readingstats/sync/StatsPull.h"
+#include "readingstats/StatsSource.h"
 #include "sync/ReadingSessionLog.h"
 
 namespace {
@@ -72,21 +71,6 @@ const char* weekdayLabel(const uint8_t weekday) {
   }
 }
 
-// The two cached server sections Rhythm merges, about 0.8 KB.
-struct ServerRhythm {
-  statsParsers::Summary summary;
-  statsParsers::Overview overview;
-};
-
-// Merges the server cache into days, or leaves them local when a section is missing.
-StatsMerge::Scope mergeServer(const StatsCache::Summary& local, const int32_t today, StatsMath::ScreenDays& days,
-                              uint32_t& readingDays) {
-  auto server = makeUniqueNoThrow<ServerRhythm>();
-  const bool cached = server && StatsPull::loadSummary(server->summary) && StatsPull::loadOverview(server->overview);
-  return StatsMerge::mergeRhythm(local, today, cached ? &server->summary : nullptr,
-                                 cached ? &server->overview : nullptr, days, readingDays);
-}
-
 }  // namespace
 
 std::unique_ptr<Activity> RhythmActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput) {
@@ -103,7 +87,7 @@ void RhythmActivity::load() {
   const char* state = nullptr;
   StatsMath::ScreenDays days;
   int32_t today = StatsMath::NO_DAY;
-  StatsMerge::Scope scope = StatsMerge::Scope::THIS_DEVICE;
+  StatsSource::Scope scope = StatsSource::Scope::THIS_DEVICE;
   uint32_t readingDays = 0;
 
   if (!halClock.isAvailable()) {
@@ -111,19 +95,25 @@ void RhythmActivity::load() {
   } else if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
     state = tr(STR_FILE_OPEN_FAILED);
   } else {
-    // About 4.5 KB: too big for the task stack, freed before the screen shows.
+    // About 4.5 KB and 0.5 KB: too big for the task stack, freed before the screen shows.
     auto summary = makeUniqueNoThrow<StatsCache::Summary>();
+    auto source = makeUniqueNoThrow<StatsSource::View>();
     today = StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow());
-    if (!summary) {
+    if (!summary || !source) {
       state = tr(STR_MEMORY_ERROR);
     } else if (!StatsCache::load(*summary)) {
       state = tr(STR_FILE_OPEN_FAILED);
     } else if (summary->sessions == 0) {
       state = tr(STR_RS_NO_SESSIONS);
-    } else if (!summary->screenDays(true, today, days)) {
-      state = tr(STR_RS_CLOCK_NOT_SET);  // the clock reads before 2000
     } else {
-      scope = mergeServer(*summary, today, days, readingDays);
+      StatsSource::load(*summary, today, *source);
+      if (!source->hasDays) {
+        state = tr(STR_RS_CLOCK_NOT_SET);  // the clock reads before 2000
+      } else {
+        days = source->days;
+        readingDays = source->readingDays;
+        scope = source->scope;
+      }
     }
   }
 
@@ -139,9 +129,9 @@ void RhythmActivity::load() {
     view.setStateMessage(state);
     return;
   }
-  scopeText_ = StatsMerge::scopeText(scope);
+  scopeText_ = StatsSource::scopeText(scope);
   // Reading days are new with the server data; the local screen stays as it was.
-  if (scope == StatsMerge::Scope::ALL_DEVICES) {
+  if (scope == StatsSource::Scope::ALL_DEVICES) {
     snprintf(readingDaysValue_, sizeof(readingDaysValue_), "%u", static_cast<unsigned>(readingDays));
   }
   build(days, today, shares);
