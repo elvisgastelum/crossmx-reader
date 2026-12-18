@@ -49,7 +49,7 @@ uint8_t weekday(int32_t day);
 // false (and writes an empty string when outSize > 0) when it is too small.
 bool encodeBase64(const uint8_t* data, size_t size, char* out, size_t outSize);
 
-// Figures every board shows. Sessions dated before 2000 count here.
+// Figures every board shows. Undated sessions count here too.
 struct Totals {
   uint32_t sessions = 0;
   uint64_t seconds = 0;
@@ -58,7 +58,7 @@ struct Totals {
   uint32_t booksFinished = 0;
   uint32_t pages = 0;                 // forward pages of sessions with a sidecar record
   uint32_t pagesPerMinuteTenths = 0;  // pages / minutes of those sessions, times 10
-  uint32_t undatedSessions = 0;       // started before 2000-01-01
+  uint32_t undatedSessions = 0;       // started before 2000-01-01 or from MAX_DATED_START on
   uint32_t readingDays = 0;           // distinct days with a dated session
   int32_t firstDay = NO_DAY;          // oldest dated session ("Reading since")
 };
@@ -98,7 +98,8 @@ struct Snapshot {
 class Accumulator {
  public:
   // hasClockChip: halClock.isAvailable(). today: localDay() of the current time
-  // with the current UTC offset, NO_DAY while the clock reads before 2000.
+  // with the current UTC offset, NO_DAY while the clock reads before 2000. Pass
+  // only NO_DAY or a localDay() result.
   Accumulator(bool hasClockChip, int32_t today);
 
   // Adds one session in log order. pagesKnown is false when PageSidecar has no
