@@ -153,6 +153,8 @@ class StatsCacheTest : public ::testing::Test {
   void SetUp() override {
     fake::resetAll();
     fake::failReplace = false;
+    fake::sidecarOpens = 0;
+    fake::sidecarBytesRead = 0;
   }
 };
 
@@ -532,6 +534,124 @@ TEST_F(StatsCacheTest, PagesComeFromTheSidecar) {
   ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
   EXPECT_EQ(37u, loaded()->pages);
   expectMatchesLog(true, TODAY);
+}
+
+TEST_F(StatsCacheTest, RebuildOpensTheSidecarOnce) {
+  uint32_t expected = 0;
+  for (int i = 0; i < 200; i++) {
+    Line l;
+    l.start = at(TODAY - 100, 6) + int64_t{i} * 3000;
+    append(l);
+    const auto pages = static_cast<uint16_t>(1 + i % 9);
+    ASSERT_TRUE(PageSidecar::append(l.start, pages));
+    expected += pages;
+  }
+  fake::sidecarOpens = 0;
+  fake::sidecarBytesRead = 0;
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(1, fake::sidecarOpens);
+  // In-order lookups read the file twice (index pass, forward pass); each pass
+  // may overshoot by one 16-record chunk (96 bytes).
+  const size_t fileSize = fake::contents(PageSidecar::PATH).size();
+  EXPECT_LE(fake::sidecarBytesRead, 2 * fileSize + 2 * 96) << "file size " << fileSize;
+  EXPECT_EQ(expected, loaded()->pages);
+  expectMatchesLog(true, TODAY);
+}
+
+TEST_F(StatsCacheTest, IncrementalUpdateLooksUpEachNewSession) {
+  Line first;
+  first.start = at(TODAY - 5, 8);
+  append(first);
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  for (int i = 0; i < 3; i++) {
+    Line l;
+    l.start = at(TODAY - 4, 8 + i);
+    append(l);
+    ASSERT_TRUE(PageSidecar::append(l.start, 4));
+  }
+  fake::sidecarOpens = 0;
+  ASSERT_EQ(UpdateResult::UPDATED, StatsCache::update());
+  EXPECT_EQ(3, fake::sidecarOpens);
+  EXPECT_EQ(12u, loaded()->pages);
+}
+
+// Bytes are compared with a cache built one update() per line, which looks
+// every session up with PageSidecar::find.
+TEST_F(StatsCacheTest, RebuildMatchesFindForUnorderedSidecar) {
+  const int64_t base = at(TODAY - 20, 6);
+  // The clock goes back after the fourth session; the seventh start repeats the sixth.
+  const int64_t starts[] = {base,        base + 1000, base + 2000, base + 3000,
+                            base + 1500, base + 4000, base + 4000, base + 5000};
+  std::vector<Line> lines;
+  for (const int64_t start : starts) {
+    Line l;
+    l.start = start;
+    lines.push_back(l);
+  }
+  // Sessions at index 1 and 7 have no record; the extra records match no line.
+  PageSidecar::append(base, 3);
+  PageSidecar::append(base + 2000, 5);
+  PageSidecar::append(base + 2500, 99);  // extra
+  PageSidecar::append(base + 3000, 7);
+  PageSidecar::append(base + 1500, 2);
+  PageSidecar::append(base + 4000, 6);
+  PageSidecar::append(base + 4000, 8);   // duplicate start: the last record wins
+  PageSidecar::append(base + 9000, 99);  // extra
+
+  for (const Line& l : lines) append(l);
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  const std::string rebuilt = cacheBytes();
+  expectMatchesLog(true, TODAY);
+
+  fake::files.erase(StatsCache::PATH);
+  fake::files.erase(LOG);
+  for (const Line& l : lines) {
+    append(l);
+    EXPECT_NE(UpdateResult::FAILED, StatsCache::update());
+  }
+  EXPECT_EQ(rebuilt, cacheBytes());
+  EXPECT_EQ(3u + 5u + 7u + 2u + 8u + 8u, loaded()->pages);
+}
+
+// Ten runs of three records: past MAX_RUNS the three oldest fold into one
+// unsorted head, which covers base .. base + 6000. Run r starts at the last
+// start of run r - 1, so the newer runs reach down to the head's top edge only.
+TEST_F(StatsCacheTest, RebuildWithFoldedHeadMatchesFindAndOpensLittle) {
+  const int64_t base = at(TODAY - 20, 6);
+  ASSERT_GT(10u, PageSidecar::Cursor::MAX_RUNS);
+  for (int run = 0; run < 10; run++) {
+    for (int i = 0; i < 3; i++) {
+      ASSERT_TRUE(PageSidecar::append(base + (2 * run + i) * 1000, static_cast<uint16_t>(run * 10 + i + 1)));
+    }
+  }
+  std::vector<Line> lines;
+  const auto add = [&](const int64_t start) {
+    Line l;
+    l.start = start;
+    lines.push_back(l);
+  };
+  add(base + 500);                                     // in the head's range, no record anywhere
+  add(base + 1000);                                    // in the head's range, record in the head only
+  add(base + 3000);                                    // same
+  for (int k = 6; k <= 20; k++) add(base + k * 1000);  // all in the newer runs
+  for (const Line& l : lines) append(l);
+
+  fake::sidecarOpens = 0;
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  // One open for the cursor, plus one PageSidecar::find per lookup that lands
+  // in the head's range: base + 500, + 1000 and + 3000. The rest are held by
+  // a newer run (base + 6000 is also the first start of run 3).
+  EXPECT_EQ(4, fake::sidecarOpens);
+  const std::string rebuilt = cacheBytes();
+  expectMatchesLog(true, TODAY);
+
+  fake::files.erase(StatsCache::PATH);
+  fake::files.erase(LOG);
+  for (const Line& l : lines) {
+    append(l);
+    EXPECT_NE(UpdateResult::FAILED, StatsCache::update());
+  }
+  EXPECT_EQ(rebuilt, cacheBytes());
 }
 
 TEST_F(StatsCacheTest, FailedWriteKeepsTheOldCache) {

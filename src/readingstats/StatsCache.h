@@ -116,12 +116,15 @@ struct Summary {
 enum class UpdateResult : uint8_t { UNCHANGED, UPDATED, REBUILT, FAILED };
 
 // Reads the new log lines and rewrites the cache when they changed it.
-// Heap: one block of about 8.4 KB (Summary, PENDING_BOOKS book changes and
-// scratch records) plus SessionLogReader's 513-byte line, freed on return.
+// Heap: one block of about 8.6 KB (Summary, PENDING_BOOKS book changes, scratch
+// records and the page sidecar cursor) plus SessionLogReader's 513-byte line,
+// freed on return. A rebuild also keeps the sidecar file open until it returns.
 // On FAILED the file holds the last complete write: the old cache, or an earlier
 // batch of this update with its own offset. Blocks for the SD reads and writes.
-// A rebuild reads the whole log once, and PageSidecar::find rereads the sidecar
-// for every session, so its time grows with sessions times sidecar records.
+// A rebuild reads the whole log once and the page sidecar about twice, through
+// PageSidecar::Cursor; an update calls PageSidecar::find once per new session.
+// Must not run while a reader can flush a session: the cursor does not see
+// sidecar records appended after a rebuild starts.
 UpdateResult update();
 
 // Reads the header and day records. False when the file is missing or invalid.
