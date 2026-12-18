@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 
 #include "StatsMath.h"
@@ -89,6 +91,73 @@ TEST(StatsMathDays, OffsetMovesLocalDay) {
   EXPECT_EQ(0, StatsMath::localHour(t, 60));
   EXPECT_EQ(17, StatsMath::localHour(t, -360));
   EXPECT_EQ(10, StatsMath::localDay(t, -360));
+}
+
+// Sets the process time zone for one test and restores it afterwards.
+class ScopedTimeZone {
+ public:
+  explicit ScopedTimeZone(const char* tz) {
+    const char* old = std::getenv("TZ");
+    hadOld_ = old != nullptr;
+    if (hadOld_) old_ = old;
+    setenv("TZ", tz, 1);
+    tzset();
+  }
+  ~ScopedTimeZone() {
+    if (hadOld_) {
+      setenv("TZ", old_.c_str(), 1);
+    } else {
+      unsetenv("TZ");
+    }
+    tzset();
+  }
+
+ private:
+  bool hadOld_ = false;
+  std::string old_;
+};
+
+// The session log writes tz as the zone offset at the start time, clamped to
+// -720..840 (ReadingSessionLog.cpp utcOffsetMinutes); the helper must match it.
+TEST(StatsMathToday, OffsetFollowsTheSessionLogRule) {
+  const int64_t winter = at(9131);  // 2024-12-31 12:00 UTC
+  const int64_t summer = at(9312);  // 2025-06-30 12:00 UTC
+  {
+    ScopedTimeZone tz("UTC0");
+    EXPECT_EQ(0, StatsMath::utcOffsetMinutesAt(winter));
+  }
+  {
+    ScopedTimeZone tz("EST5EDT,M3.2.0,M11.1.0");
+    EXPECT_EQ(-300, StatsMath::utcOffsetMinutesAt(winter));
+    EXPECT_EQ(-240, StatsMath::utcOffsetMinutesAt(summer));
+  }
+  {
+    ScopedTimeZone tz("IST-5:30");
+    EXPECT_EQ(330, StatsMath::utcOffsetMinutesAt(winter));
+  }
+  {
+    ScopedTimeZone tz("FAR-15");
+    EXPECT_EQ(840, StatsMath::utcOffsetMinutesAt(winter));
+  }
+  {
+    ScopedTimeZone tz("FAR13");
+    EXPECT_EQ(-720, StatsMath::utcOffsetMinutesAt(winter));
+  }
+}
+
+TEST(StatsMathToday, TodayUsesTheLocalDateOfNow) {
+  ScopedTimeZone tz("EST5EDT,M3.2.0,M11.1.0");
+  // 2025-01-01 03:00 UTC is still 2024-12-31 in New York.
+  EXPECT_EQ(9131, StatsMath::today(true, at(9132, 3)));
+  EXPECT_EQ(9132, StatsMath::today(true, at(9132, 12)));
+}
+
+TEST(StatsMathToday, NoClockOrNoDateIsNoDay) {
+  ScopedTimeZone tz("UTC0");
+  EXPECT_EQ(NO_DAY, StatsMath::today(false, at(9131)));
+  EXPECT_EQ(NO_DAY, StatsMath::today(true, 0));          // clockNow() before any clock is set
+  EXPECT_EQ(NO_DAY, StatsMath::today(true, EPOCH - 1));  // the chip reads before 2000
+  EXPECT_EQ(int32_t{0}, StatsMath::today(true, EPOCH));
 }
 
 TEST(StatsMathDays, TimeOfDayEdges) {

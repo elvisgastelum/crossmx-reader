@@ -41,6 +41,13 @@ enum TimeOfDay : uint8_t { MORNING, AFTERNOON, EVENING, NIGHT, TIME_OF_DAY_COUNT
 int32_t localDay(int64_t unixSeconds, int16_t utcOffsetMinutes);
 // Local hour 0..23. Only meaningful when localDay() is not NO_DAY.
 uint8_t localHour(int64_t unixSeconds, int16_t utcOffsetMinutes);
+// Offset of local time from UTC at a Unix time, in minutes, clamped to
+// -720..840: the rule the session log uses for each line's tz field.
+int16_t utcOffsetMinutesAt(int64_t unixSeconds);
+// Today as a local day, dated like the session log dates sessions.
+// hasClockChip: halClock.isAvailable(). nowUnixSeconds: readingSessionLog::clockNow().
+// NO_DAY without a clock chip or while the clock reads no date.
+int32_t today(bool hasClockChip, int64_t nowUnixSeconds);
 // Night 0-6, morning 6-12, afternoon 12-18, evening 18-24.
 TimeOfDay timeOfDay(uint8_t hour);
 // 0 = Monday .. 6 = Sunday. Day 0 (2000-01-01) was a Saturday.
