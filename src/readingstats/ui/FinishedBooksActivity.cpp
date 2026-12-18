@@ -81,7 +81,7 @@ void FinishedBooksActivity::loadRows() {
   if (updated) cache = makeUniqueNoThrow<StatsCache::Summary>();
   if (!cache || !StatsCache::load(*cache)) {
     LOG_ERR("RSFIN", "Stats cache unavailable");
-    message = tr(STR_MEMORY_ERROR);
+    message = tr(STR_FILE_OPEN_FAILED);
   } else if (cache->booksFinished == 0) {
     message = tr(STR_RS_NO_FINISHED);
   } else {
@@ -106,7 +106,7 @@ void FinishedBooksActivity::loadRows() {
     } else if (!StatsCache::forEachBook(&visitBook, &state)) {
       LOG_ERR("RSFIN", "Stats cache books unreadable");
       built.reset();
-      message = tr(STR_MEMORY_ERROR);
+      message = tr(STR_FILE_OPEN_FAILED);
     } else if (state.count == 0) {
       built.reset();
       message = tr(STR_RS_NO_FINISHED);

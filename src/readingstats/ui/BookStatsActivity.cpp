@@ -39,7 +39,7 @@ void BookStatsActivity::onEnter() {
 void BookStatsActivity::fillView(const StatsCache::Book* book) {
   view.clear();
   if (book == nullptr) {
-    view.setStateMessage(tr(STR_MEMORY_ERROR));
+    view.setStateMessage(tr(STR_FILE_OPEN_FAILED));
   } else {
     rsf::buildBookStats(*book, halClock.isAvailable(), content);
     char title[readingstats::PagedStatsView::kLabelBytes];  // cut here with "…", not silently by the view

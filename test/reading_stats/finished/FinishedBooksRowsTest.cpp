@@ -194,11 +194,11 @@ TEST_F(FinishedRowsTest, BookStatsWithClockFullBook) {
   }
 }
 
-TEST_F(FinishedRowsTest, BookStatsWithoutClockHasNoDatesButKeepsChart) {
+TEST_F(FinishedRowsTest, BookStatsWithoutClockShowsTotalsOnly) {
   BookStatsRows r;
   buildBookStats(fullBook(), false, r);
-  EXPECT_EQ("Reading Time,Sessions,Avg Session,Pages Turned,Mostly Read", labels(r));
-  EXPECT_EQ(4u, r.weeks);
+  EXPECT_EQ("Reading Time,Sessions,Avg Session,Pages Turned", labels(r));
+  EXPECT_EQ(0u, r.weeks);
 }
 
 TEST_F(FinishedRowsTest, BookStatsOmitsEmptyRowsAndChart) {

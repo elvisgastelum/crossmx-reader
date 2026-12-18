@@ -204,6 +204,9 @@ void buildBookStats(const StatsCache::Book& book, const bool hasClockChip, BookS
   addNumberRow(out, tr(STR_RS_SESSIONS), book.sessions);
   if (book.sessions > 0) addDurationRow(out, tr(STR_RS_AVG_SESSION), book.seconds / book.sessions);
   if (book.pagedSeconds > 0) addNumberRow(out, tr(STR_RS_PAGES_TURNED), book.pages);
+  out.weeks = 0;
+  // Without a clock chip, session times are not real times: no time-of-day row, no week chart.
+  if (!hasClockChip) return;
   StatsMath::TimeOfDay tod;
   if (mostlyRead(book.tod, tod)) {
     if (StatRow* row = nextRow(out, tr(STR_RS_MOSTLY_READ)))

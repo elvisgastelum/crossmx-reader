@@ -84,8 +84,8 @@ struct StatRow {
   bool valueBelow;
 };
 
-// Book Stats content. Dates, and the day count taken from them, appear only with
-// a clock chip. Pages appear only when some session has a page record.
+// Book Stats content. Dates, the day count, Mostly Read and the week chart appear
+// only with a clock chip. Pages appear only when some session has a page record.
 struct BookStatsRows {
   StatRow rows[kMaxStatRows];
   uint8_t count = 0;
