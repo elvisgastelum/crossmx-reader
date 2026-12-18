@@ -8,9 +8,8 @@
 
 class GfxRenderer;
 
-// The 12-week reading grid of the Rhythm calendar, shaded by minutes read per
-// day. Rhythm still draws its own grid. The pure parts are constexpr so host
-// tests need no renderer.
+// 12-week heat map of the Full sleep page, shaded by minutes read per day. The
+// pure parts are constexpr so host tests need no renderer.
 namespace readingstats {
 namespace HeatMap {
 

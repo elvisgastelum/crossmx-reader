@@ -5,6 +5,7 @@
 #include <string>
 
 #include "FakeState.h"
+#include "readingstats/ui/SleepStyleBand.h"
 #include "readingstats/ui/SleepStyleFull.h"
 
 // applySleepDays(): the StatsSource figures replace the local ones on a dated
@@ -79,8 +80,36 @@ TEST_F(SleepDaysTest, OtherDaysReplaceTheFigures) {
   EXPECT_EQ("of reading \xc2\xb7 12-day streak", std::string(page->streakLine));
   EXPECT_EQ("1h 00m", std::string(page->boxes[0].value));
   EXPECT_EQ("2h 05m", std::string(page->boxes[1].value));
+  EXPECT_STREQ(tr(STR_RS_AVG_7_DAY_SHORT), page->boxes[0].label);
+  EXPECT_STREQ(tr(STR_RS_THIS_WEEK_SHORT), page->boxes[1].label);
   // The finished-books box is not a day figure.
   EXPECT_STREQ("2", page->boxes[2].value);
+}
+
+TEST_F(SleepDaysTest, BandTakesTodayAndStreakFromTheStatsSourceDays) {
+  const auto summary = sampleSummary();
+  auto scratch = std::make_unique<FullPage>();
+  StatsMath::ScreenDays days;
+  days.todaySeconds = 25 * 60;
+  days.currentStreak = 12;
+  readingstats::SleepBand band;
+  readingstats::fillSleepBand(*summary, true, kToday, true, -1, *scratch, band, &days);
+  ASSERT_EQ(2, band.cellCount);
+  EXPECT_STREQ("25m", band.cells[0].value);
+  EXPECT_STREQ("12", band.cells[1].value);
+}
+
+TEST_F(SleepDaysTest, BandWithoutAClockShowsNoDayFigures) {
+  const auto summary = sampleSummary();
+  auto scratch = std::make_unique<FullPage>();
+  StatsMath::ScreenDays days;
+  days.todaySeconds = 25 * 60;
+  days.currentStreak = 12;
+  readingstats::SleepBand band;
+  readingstats::fillSleepBand(*summary, false, StatsMath::NO_DAY, true, -1, *scratch, band, &days);
+  EXPECT_STREQ("", band.dateLine);
+  EXPECT_EQ(0, band.cellCount);
+  EXPECT_STREQ(tr(STR_SLEEPING), band.message);
 }
 
 TEST_F(SleepDaysTest, UndatedPageIsUntouched) {
