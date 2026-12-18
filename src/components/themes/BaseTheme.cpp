@@ -26,6 +26,9 @@
 #include "components/icons/cover.h"
 #include "components/icons/headerIcons.h"
 #include "fontIds.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/HeaderDate.h"
+#endif
 
 void BaseTheme::setCheckboxRow(freeink::ui::ListItem& item, const bool checked) {
   item.value = nullptr;
@@ -507,6 +510,9 @@ void BaseTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
     props.styles.normal.borderWidth = tokens.headerUnderline;
   }
   fui::header(ui.frame, band, props);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  HeaderDate::draw(ui.target, band, props.status);
+#endif
 }
 
 void BaseTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char* label, const char* rightLabel) const {
