@@ -870,4 +870,33 @@ TEST_F(StatsPullTest, DeviceTheSummaryNoLongerListsIsDropped) {
   EXPECT_TRUE(loadDevice("DEV00003", device));
 }
 
+TEST_F(StatsPullTest, NoClockKeepsTheDevicesWithoutGets) {
+  writeLog();
+  fullRefresh();
+
+  // No clock: the refresh time is 0, so there is no since and no device GET.
+  fake::now = 0;
+  replyProbe();
+  replySessions();
+  replyAccountGets(fixture("get/summary.json"));
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  // Probe, sessions and the five account GETs; the summary lists A1B2C3D4 but it is not fetched.
+  ASSERT_EQ(fakehttp::requests.size(), 7u);
+  for (const auto& request : fakehttp::requests) {
+    EXPECT_EQ(request.url.find("/api/v1/stats/global?device_id="), std::string::npos) << request.url;
+  }
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceCount, 1u);
+  EXPECT_EQ(info.devicesSkipped, 0u);
+  statsParsers::DeviceStats device;
+  uint32_t at = 0;
+  ASSERT_TRUE(StatsPull::readDeviceStats(0, device, &at));
+  EXPECT_STREQ(device.device.id, "A1B2C3D4");
+  EXPECT_EQ(device.seconds, 184300u);
+  EXPECT_EQ(at, 1800000000u);
+}
+
 }  // namespace

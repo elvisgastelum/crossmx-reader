@@ -609,14 +609,15 @@ Outcome fetchSection(Writer& writer, const Kind kind, const uint32_t now, Fetch 
 // The snapshot of each other device the summary listed. since bounds the days the server sends
 // to about DEVICE_DAYS, so the body stays under its cap.
 void fetchDevices(StatsSyncClient& client, Writer& writer, const uint32_t now, const DeviceIds* devices, Tally& tally) {
-  if (!devices || !devices->listed) {
+  constexpr uint32_t WINDOW = (statsParsers::DEVICE_DAYS + 1) * 86400u;
+  // Without a clock there is no since, and a whole history would not fit the body cap.
+  if (!devices || !devices->listed || now <= WINDOW) {
     writer.keepDevices();
     return;
   }
   writer.setDevicesSkipped(devices->skipped);
   if (devices->skipped > 0) LOG_INF("RSP", "Server stats: %u other devices skipped", devices->skipped);
-  constexpr uint32_t WINDOW = (statsParsers::DEVICE_DAYS + 1) * 86400u;
-  const uint32_t since = now > WINDOW ? now - WINDOW : 0;
+  const uint32_t since = now - WINDOW;
   auto data = makeUniqueNoThrow<DeviceStats>();
   if (!data) LOG_ERR("RSP", "No memory for device server stats");
   for (size_t i = 0; i < devices->count; i++) {

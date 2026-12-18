@@ -173,9 +173,9 @@ StatsSyncClient::Outcome fetchActivity(StatsSyncClient& client, int16_t utcOffse
 // A document that is not a valid server key sends nothing and returns TRANSIENT.
 StatsSyncClient::Outcome fetchBookActivity(StatsSyncClient& client, const char* document, int16_t utcOffsetMinutes,
                                            BookActivity& out);
-// deviceId: a server device id, sent percent-encoded. since: Unix seconds, or 0 to send none; the
-// server then lists only the days uploaded at or after it, which keeps the body small (the
-// totals are whole either way, docs/API.md). An answer without the device returns NOT_FOUND: the
+// deviceId: a server device id, sent percent-encoded. since: Unix seconds; when not 0 the server
+// lists only the days uploaded at or after it, which keeps the body small (the totals are whole
+// either way, docs/API.md). 0 sends no since. An answer without the device returns NOT_FOUND: the
 // device has no snapshot. An empty or over-long id sends nothing and returns TRANSIENT.
 StatsSyncClient::Outcome fetchDeviceStats(StatsSyncClient& client, const char* deviceId, uint32_t since,
                                           DeviceStats& out);

@@ -236,7 +236,7 @@ bool readBook(const JsonObjectConst in, ActivityBook& out) {
 
 // Percent-encodes every byte but the URL unreserved characters (RFC 3986).
 std::string urlEncode(const char* text) {
-  static const char HEX[] = "0123456789ABCDEF";
+  static const char HEX_DIGITS[] = "0123456789ABCDEF";
   std::string out;
   for (const char* p = text; *p; ++p) {
     const auto c = static_cast<unsigned char>(*p);
@@ -244,8 +244,8 @@ std::string urlEncode(const char* text) {
       out += static_cast<char>(c);
     } else {
       out += '%';
-      out += HEX[c >> 4];
-      out += HEX[c & 0xf];
+      out += HEX_DIGITS[c >> 4];
+      out += HEX_DIGITS[c & 0xf];
     }
   }
   return out;

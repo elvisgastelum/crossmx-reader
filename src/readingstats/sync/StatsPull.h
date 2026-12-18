@@ -31,8 +31,10 @@ class SyncRequest;
 // failed GET keeps the section from the last refresh, and a failed refresh keeps every
 // section. A book the server answers 404 for (it does not know it), or one no longer among the
 // MAX_BOOKS most recently read, is dropped; when the local stats cache cannot be read, every cached book
-// is kept. Devices work the same way: one the server has no snapshot for (NOT_FOUND) or one the
-// new summary no longer lists is dropped; when the summary GET fails, every cached device is kept.
+// is kept. Devices work the same way: one the server answers NOT_FOUND for (absent from the answer,
+// or a 404) or one the new summary no longer lists is dropped. Every cached device is kept, with
+// its skipped count, when the summary GET fails, the clock is not set or there is no memory for
+// the device list.
 //
 // File PATH, written as TEMP_PATH and moved over the old one (Storage.replaceFile). After a
 // power loss between the two moves, BACKUP_PATH is read. Little-endian:
@@ -51,8 +53,7 @@ class SyncRequest;
 // A file with another version, another account, an unknown kind or a size that does not add
 // up reads as no cache. A bad checksum makes its record read as not cached, and before a
 // rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the five
-// statsParsers structs changes; StatsPull.cpp pins their sizes with static_asserts. Version 1
-// had no DEVICE records and reads as no cache.
+// statsParsers structs changes; StatsPull.cpp pins their sizes with static_asserts.
 //
 // Every reader opens the file on each call: call them on the task that runs refresh().
 namespace StatsPull {
@@ -99,9 +100,9 @@ struct Info {
   uint32_t activityAt = 0;
   uint8_t bookCount = 0;    // BOOK_ACTIVITY records, for readBookActivity
   uint8_t deviceCount = 0;  // DEVICE records, for readDeviceStats
-  // Other devices the last successful summary counted but whose snapshot was not fetched: past
-  // its list of statsParsers::MAX_DEVICES (this device may be among them), or listed without an
-  // id. Saturates at 255.
+  // Other devices whose snapshot was not fetched, as of the last refresh that sent the device
+  // GETs: past the summary's list of statsParsers::MAX_DEVICES (this device may be among them),
+  // or listed without an id. Saturates at 255.
   uint8_t devicesSkipped = 0;
 };
 
