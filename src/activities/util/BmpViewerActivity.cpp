@@ -18,6 +18,9 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/SleepStats.h"
+#endif
 
 namespace {
 constexpr char CUSTOM_SLEEP_ROOT_BMP[] = "/sleep.bmp";
@@ -431,6 +434,9 @@ void BmpViewerActivity::doSetSleepCover() {
 
   if (success) {
     sleepImageChanged(destination);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    if (!transparentMode) readingstats::SleepStats::keepStatsWithSleepImage(SETTINGS.sleepScreen);
+#endif
     if (!transparentMode) SETTINGS.sleepScreen = CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM;
     SETTINGS.saveToFile();
     GUI.drawPopup(renderer, tr(STR_DONE));

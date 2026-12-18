@@ -1,8 +1,9 @@
 # Sleep hooks
 
 Stats styles of the sleep screen (RST-27, Cover + band in RST-29, Custom +
-band and the move to Display > Sleep Screen in RST-46, see
-[settings.md](settings.md)). The style is stored by
+band and the move to Display > Sleep Screen in RST-46, and "Set as sleep
+screen" keeps statistics in RST-49, see [settings.md](settings.md)). The
+style is stored by
 `src/readingstats/SleepStats.h` in its own file, so upstream `sleepScreen`
 keeps its values 0..8.
 
@@ -14,6 +15,8 @@ keeps its values 0..8.
 | src/activities/boot_sleep/SleepActivity.cpp | 979 | Band styles: draw the band into the B/W image frame before any refresh. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1037 | Band styles: keep the band black and white in each gray-plane pass. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1170 | Cover + band: without a cover, only cleans to white so the band page follows. |
+| src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
+| src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
 ## Order in `SleepActivity::onEnter`
 
@@ -56,6 +59,24 @@ percent; with no figure at all it shows `STR_SLEEPING`. The transparent Sleep
 Screen modes return before the hook, so the band never meets the overlay gray
 passes. The band covers the bottom of the image: the image keeps upstream's
 placement.
+
+## Set as sleep screen
+
+The file browser's "Set as sleep screen" sets upstream `sleepScreen` to Custom,
+but the stats style is stored apart. With Statistics or Cover + Statistics
+chosen, the picked image would never show. RST-49 adds one hook before the
+upstream line: `SleepStats::keepStatsWithSleepImage()` stores Custom + band
+when Statistics or Cover + Statistics shows, so the image shows with the band.
+
+Custom + Statistics stays. Every other option becomes plain Custom, as
+upstream. A style left under Quick Resume or a transparent mode (the web
+settings page does not clear it) is cleared, so the image shows. The hook is
+skipped where upstream leaves `sleepScreen` alone: a BMP or PNG picked in a
+transparent mode. The mapping is `SleepStats::styleForSleepImage()`.
+
+The style is written only when it changes. When that write fails, the old
+style stays and the stats page may still show. Flag-off builds keep upstream's
+line only.
 
 ## Cost
 
