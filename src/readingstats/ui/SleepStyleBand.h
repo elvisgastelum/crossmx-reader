@@ -8,8 +8,10 @@
 #include <functional>
 #include <string>
 
+#include "SleepStyleFull.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/StatsCache.h"
+#include "readingstats/StatsMath.h"
 
 class GfxRenderer;
 
@@ -41,22 +43,29 @@ enum class SleepBandImage : uint8_t { Cover, Custom };
 // showFigures: false shows only STR_RS_SLEEP_NO_BOOK (Cover + band without an
 // open book); the custom image needs no book. bookProgress: 0-100, or -1 when
 // unknown or no book is open. scratch holds the Full page figures the band reuses.
+// days: the StatsSource figures (all devices when cached) for today, streak and
+// the Full page; nullptr keeps this device's figures from summary.
 inline void fillSleepBand(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today,
                           const bool showFigures, const int bookProgress, SleepStats::FullPage& scratch,
-                          SleepBand& band) {
+                          SleepBand& band, const StatsMath::ScreenDays* days = nullptr) {
   band = SleepBand{};
   if (!showFigures) {
     band.message = tr(STR_RS_SLEEP_NO_BOOK);
     return;
   }
   SleepStats::fillFullPage(summary, hasClockChip, today, nullptr, -1, scratch);
-  StatsMath::ScreenDays days;
-  if (scratch.dated && summary.screenDays(hasClockChip, today, days)) {
+  StatsMath::ScreenDays localDays;
+  if (days != nullptr) {
+    applySleepDays(*days, scratch);
+  } else if (scratch.dated && summary.screenDays(hasClockChip, today, localDays)) {
+    days = &localDays;
+  }
+  if (scratch.dated && days != nullptr) {
     snprintf(band.dateLine, sizeof(band.dateLine), "%s", scratch.todayLabel);
     snprintf(band.cells[band.cellCount].value, sizeof(band.cells[0].value), "%s", scratch.todayValue);
     band.cells[band.cellCount++].label = tr(STR_RS_TODAY_SHORT);
     snprintf(band.cells[band.cellCount].value, sizeof(band.cells[0].value), "%u",
-             static_cast<unsigned>(days.currentStreak));
+             static_cast<unsigned>(days->currentStreak));
     band.cells[band.cellCount++].label = tr(STR_RS_CURRENT_STREAK);
   }
   if (bookProgress >= 0) {

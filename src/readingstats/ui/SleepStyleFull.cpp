@@ -11,11 +11,14 @@
 #include <string>
 #include <vector>
 
+#include "HeatMap.h"
 #include "RecentBooksStore.h"
+#include "RhythmModel.h"
 #include "fontIds.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMath.h"
+#include "readingstats/StatsSource.h"
 #include "sync/ReadingSessionLog.h"
 #include "util/BookProgress.h"
 
@@ -28,15 +31,19 @@ using SleepStats::FullPage;
 // Layout of the Full sleep page (design preview 4-extras.html, style A), in
 // portrait. Sizes scale with the screen width where the preview does.
 constexpr int kTopRatioPermille = 88;  // first line at 8.8% of the height
-constexpr int kMarginDivisor = 24;  // side margin: 20 px on a 480 px screen
+constexpr int kMarginDivisor = 24;     // side margin: 20 px on a 480 px screen
 constexpr int kBoxGap = 8;
-constexpr int kBoxPadding = 12;  // above and below the text
-constexpr int kBoxInset = 6;     // beside the text
+constexpr int kBoxPadding = 12;    // above and below the text
+constexpr int kBoxInset = 6;       // beside the text
 constexpr int kBoxLabelLines = 2;  // "Libros terminados" needs two
 constexpr int kBoxRadius = 8;
 constexpr int kFrame = 2;
 constexpr int kBarHeight = 16;
 constexpr int kBottomGap = 36;
+constexpr int kHeatGap = 28;  // around the heat map block
+constexpr int kHeatMaxCell = 22;
+constexpr int kHeatCellGap = 4;
+constexpr int kHeatLabelGap = 6;  // between its label and the grid
 
 void drawBoxes(const GfxRenderer& renderer, const FullPage& page, const int margin, const int y, const int boxHeight) {
   const int width = renderer.getScreenWidth();
@@ -56,14 +63,15 @@ void drawBoxes(const GfxRenderer& renderer, const FullPage& page, const int marg
                       EpdFontFamily::BOLD);
     int labelY = y + kBoxPadding + renderer.getLineHeight(UI_12_FONT_ID) + 4;
     for (const std::string& line : renderer.wrappedText(SMALL_FONT_ID, box.label, inner, kBoxLabelLines)) {
-      renderer.drawText(SMALL_FONT_ID, x + (boxWidth - renderer.getTextWidth(SMALL_FONT_ID, line.c_str())) / 2,
-                        labelY, line.c_str());
+      renderer.drawText(SMALL_FONT_ID, x + (boxWidth - renderer.getTextWidth(SMALL_FONT_ID, line.c_str())) / 2, labelY,
+                        line.c_str());
       labelY += renderer.getLineHeight(SMALL_FONT_ID);
     }
   }
 }
 
-void drawBook(const GfxRenderer& renderer, const FullPage& page, const int margin, int y) {
+// Returns the y just below what it drew.
+int drawBook(const GfxRenderer& renderer, const FullPage& page, const int margin, int y) {
   const int width = renderer.getScreenWidth() - 2 * margin;
   renderer.fillRect(margin, y, width, 3, true);
   y += 18;
@@ -72,22 +80,37 @@ void drawBook(const GfxRenderer& renderer, const FullPage& page, const int margi
       renderer.drawText(UI_10_FONT_ID, margin, y, line.c_str());
       y += renderer.getLineHeight(UI_10_FONT_ID);
     }
-    return;
+    return y;
   }
   renderer.drawText(SMALL_FONT_ID, margin, y, tr(STR_RS_CURRENTLY_READING));
   y += renderer.getLineHeight(SMALL_FONT_ID) + 4;
   const std::string title = renderer.truncatedText(UI_12_FONT_ID, page.title, width, EpdFontFamily::BOLD);
   renderer.drawText(UI_12_FONT_ID, margin, y, title.c_str(), true, EpdFontFamily::BOLD);
   y += renderer.getLineHeight(UI_12_FONT_ID) + 8;
-  if (page.progress < 0) return;
+  if (page.progress < 0) return y;
   renderer.drawRoundedRect(margin, y, width, kBarHeight, kFrame, 4, true);
   const int filled = (width - 2 * kFrame) * page.progress / 100;
   if (filled > 0) renderer.fillRect(margin + kFrame, y + kFrame, filled, kBarHeight - 2 * kFrame, true);
   y += kBarHeight + 6;
   renderer.drawText(SMALL_FONT_ID, margin, y, page.progressText);
+  return y + renderer.getLineHeight(SMALL_FONT_ID);
 }
 
-void drawPage(const GfxRenderer& renderer, const FullPage& page) {
+// The 12-week heat map between top and bottom; nothing, label included, when
+// the grid does not fit.
+void drawHeat(const GfxRenderer& renderer, const StatsSource::View& view, const int todayCell, const int margin,
+              const int top, const int bottom) {
+  const int labelHeight = renderer.getLineHeight(SMALL_FONT_ID);
+  const int width = renderer.getScreenWidth() - 2 * margin;
+  const HeatMap::Grid grid =
+      HeatMap::fit(width, bottom - top - labelHeight - kHeatLabelGap, kHeatMaxCell, kHeatCellGap);
+  if (grid.cell == 0) return;
+  renderer.drawText(SMALL_FONT_ID, margin, top, tr(STR_RS_LAST_12_WEEKS));
+  HeatMap::draw(renderer, margin + (width - HeatMap::gridWidth(grid)) / 2, top + labelHeight + kHeatLabelGap, grid,
+                view.days.calendar, view.calendarSeconds, todayCell);
+}
+
+void drawPage(const GfxRenderer& renderer, const FullPage& page, const StatsSource::View& view, const int todayCell) {
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
   const int margin = width / kMarginDivisor;
@@ -105,10 +128,11 @@ void drawPage(const GfxRenderer& renderer, const FullPage& page) {
   const int boxHeight = 2 * kBoxPadding + line12 + 4 + kBoxLabelLines * renderer.getLineHeight(SMALL_FONT_ID);
   drawBoxes(renderer, page, margin, y, boxHeight);
   y += boxHeight + 44;
-  drawBook(renderer, page, margin, y);
+  y = drawBook(renderer, page, margin, y);
 
-  renderer.drawCenteredText(SMALL_FONT_ID, height - kBottomGap - renderer.getLineHeight(SMALL_FONT_ID),
-                            tr(STR_SLEEPING));
+  const int sleepingY = height - kBottomGap - renderer.getLineHeight(SMALL_FONT_ID);
+  if (page.dated && view.hasDays) drawHeat(renderer, view, todayCell, margin, y + kHeatGap, sleepingY - kHeatGap);
+  renderer.drawCenteredText(SMALL_FONT_ID, sleepingY, tr(STR_SLEEPING));
 }
 
 }  // namespace
@@ -120,10 +144,12 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
     LOG_ERR("RSSLP", "Stats cache update failed");
     return false;
   }
-  // Summary (about 4.5 KB) and page text on the heap: held through the clean
-  // refresh, freed before the page refresh.
+  // Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and page text
+  // on the heap: held through the clean refresh, freed before the page refresh.
+  // StatsSource::load adds about 1.3 KB, freed on return; it uses no network.
   struct Work {
     StatsCache::Summary summary;
+    StatsSource::View view;
     FullPage page;
   };
   const auto work = makeUniqueNoThrow<Work>();
@@ -145,12 +171,14 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
     progress = loadBookProgress(book.path);
   }
   const bool hasClock = halClock.isAvailable();
-  SleepStats::fillFullPage(work->summary, hasClock, StatsMath::today(hasClock, readingSessionLog::clockNow()),
-                           title.c_str(), progress, work->page);
+  const int32_t today = StatsMath::today(hasClock, readingSessionLog::clockNow());
+  StatsSource::load(work->summary, today, work->view);
+  SleepStats::fillFullPage(work->summary, hasClock, today, title.c_str(), progress, work->page);
+  if (work->view.hasDays) applySleepDays(work->view.days, work->page);
 
   cleanScreen();
   renderer.clearScreen();
-  drawPage(renderer, work->page);
+  drawPage(renderer, work->page, work->view, RhythmModel::calendarToday(today));
   return true;
 }
 
