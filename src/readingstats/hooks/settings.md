@@ -31,6 +31,8 @@ that image. Quick Resume and the two transparent modes return before the sleep
 hook, so with them the row shows the upstream mode, whatever style is stored.
 
 The style is written first, and only when it changes. When that write fails,
-neither setting changes. Other writers of `sleepScreen` (the web page, or
-choosing a custom image in the file browser) do not clear the stats style, as
-before RST-46.
+neither setting changes. The web page writes `sleepScreen` without clearing
+the stats style, as before RST-46. Choosing a custom image in the file browser
+goes through the RST-49 hook (see `sleep.md`): from Statistics or Cover +
+Statistics it gives Custom + Statistics; from any other mode it gives plain
+Custom and clears a leftover stats style.

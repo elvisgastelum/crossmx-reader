@@ -81,6 +81,18 @@ constexpr Choice choiceFor(const uint8_t option, const uint8_t sleepScreen, cons
   return {sleepScreen, style};
 }
 
+// Style to store when "Set as sleep screen" makes sleepScreen Custom. If
+// a stats option shows now, it becomes Custom + Statistics, so the picked image
+// shows with the band. Any other option becomes plain Custom, as upstream: a
+// style left under Quick Resume or a transparent mode is cleared.
+constexpr Style styleForSleepImage(const uint8_t sleepScreen, const Style style) {
+  return optionFor(sleepScreen, style) >= kStatsOption ? Style::CustomBand : Style::Off;
+}
+
+// Call before "Set as sleep screen" sets Custom, whenever upstream sets it.
+// Saves styleForSleepImage() when it differs from the stored style.
+void keepStatsWithSleepImage(uint8_t sleepScreen);
+
 // Translated name of a stats style; empty for Off.
 const char* styleName(Style style);
 
