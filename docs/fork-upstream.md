@@ -99,6 +99,11 @@ more than the recorded string bytes plus 512 bytes (plan decision 37).
 Release envs (`gh_release`, `x4pro-gh_release` and the RC envs) build with the
 flag on and have no flag-off twin, so the size check covers the dev envs only.
 
+The string bytes are an accepted exception: `STR_RS_*` strings ship also with
+the flag off. [src/readingstats/README.md](../src/readingstats/README.md#string-flash-exception)
+explains why, and it also holds the state-file versions, the rollback note and
+the final hardware checklist.
+
 ## Run the checks locally
 
 The script never pushes. It fetches upstream into the private ref namespace

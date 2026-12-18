@@ -43,9 +43,115 @@ or starts empty; it never parses an unknown layout. Bump the version whenever
 the layout changes. The one exception is the stats upload state, which keeps its
 `counter_id` across versions; see [hooks/sync.md](hooks/sync.md).
 
+All files are under `/.crosspoint/` on the SD card.
+
+| File | Version constant | Version | If it is deleted or has another version |
+| --- | --- | --- | --- |
+| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:53`) | 1 | Rebuilt from the session log on the next stats screen or sleep. |
+| `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
+| `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:19`) | 1 | The sleep-screen choice goes back to Off. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:69`) | 1 | All Devices shows "Not synced yet" until Refresh. |
+| `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
+| `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:44`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
+
+`reading_stats_server.bin` and `reading_stats_upload.bin` also have a `.bak`
+copy while `Storage.replaceFile` swaps them, and the readers use it after a
+power cut. `reading_sessions.jsonl` is upstream's session log, the source of
+every figure. It has no fork version byte, and the feature never rewrites it.
+
 ## Rollback
 
 Turning the flag off removes the feature from the firmware. It does not undo
 what was already sent: counters and snapshots on the sync server stay as they
 are, and state files stay on the SD card. A later flag-on build reads them
 again through the version byte rule above.
+
+## String flash exception
+
+`STR_RS_*` strings ship on every board, also when the flag is off: the i18n
+generator keeps a key when its name appears anywhere under `src/` or `lib/`,
+and that scan ignores `#if`. This cost is accepted. The flag-off size check
+allows it: the flag-off `firmware.bin` may be larger than upstream by the
+recorded string bytes plus 512 B, that is 11,287 + 512 = 11,799 B. The figures
+are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
+[docs/fork-upstream.md](../../docs/fork-upstream.md#size-check-rule).
+
+## Hardware checklist
+
+The final pull request into `develop` copies this list. Run it on the X4
+(`default`) and the X4 Pro (`x4pro`). The X3 shares the `default` image but is
+untested; it has a DS3231 clock chip. The X4 Pro has a clock chip (BM8563);
+the X4 has none, so the X4 never shows Reading Rhythm, the Today figures, the
+header clock or the date, also after Wi-Fi has set the time. Steps that need a sync account use a test account,
+never a real one.
+
+1. **Home row.** Home > "Reading Statistics" ("Estadísticas de lectura"),
+   after the Plugins or OPDS slot and before File Transfer, in every theme.
+   Expected: Confirm or a tap opens the Reading Stats menu. Failure signs: the
+   row is missing, or opens another screen, or the rows below it move.
+2. **Home paging.** In a list theme, press Down on the last row and Up on the
+   first. Expected: rows that do not fit go to a second page; no row sits under
+   the button hints; on the X4 Pro a tap on page 2 opens the row under the
+   finger. Failure signs: a hidden row, a tap on the wrong row, a stuck
+   selection.
+3. **Cover Grid tab.** Cover Grid theme > the sixth tab, the Reading Stats
+   icon, with and without the Plugins or OPDS slot. Expected: the same menu
+   opens; tabs keep their order. Failure signs: five tabs, a tap one tab off,
+   a blank or wrong icon.
+4. **Menu.** Expected rows: This Device, All Devices, Reading Rhythm, Finished
+   Books, Stats on Sleep Screen. The X4 always hides Reading Rhythm and shows
+   four rows. Failure signs: Rhythm shown with no clock, a row
+   cut off in Spanish.
+5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
+   close it. Expected: This Device shows Sessions +1 and Pages Turned +20.
+   Open and close a book within 10 s: no new session. Failure signs: back turns
+   counted, fast taps counted twice, a session from a short open.
+6. **This Device.** Expected: Today, 7-Day Avg, streak, a "Last 7 Days" chart
+   and the totals. On the X4 (no clock chip): the Today rows and the chart are
+   hidden, and the "Clock not set" note shows when sessions were logged without
+   a date. On the X4 Pro the note shows only while the chip has no date yet. With no sessions:
+   "No reading sessions yet. Open a book to start." Failure signs: a wrong
+   weekday under a bar, Today not updating after step 5.
+7. **All Devices.** Without a sync account: "Sync is not set up…", and the
+   button opens CrossPoint Sync. With a test account: Refresh shows "Syncing…",
+   then "Synced <date> · N devices" and this device tagged "(this device)";
+   Wi-Fi is off again afterwards. With Wi-Fi out of range: "Sync failed.
+   Showing saved data…". Failure signs: a hang or blank screen after Refresh,
+   Wi-Fi left on, no way back from the settings screen.
+8. **Reading Rhythm** (X4 Pro only). Expected: a reader
+   type with a percentage, Time of Day rows, a Day of Week chart and a last page
+   with a 12-week calendar and the streak. Failure signs: the calendar not on
+   the last page, a wrong today marker.
+9. **Finished Books and Book Stats.** Read a short book to 100 %. Expected: it
+   heads the list ("N books · M this year"); selecting it opens Book Stats with
+   a "Minutes per Week" chart; Back returns to the list. Empty list: "No
+   finished books yet. A book counts when you reach 100%." Failure signs: the
+   book missing, "File open failed", Back leaving the stats.
+10. **Stats on Sleep Screen.** Menu > Stats on Sleep Screen > Full, then sleep.
+    Expected: today's reading, streak, averages and the current book. Then
+    Cover + band: the book cover with a white band at the bottom (date, Today,
+    streak, book percent). Try a book without a cover ("No cover for this
+    book…"), no open book, and Off (the upstream sleep screen again). The
+    upstream Sleep Screen setting is unchanged by this choice. Failure signs:
+    a gray or missing band, ghosting, a double refresh, the upstream sleep
+    screen when stats were chosen.
+11. **Sync upload** (test account). Read, then sleep with sync on. Expected on
+    the serial log: `[RSU] Stats upload after sessions: outcome=N` before
+    `[SYNC] Bookmarks and reading sessions done`. With no account: "Sync
+    extensions skipped". Failure signs: a hang on sleep sync, the same history
+    counted twice on the server.
+12. **Header date** (X4 Pro, Settings > clock in header on). Expected on
+    Settings, a catalog (OPDS) screen and Home in each theme: time left, long
+    date centered on the same baseline, battery right ("December 18, 2026"; in
+    Spanish "18 de diciembre de 2026"; other languages in English). Turn the
+    setting off: neither time nor date. Rotate through all four orientations.
+    The Library list header shows time and battery but no date (not hooked).
+    On the X4: no clock and no date. Failure signs: the date over the time,
+    battery or title; a date with the clock hidden.
+13. **State files.** Delete `/.crosspoint/reading_stats.bin` and open This
+    Device. Expected: the same figures after a slower first load. Never delete
+    `reading_stats_upload.bin` on a real account (see State files).
+14. **Flag off.** Flash a `default-rs-off` or `x4pro-rs-off` build. Expected:
+    no Reading Statistics row or tab, a one-page Home menu, no header date, the
+    upstream sleep screen and sync, and the state files left as they are. Flash
+    the flag-on build again: the stats are back.
