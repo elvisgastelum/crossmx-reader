@@ -18,6 +18,16 @@ void ReaderSession::noteTurn(const bool forward, const bool succeeded) {
 #endif
 }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void ReaderSession::noteTurns(const bool forward, const int succeededTurns) {
+  noteTurn(forward, succeededTurns > 0);
+  if (!pendingForward) return;
+  // noteTurn counted the first turn; add the rest without passing UINT16_MAX.
+  const int extra = std::min(succeededTurns - 1, static_cast<int>(UINT16_MAX - forwardPageCount));
+  forwardPageCount = static_cast<uint16_t>(forwardPageCount + extra);
+}
+#endif
+
 void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t sessionEpoch, const bool epochFromChip,
                                      const int progressBp) {
   const uint16_t progress = clampProgress(progressBp);

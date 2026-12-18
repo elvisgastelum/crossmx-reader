@@ -18,7 +18,20 @@
 class Activity;    // forward declaration
 class RenderLock;  // forward declaration
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+enum class HomeMenuItem {
+  NONE,
+  FILE_BROWSER,
+  LIBRARY,
+  PLUGINS,
+  OPDS_BROWSER,
+  FILE_TRANSFER,
+  SETTINGS_MENU,
+  READING_STATS
+};
+#else
 enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, PLUGINS, OPDS_BROWSER, FILE_TRANSFER, SETTINGS_MENU };
+#endif
 
 /**
  * ActivityManager
@@ -91,6 +104,9 @@ class ActivityManager {
   void goToSettings(SettingsSection openSection = SettingsSection::End);
   void goToFileBrowser(std::string path = {});
   void goToLibrary();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  void goToReadingStats();
+#endif
   void goToBrowser();
   void goToPlugins();
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
