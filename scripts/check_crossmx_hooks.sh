@@ -12,7 +12,11 @@ FRAGMENT_DIR="src/readingstats/hooks"
 FEATURE_DIR="src/readingstats"
 # Non-C/C++ upstream files that may hold a hook. They cannot use #if, so the
 # checker only requires the "# crossmx: reading-stats" comment and a fragment.
-ALLOWLIST="platformio.ini test/CMakeLists.txt lib/I18n/translations/english.yaml lib/I18n/translations/spanish.yaml"
+ALLOWLIST="platformio.ini test/CMakeLists.txt"
+# Translation files cannot hold comments (gen_i18n.py rejects them), so their
+# hook is the STR_RS_ key block itself; its first key line is the marker.
+TRANSLATIONS_DIR="lib/I18n/translations"
+KEY_PREFIX="STR_RS_"
 # Fork-owned files: they mention the marker without being hooks.
 EXCLUDES=(":!${FEATURE_DIR}/" ":!platformio.fork.ini" ":!scripts/check_crossmx_hooks.sh" ":!*.md")
 
@@ -190,6 +194,20 @@ while IFS= read -r file; do
     done < <(grep -n -F -e "$MARKER" "$file")
   fi
 done < "$tmp/marked_files"
+
+# Translation hooks: the STR_RS_ keys of a file form one block at its end.
+for file in "$TRANSLATIONS_DIR"/*.yaml; do
+  [ -f "$file" ] || continue
+  result="$(awk -v prefix="$KEY_PREFIX" '
+    index($0, prefix) == 1 { if (!first) first = NR; next }
+    first && $0 !~ /^[ \t\r]*$/ { printf "bad\t%d\n", NR; bad = 1; exit }
+    END { if (first && !bad) printf "first\t%d\n", first }
+  ' "$file")"
+  case "$result" in
+    bad*) fail "$file:$(printf '%s' "$result" | cut -f2): only $KEY_PREFIX keys may follow the first $KEY_PREFIX key; keep them in one block at the end of the file" ;;
+    first*) printf '%s\t%s\n' "$file" "$(printf '%s' "$result" | cut -f2)" >> "$tmp/markers" ;;
+  esac
+done
 
 # Every marker needs exactly one fragment row, and every row needs a marker.
 sort -u "$tmp/markers" > "$tmp/marker_keys"
