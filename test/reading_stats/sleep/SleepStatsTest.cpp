@@ -17,8 +17,9 @@
 #include "builtinFonts/ubuntu_12_regular.h"
 #include "builtinFonts/ubuntu_8_regular.h"
 
-// The stored Stats on Sleep Screen choice, and which figures the Full sleep page
-// shows per clock and book case, through fillFullPage() and the real strings.
+// The stored stats style, the Display > Sleep Screen option mapping, and which
+// figures the Full sleep page shows per clock and book case, through
+// fillFullPage() and the real strings.
 
 namespace {
 
@@ -26,7 +27,7 @@ namespace SleepStats = readingstats::SleepStats;
 using SleepStats::FullPage;
 using SleepStats::Style;
 
-constexpr int32_t kToday = 9847;  // 2026-12-17, a Thursday
+constexpr int32_t kToday = 9847;                                       // 2026-12-17, a Thursday
 constexpr uint32_t kLastDaysMinutes[7] = {25, 48, 55, 20, 18, 9, 42};  // Friday .. today
 
 // Reading on the last seven days, 7 books finished.
@@ -75,7 +76,7 @@ std::string fileBytes() { return fake::contents(SleepStats::PATH); }
 TEST_F(SleepStatsTest, MissingFileReadsAsOff) { EXPECT_EQ(Style::Off, SleepStats::load()); }
 
 TEST_F(SleepStatsTest, SavedChoiceIsReadBackAndStoredWithItsVersion) {
-  for (const Style style : {Style::Full, Style::Band, Style::Off}) {
+  for (const Style style : {Style::Full, Style::CoverBand, Style::CustomBand, Style::Off}) {
     ASSERT_TRUE(SleepStats::save(style));
     EXPECT_EQ(std::string({static_cast<char>(SleepStats::VERSION), static_cast<char>(style)}), fileBytes());
     EXPECT_EQ(style, SleepStats::load());
@@ -87,17 +88,105 @@ TEST_F(SleepStatsTest, ShortFileOtherVersionOrUnknownStyleReadsAsOff) {
   EXPECT_EQ(Style::Off, SleepStats::load());
   fake::add(SleepStats::PATH, std::string({static_cast<char>(SleepStats::VERSION + 1), 1}));
   EXPECT_EQ(Style::Off, SleepStats::load());
-  fake::add(SleepStats::PATH, std::string({static_cast<char>(SleepStats::VERSION), 3}));
+  fake::add(SleepStats::PATH, std::string({static_cast<char>(SleepStats::VERSION), 4}));
   EXPECT_EQ(Style::Off, SleepStats::load());
   const uint8_t valid[] = {SleepStats::VERSION, 1};
   EXPECT_EQ(Style::Full, SleepStats::decode(valid, sizeof(valid)));
   EXPECT_EQ(Style::Off, SleepStats::decode(nullptr, 0));
 }
 
-TEST_F(SleepStatsTest, StyleNamesAreTheMenuChoices) {
-  EXPECT_STREQ("Off", SleepStats::styleName(Style::Off));
-  EXPECT_STREQ("Full", SleepStats::styleName(Style::Full));
-  EXPECT_STREQ("Cover + band", SleepStats::styleName(Style::Band));
+TEST_F(SleepStatsTest, StylesKeepTheirStoredNumbers) {
+  EXPECT_EQ(0, static_cast<int>(Style::Off));
+  EXPECT_EQ(1, static_cast<int>(Style::Full));
+  EXPECT_EQ(2, static_cast<int>(Style::CoverBand));
+  EXPECT_EQ(3, static_cast<int>(Style::CustomBand));
+  EXPECT_EQ(4, SleepStats::STYLE_COUNT);
+}
+
+TEST_F(SleepStatsTest, StyleNamesAreTheSleepScreenChoices) {
+  EXPECT_STREQ("", SleepStats::styleName(Style::Off));
+  EXPECT_STREQ("Statistics", SleepStats::styleName(Style::Full));
+  EXPECT_STREQ("Custom + Statistics", SleepStats::styleName(Style::CustomBand));
+  EXPECT_STREQ("Cover + Statistics", SleepStats::styleName(Style::CoverBand));
+}
+
+// Display > Sleep Screen: upstream sleepScreen 0..8, then the stats options.
+constexpr uint8_t kDark = 0, kLight = 1, kCustom = 2, kCover = 3, kBlank = 5, kQuickResume = 6, kCoverTransparent = 8;
+
+TEST_F(SleepStatsTest, StatsOptionsFollowTheNineUpstreamModes) {
+  EXPECT_EQ(9, SleepStats::kStatsOption);
+  EXPECT_EQ(10, SleepStats::kCustomStatsOption);
+  EXPECT_EQ(11, SleepStats::kCoverStatsOption);
+  EXPECT_EQ(12, SleepStats::kOptionCount);
+}
+
+TEST_F(SleepStatsTest, StoredPairShowsItsOption) {
+  for (uint8_t mode = 0; mode < SleepStats::kUpstreamModeCount; mode++) {
+    EXPECT_EQ(mode, SleepStats::optionFor(mode, Style::Off)) << int(mode);
+  }
+  EXPECT_EQ(SleepStats::kStatsOption, SleepStats::optionFor(kLight, Style::Full));
+  EXPECT_EQ(SleepStats::kCustomStatsOption, SleepStats::optionFor(kCustom, Style::CustomBand));
+  EXPECT_EQ(SleepStats::kCoverStatsOption, SleepStats::optionFor(kCover, Style::CoverBand));
+  // A CoverBand stored by the old stats menu with another mode is still Cover + Statistics.
+  EXPECT_EQ(SleepStats::kCoverStatsOption, SleepStats::optionFor(kBlank, Style::CoverBand));
+}
+
+TEST_F(SleepStatsTest, ModesThatSkipTheStatsHookShowThemselves) {
+  // Quick Resume and the transparent modes return before the stats hook.
+  for (uint8_t mode = kQuickResume; mode <= kCoverTransparent; mode++) {
+    for (const Style style : {Style::Full, Style::CoverBand, Style::CustomBand}) {
+      EXPECT_EQ(mode, SleepStats::optionFor(mode, style)) << int(mode);
+    }
+  }
+}
+
+TEST_F(SleepStatsTest, OutOfRangeSleepScreenShowsTheFirstOption) {
+  EXPECT_EQ(0, SleepStats::optionFor(SleepStats::kUpstreamModeCount, Style::Off));
+  EXPECT_EQ(0, SleepStats::optionFor(255, Style::Full));
+}
+
+TEST_F(SleepStatsTest, UpstreamOptionStoresItsModeAndClearsTheStyle) {
+  for (uint8_t mode = 0; mode < SleepStats::kUpstreamModeCount; mode++) {
+    const auto choice = SleepStats::choiceFor(mode, kCover, Style::CoverBand);
+    EXPECT_EQ(mode, choice.sleepScreen);
+    EXPECT_EQ(Style::Off, choice.style);
+  }
+}
+
+TEST_F(SleepStatsTest, StatisticsKeepsAModeThatShowsIt) {
+  const auto choice = SleepStats::choiceFor(SleepStats::kStatsOption, kLight, Style::Off);
+  EXPECT_EQ(kLight, choice.sleepScreen);
+  EXPECT_EQ(Style::Full, choice.style);
+}
+
+TEST_F(SleepStatsTest, StatisticsReplacesAModeThatHidesItWithDark) {
+  for (uint8_t mode = kQuickResume; mode <= kCoverTransparent; mode++) {
+    const auto choice = SleepStats::choiceFor(SleepStats::kStatsOption, mode, Style::Off);
+    EXPECT_EQ(kDark, choice.sleepScreen) << int(mode);
+    EXPECT_EQ(Style::Full, choice.style);
+  }
+}
+
+TEST_F(SleepStatsTest, MixedOptionsSetTheUpstreamImageMode) {
+  const auto custom = SleepStats::choiceFor(SleepStats::kCustomStatsOption, kQuickResume, Style::Off);
+  EXPECT_EQ(kCustom, custom.sleepScreen);
+  EXPECT_EQ(Style::CustomBand, custom.style);
+  const auto cover = SleepStats::choiceFor(SleepStats::kCoverStatsOption, kDark, Style::Full);
+  EXPECT_EQ(kCover, cover.sleepScreen);
+  EXPECT_EQ(Style::CoverBand, cover.style);
+}
+
+TEST_F(SleepStatsTest, EveryOptionRoundTrips) {
+  for (uint8_t option = 0; option < SleepStats::kOptionCount; option++) {
+    const auto choice = SleepStats::choiceFor(option, kDark, Style::Off);
+    EXPECT_EQ(option, SleepStats::optionFor(choice.sleepScreen, choice.style)) << int(option);
+  }
+}
+
+TEST_F(SleepStatsTest, OutOfRangeOptionKeepsBoth) {
+  const auto choice = SleepStats::choiceFor(SleepStats::kOptionCount, kBlank, Style::CustomBand);
+  EXPECT_EQ(kBlank, choice.sleepScreen);
+  EXPECT_EQ(Style::CustomBand, choice.style);
 }
 
 TEST_F(SleepStatsTest, WithAClockTheDatedFiguresAndTheBookAppear) {
@@ -225,21 +314,15 @@ TEST_F(SleepStatsTest, SpanishAndEnglishTextFitsTheSleepPage) {
   std::printf("widest box value in UI_12 bold = %d px (box text %d)\n", widest, kBoxText);
 }
 
-// The popup lists the choices in UI_12 inside 480 - 2 * 20 - 2 * 16 px and wraps
-// the note to at most 3 UI_10 lines (SleepOptionRow.cpp). The menu row shows no
-// value: label and widest choice need 512 px in Spanish, the row has 396
-// (ui/MenuLabelFitTest.cpp checks the label alone).
-TEST_F(SleepStatsTest, SpanishAndEnglishSleepPopupFits) {
+// The Sleep Screen popup lists the choices in UI_12 inside 480 - 2 * 20 - 2 * 16 px.
+TEST_F(SleepStatsTest, SpanishAndEnglishSleepScreenChoicesFit) {
   constexpr int kPopupText = 480 - 2 * 20 - 2 * 16;
   const EpdFont regular(&ubuntu_12_regular);
-  const EpdFont bold(&ubuntu_12_bold);
   for (const Language language : {Language::ES, Language::EN}) {
     I18N.setLanguage(language);
-    for (const Style style : {Style::Off, Style::Full, Style::Band}) {
+    for (const Style style : {Style::Full, Style::CoverBand, Style::CustomBand}) {
       EXPECT_LE(width(regular, SleepStats::styleName(style)), kPopupText) << SleepStats::styleName(style);
     }
-    EXPECT_LE(width(bold, tr(STR_RS_SLEEP_ROW)), kPopupText);
-    EXPECT_LE(wrappedLines(EpdFont(&ubuntu_10_regular), tr(STR_RS_SLEEP_OVERRIDES_NOTE), kPopupText), 3);
   }
 }
 

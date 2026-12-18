@@ -55,9 +55,7 @@ int textWidth(const EpdFontData& data, const std::string& text) {
 
 TEST(MenuLabelFitTest, SpanishLabelsOfEveryMenuRowFitWithoutTruncation) {
   const char* const rowKeys[] = {"STR_RS_SCOPE_THIS_DEVICE", "STR_RS_SCOPE_ALL_DEVICES", "STR_RS_RHYTHM",
-                                 "STR_RS_FINISHED_BOOKS", "STR_RS_SLEEP_ROW"};
-  // The sleep row has no value yet (SleepOptionRow::value). When it gets one,
-  // subtract the widest value and its gap from the budget for that row.
+                                 "STR_RS_FINISHED_BOOKS"};
   const int budget = narrowestRowWidth();
   for (const char* language : {"spanish", "english"}) {
     for (const char* key : rowKeys) {

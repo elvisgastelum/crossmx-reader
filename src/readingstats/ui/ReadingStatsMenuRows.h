@@ -6,7 +6,7 @@
 namespace readingstats {
 
 // Rows of the Reading Statistics menu, in display order.
-enum class MenuRow : uint8_t { ThisDevice, AllDevices, Rhythm, FinishedBooks, Sleep, Count };
+enum class MenuRow : uint8_t { ThisDevice, AllDevices, Rhythm, FinishedBooks, Count };
 
 // Without a clock chip Rhythm has nothing to show, so the menu leaves it out.
 constexpr int menuRowCount(const bool hasClockChip) {

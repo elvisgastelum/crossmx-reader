@@ -1,4 +1,4 @@
-# SleepStyleBand.h: the text of the Cover + band sleep screen per case. The
+# SleepStyleBand.h: the text of the band sleep screens (cover or custom image) per case. The
 # drawing in SleepStyleBand.cpp needs GfxRenderer and is not built here. Same
 # sources as sleep/ for fillFullPage(); EpdFont measures the built-in fonts.
 set(RS_CACHE_STUBS ${CMAKE_CURRENT_SOURCE_DIR}/../cache/stubs)

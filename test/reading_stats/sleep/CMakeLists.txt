@@ -1,5 +1,5 @@
-# SleepStats: the stored Stats on Sleep Screen choice and the figures of the Full
-# page. The cache stubs give HalStorage replaceFile for StatsCache.cpp; rs_i18n
+# SleepStats: the stored stats style, the Sleep Screen option mapping and the
+# figures of the Full page. The cache stubs give HalStorage replaceFile for StatsCache.cpp; rs_i18n
 # (date/) supplies the real generated strings; EpdFont measures the built-in fonts.
 set(RS_CACHE_STUBS ${CMAKE_CURRENT_SOURCE_DIR}/../cache/stubs)
 rs_add_test(ReadingStatsSleepTest

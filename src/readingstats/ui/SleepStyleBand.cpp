@@ -94,8 +94,8 @@ void drawBand(const GfxRenderer& renderer, const SleepBand& band) {
 
 }  // namespace
 
-SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const std::string& bookPath,
-                                   const std::function<void()>& drawCover, const std::function<void()>& cleanScreen) {
+SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const SleepBandImage image, const std::string& bookPath,
+                                   const std::function<void()>& drawImage, const std::function<void()>& cleanScreen) {
   // Usually reads only the session just flushed; a rebuild reads the whole log.
   if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
     LOG_ERR("RSSLP", "Stats cache update failed");
@@ -108,8 +108,9 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const std::string& boo
     return SleepBandResult::Failed;
   }
   const bool hasBook = !bookPath.empty();
+  const bool tryImage = hasBook || image == SleepBandImage::Custom;
   {
-    // Summary (about 4.5 KB) and Full page figures: freed before the cover
+    // Summary (about 4.5 KB) and Full page figures: freed before the image
     // decode needs the memory.
     struct Work {
       StatsCache::Summary summary;
@@ -126,18 +127,18 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const std::string& boo
     }
     const int progress = hasBook ? loadBookProgress(bookPath) : -1;
     const bool hasClock = halClock.isAvailable();
-    fillSleepBand(work->summary, hasClock, StatsMath::today(hasClock, readingSessionLog::clockNow()), hasBook, progress,
-                  work->page, *band);
+    fillSleepBand(work->summary, hasClock, StatsMath::today(hasClock, readingSessionLog::clockNow()), tryImage,
+                  progress, work->page, *band);
   }
 
-  if (hasBook) {
+  if (tryImage) {
     activeBand = band.get();
     activeBandDrawn = false;
-    drawCover();
+    drawImage();
     activeBand = nullptr;
     if (activeBandDrawn) return SleepBandResult::Shown;
-    // renderCoverSleepScreen found no cover and only cleaned to white.
-    setSleepBandNoCover(*band);
+    // The upstream renderer found no image and only cleaned to white.
+    setSleepBandNoImage(*band, image);
   } else {
     cleanScreen();
   }

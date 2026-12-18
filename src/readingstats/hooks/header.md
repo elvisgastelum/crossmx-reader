@@ -2,9 +2,9 @@
 
 Long date centered on the header status strip, between the clock and the
 battery (RST-18). It shows only when the clock is shown in the header.
-`src/activities/library/LibraryListActivity.cpp:977` calls `applyHeaderStatus`
-and `fui::header()` itself and is not hooked in this story, so its header shows
-time and battery but no date.
+The Library list builds its own header (RST-45). Its touch icons (back, search,
+refresh) sit in the row below the status strip, so the date cannot overlap
+them; `test/reading_stats/header/HeaderDateTest.cpp` checks this.
 
 | File | Line | Why |
 | --- | --- | --- |
@@ -12,3 +12,5 @@ time and battery but no date.
 | src/components/themes/BaseTheme.cpp | 513 | Draws the date after `fui::header()` in `BaseTheme::drawHeader`. |
 | src/components/CatalogScreens.cpp | 14 | Includes the header date helper. |
 | src/components/CatalogScreens.cpp | 71 | Draws the date after `fui::header()` in `catalogScreenHeader`. |
+| src/activities/library/LibraryListActivity.cpp | 29 | Includes the header date helper. |
+| src/activities/library/LibraryListActivity.cpp | 1010 | Draws the date after `fui::header()` in `LibraryListActivity::buildHeader`. |

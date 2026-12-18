@@ -49,7 +49,7 @@ All files are under `/.crosspoint/` on the SD card.
 | --- | --- | --- | --- |
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:53`) | 1 | Rebuilt from the session log on the next stats screen or sleep. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
-| `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:19`) | 1 | The sleep-screen choice goes back to Off. |
+| `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
 | `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:69`) | 1 | All Devices shows "Not synced yet" until Refresh. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:44`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
@@ -99,9 +99,8 @@ never a real one.
    opens; tabs keep their order. Failure signs: five tabs, a tap one tab off,
    a blank or wrong icon.
 4. **Menu.** Expected rows: This Device, All Devices, Reading Rhythm, Finished
-   Books, Stats on Sleep Screen. The X4 always hides Reading Rhythm and shows
-   four rows. Failure signs: Rhythm shown with no clock, a row
-   cut off in Spanish.
+   Books. The X4 always hides Reading Rhythm and shows three rows. Failure
+   signs: Rhythm shown with no clock, a row cut off in Spanish.
 5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
    close it. Expected: This Device shows Sessions +1 and Pages Turned +20.
    Open and close a book within 10 s: no new session. Failure signs: back turns
@@ -127,14 +126,18 @@ never a real one.
    a "Minutes per Week" chart; Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 100%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
-10. **Stats on Sleep Screen.** Menu > Stats on Sleep Screen > Full, then sleep.
-    Expected: today's reading, streak, averages and the current book. Then
-    Cover + band: the book cover with a white band at the bottom (date, Today,
-    streak, book percent). Try a book without a cover ("No cover for this
-    book…"), no open book, and Off (the upstream sleep screen again). The
-    upstream Sleep Screen setting is unchanged by this choice. Failure signs:
-    a gray or missing band, ghosting, a double refresh, the upstream sleep
-    screen when stats were chosen.
+10. **Stats on Sleep Screen.** Settings > Display > Sleep Screen lists the
+    upstream modes, then Statistics, Custom + Statistics and Cover + Statistics.
+    Choose Statistics, then sleep. Expected: today's reading, streak, averages
+    and the current book. Then Cover + Statistics: the book cover with a white
+    band at the bottom (date, Today, streak, book percent). Then Custom +
+    Statistics: the custom sleep image with the same band (no book percent
+    without an open book). Try a book without a cover ("No cover for this
+    book…"), no custom image ("No custom sleep image…"), no open book, and an
+    upstream mode such as Dark (the upstream sleep screen again). The row shows
+    the chosen option after leaving and reopening Settings. Failure signs: a
+    gray or missing band, ghosting, a double refresh, the upstream sleep screen
+    when stats were chosen.
 11. **Sync upload** (test account). Read, then sleep with sync on. Expected on
     the serial log: `[RSU] Stats upload after sessions: outcome=N` before
     `[SYNC] Bookmarks and reading sessions done`. With no account: "Sync
