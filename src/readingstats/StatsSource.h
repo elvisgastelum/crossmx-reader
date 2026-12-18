@@ -32,7 +32,7 @@
 // under "All Devices". Otherwise the view is this device's local data and the scope says so.
 // A listed device without a record adds nothing: the summary also lists readers that only upload
 // sessions (docs/API.md), which have no snapshot. A device whose first fetch failed is missing
-// the same way until the next Refresh.
+// the same way until the next Sync.
 namespace StatsSource {
 
 enum class Scope : uint8_t { THIS_DEVICE, ALL_DEVICES };

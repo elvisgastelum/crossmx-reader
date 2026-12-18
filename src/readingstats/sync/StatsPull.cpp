@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <KOReaderCredentialStore.h>
+#include <KOReaderSyncClient.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <strings.h>
@@ -568,7 +569,8 @@ struct Books {
   }
 };
 
-// The other devices of a successful summary, in its order: never this device, no repeats.
+// The other devices of a successful summary, in its order: never this device or the shared
+// session id, no repeats.
 struct DeviceIds {
   char ids[StatsPull::MAX_OTHER_DEVICES][statsParsers::DEVICE_ID_SIZE];
   size_t count = 0;
@@ -585,7 +587,10 @@ struct DeviceIds {
         notFetched++;
         continue;
       }
-      if (strcasecmp(id, self.c_str()) == 0 || has(id)) continue;
+      // The shared session id holds no device's own figures; StatsSource never counts it.
+      if (strcasecmp(id, self.c_str()) == 0 || strcasecmp(id, KOReaderSyncClient::DEVICE_ID) == 0 || has(id)) {
+        continue;
+      }
       if (count == StatsPull::MAX_OTHER_DEVICES) {
         notFetched++;
         continue;
