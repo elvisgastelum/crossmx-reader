@@ -40,7 +40,8 @@ only.
 Every file the feature writes (logs, caches, snapshots) starts with a version
 byte. A reader that finds an unknown version ignores the file and rebuilds it
 or starts empty; it never parses an unknown layout. Bump the version whenever
-the layout changes.
+the layout changes. The one exception is the stats upload state, which keeps its
+`counter_id` across versions; see [hooks/sync.md](hooks/sync.md).
 
 ## Rollback
 
