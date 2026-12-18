@@ -2,7 +2,9 @@
 
 #include "StatsMath.h"
 
+#include <algorithm>
 #include <cstring>
+#include <ctime>
 
 namespace StatsMath {
 namespace {
@@ -53,6 +55,22 @@ int32_t localDay(const int64_t unixSeconds, const int16_t utcOffsetMinutes) {
 uint8_t localHour(const int64_t unixSeconds, const int16_t utcOffsetMinutes) {
   const int64_t local = unixSeconds + int64_t{utcOffsetMinutes} * 60;
   return static_cast<uint8_t>(floorMod(local, SECONDS_PER_DAY) / SECONDS_PER_HOUR);
+}
+
+int16_t utcOffsetMinutesAt(const int64_t unixSeconds) {
+  const time_t at = static_cast<time_t>(unixSeconds);
+  struct tm local;
+  struct tm utc;
+  localtime_r(&at, &local);
+  gmtime_r(&at, &utc);
+  // Reading the UTC fields as local time shifts the result by exactly the zone offset.
+  utc.tm_isdst = local.tm_isdst;
+  return static_cast<int16_t>(std::clamp(static_cast<int>((at - mktime(&utc)) / 60), -720, 840));
+}
+
+int32_t today(const bool hasClockChip, const int64_t nowUnixSeconds) {
+  if (!hasClockChip) return NO_DAY;
+  return localDay(nowUnixSeconds, utcOffsetMinutesAt(nowUnixSeconds));
 }
 
 TimeOfDay timeOfDay(const uint8_t hour) {

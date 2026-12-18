@@ -9,13 +9,13 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <ctime>
 
 #include "MappedInputManager.h"
 #include "RhythmModel.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "readingstats/StatsCache.h"
+#include "sync/ReadingSessionLog.h"
 
 namespace {
 
@@ -24,21 +24,6 @@ constexpr int kMaxCell = 36;
 constexpr int kCellGap = 4;
 constexpr int kSectionGap = 8;
 constexpr uint16_t kDowChartHeight = 140;
-
-// Local day of the current time, the way the session log dates sessions
-// (ReadingSessionLog.cpp utcOffsetMinutes). NO_DAY when the clock cannot be read.
-int32_t currentDay() {
-  time_t now;
-  if (!halClock.utcNow(now)) return StatsMath::NO_DAY;
-  struct tm local;
-  struct tm utc;
-  localtime_r(&now, &local);
-  gmtime_r(&now, &utc);
-  // Reading the UTC fields as local time shifts the result by exactly the zone offset.
-  utc.tm_isdst = local.tm_isdst;
-  const int offset = std::clamp(static_cast<int>((now - mktime(&utc)) / 60), -720, 840);
-  return StatsMath::localDay(now, static_cast<int16_t>(offset));
-}
 
 const char* readerType(const StatsMath::TimeOfDay bucket) {
   switch (bucket) {
@@ -109,7 +94,7 @@ void RhythmActivity::load() {
   } else {
     // About 4.5 KB: too big for the task stack, freed before the screen shows.
     auto summary = makeUniqueNoThrow<StatsCache::Summary>();
-    today = currentDay();
+    today = StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow());
     if (!summary) {
       state = tr(STR_MEMORY_ERROR);
     } else if (!StatsCache::load(*summary)) {
