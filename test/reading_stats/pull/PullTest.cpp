@@ -868,6 +868,40 @@ TEST_F(StatsPullTest, ThisDeviceIsNeverFetched) {
   }
 }
 
+TEST_F(StatsPullTest, SharedSessionIdIsNeverFetched) {
+  writeLog();
+  // The server may list the shared KOReader session id as a device, in either case.
+  bool first = true;
+  for (const char* shared : {"crosspoint-reader", "CrossPoint-Reader"}) {
+    fakehttp::reset();
+    replyProbe();
+    replySessions();
+    if (first) replyAcks();  // the counters are sent once
+    replyAccountGets(summaryBody({shared, "BEEF0001"}));
+    fakehttp::reply(200, deviceBody("BEEF0001"));
+    replyBookRows({"BEEF0001"});
+    replyBookActivities();
+    EXPECT_EQ(runRefresh(), State::OK) << shared;
+    EXPECT_TRUE(fakehttp::responses.empty()) << shared;
+    const auto& r = fakehttp::requests;
+    ASSERT_EQ(r.size(), first ? 11u : 9u) << shared;
+    EXPECT_EQ(r[r.size() - 4].url, deviceUrl("BEEF0001")) << shared;
+    EXPECT_EQ(r[r.size() - 3].url, deviceBooksUrl("BEEF0001")) << shared;
+    first = false;
+    for (const auto& request : r) {
+      EXPECT_EQ(request.url.find("device_id=crosspoint-reader"), std::string::npos) << shared;
+      EXPECT_EQ(request.url.find("device_id=CrossPoint-Reader"), std::string::npos) << shared;
+    }
+    StatsPull::Info info;
+    ASSERT_TRUE(StatsPull::loadInfo(info));
+    EXPECT_EQ(info.deviceCount, 1u) << shared;
+    EXPECT_EQ(info.devicesSkipped, 0u) << shared;
+    statsParsers::DeviceStats device;
+    ASSERT_TRUE(StatsPull::readDeviceStats(0, device)) << shared;
+    EXPECT_STREQ(device.device.id, "BEEF0001");
+  }
+}
+
 TEST_F(StatsPullTest, DevicesBeyondTheSummaryListAreCountedNotFetched) {
   writeLog();
   std::vector<std::string> ids;
