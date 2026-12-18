@@ -32,13 +32,17 @@ the rules below; run it before committing a hook.
    branch. Only blank lines, comments and `#pragma once` may sit outside it,
    so a flag-off build compiles nothing.
 
-4. **Non-C/C++ hooks** are allowed only in these files, which cannot use `#if`:
-   `platformio.ini`, `test/CMakeLists.txt`,
-   `lib/I18n/translations/english.yaml` and
-   `lib/I18n/translations/spanish.yaml`. Mark them with a full-line
+4. **Non-C/C++ hooks** are allowed only in `platformio.ini` and
+   `test/CMakeLists.txt`, which cannot use `#if`. Mark them with a full-line
    `# crossmx: reading-stats` comment. The checker verifies only the comment
    and its fragment row; review must check that the change is safe with the
    flag off. A marker in any other file type is an error.
+
+   **Translation files** (`lib/I18n/translations/*.yaml`) cannot hold
+   comments: `scripts/gen_i18n.py` rejects them. There the hook is the
+   `STR_RS_*` key block itself. It must be one block at the end of the file
+   (only `STR_RS_*` keys and blank lines after the first one), and its first
+   key line is the marker that needs a fragment row.
 
 5. **Every marker has one fragment row**, and every row points at a marker.
 

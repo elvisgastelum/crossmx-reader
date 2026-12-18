@@ -12,8 +12,11 @@ developer machine, not on the device.
 - The `rs_session_log` library compiles the real, unchanged `src/sync/ReadingSessionLog.cpp`,
   `src/sync/SyncRequest.cpp` and `lib/Utf8/Utf8.cpp`.
 - `log_contract/` pins the line format of `/.crosspoint/reading_sessions.jsonl`.
-
-Later stories add folders such as `harness/ui/` or `headers/`.
+- `harness/ui/` holds declaration-only stubs for device-only headers (Arduino, FreeRTOS,
+  GPIO, HalDisplay, HalGPIO). Targets that need them list it first in `INCLUDES` (see `headers/CMakeLists.txt`).
+- `headers/` compiles the unchanged Home and theme headers and pins the values later
+  stories rely on.
+- `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.
 
 ## Add a test
 
