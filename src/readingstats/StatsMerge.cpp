@@ -30,58 +30,6 @@ int32_t earlierDay(const int32_t a, const int32_t b) {
 
 uint32_t addCapped(const uint32_t a, const uint32_t b) { return b > UINT32_MAX - a ? UINT32_MAX : a + b; }
 
-// Days of the overview's history the server set; bit N is anchorDay - N.
-uint32_t historyDays(const statsParsers::Overview& overview) {
-  if (overview.anchorDay == NO_DAY) return 0;
-  return std::min<uint32_t>(overview.days, uint32_t{overview.historyBytes} * 8);
-}
-
-bool serverRead(const statsParsers::Overview& overview, const int32_t day) {
-  if (day < 0 || day > overview.anchorDay) return false;
-  const uint32_t back = static_cast<uint32_t>(overview.anchorDay - day);
-  if (back >= historyDays(overview)) return false;
-  return (overview.history[back / 8] >> (back % 8)) & 1;
-}
-
-struct DayRuns {
-  uint32_t count = 0;    // distinct days
-  uint32_t longest = 0;  // longest run of consecutive days
-  uint32_t current = 0;  // run ending today, or yesterday while today is unread
-};
-
-// Walks the union of the local reading days and the server history up to today, oldest first.
-DayRuns joinDays(const StatsCache::Summary& local, const statsParsers::Overview& overview, const int32_t today) {
-  DayRuns runs;
-  const uint32_t serverDays = historyDays(overview);
-  size_t li = 0;
-  uint32_t back = serverDays;  // server days are walked from back - 1 down to 0
-  int32_t prev = NO_DAY;
-  uint32_t run = 0;
-  for (;;) {
-    while (back > 0 && !serverRead(overview, overview.anchorDay - static_cast<int32_t>(back - 1))) back--;
-    const int32_t serverDay = back > 0 ? overview.anchorDay - static_cast<int32_t>(back - 1) : NO_DAY;
-    const int32_t ownDay = li < local.dayCount ? local.days[li] : NO_DAY;
-    int32_t day;
-    if (ownDay == NO_DAY && serverDay == NO_DAY) break;
-    if (serverDay == NO_DAY || (ownDay != NO_DAY && ownDay <= serverDay)) {
-      day = ownDay;
-      li++;
-      if (day == serverDay) back--;
-    } else {
-      day = serverDay;
-      back--;
-    }
-    if (day > today) break;  // both lists are ascending
-    if (day == prev) continue;
-    run = prev != NO_DAY && day == prev + 1 ? run + 1 : 1;
-    runs.longest = std::max(runs.longest, run);
-    runs.count++;
-    prev = day;
-  }
-  if (prev != NO_DAY && (prev == today || prev == today - 1)) runs.current = run;
-  return runs;
-}
-
 void copyDocument(char* out, const size_t size, const char* document) { snprintf(out, size, "%s", document); }
 
 ServerBook* entryFor(ServerBooks& books, const char* document) {
@@ -163,35 +111,6 @@ void detailWithoutTime(const StatsCache::Book& book, const bool hasClockChip, ch
 }
 
 }  // namespace
-
-const char* scopeText(const Scope scope) {
-  return scope == Scope::ALL_DEVICES ? tr(STR_RS_SCOPE_ALL_DEVICES) : tr(STR_RS_SCOPE_THIS_DEVICE);
-}
-
-Scope mergeRhythm(const StatsCache::Summary& local, const int32_t today, const statsParsers::Summary* summary,
-                  const statsParsers::Overview* overview, StatsMath::ScreenDays& days, uint32_t& readingDays) {
-  readingDays = local.readingDays;
-  if (summary == nullptr || overview == nullptr || today == NO_DAY) return Scope::THIS_DEVICE;
-
-  for (size_t i = 0; i < StatsMath::TIME_OF_DAY_COUNT; i++) days.tod[i] = std::max(days.tod[i], summary->tod[i]);
-  for (size_t i = 0; i < 7; i++) days.dow[i] = std::max(days.dow[i], summary->dow[i]);
-
-  const int32_t monday = today - StatsMath::weekday(today);
-  const int32_t firstCalendarDay = monday - static_cast<int32_t>(StatsMath::CALENDAR_DAYS - 7);
-  for (size_t i = 0; i < StatsMath::CALENDAR_DAYS; i++) {
-    const int32_t d = firstCalendarDay + static_cast<int32_t>(i);
-    if (d <= today && serverRead(*overview, d)) days.calendar[i] = 1;
-  }
-
-  const DayRuns runs = joinDays(local, *overview, today);
-  uint32_t current = std::max(days.currentStreak, runs.current);
-  // The server's run may start before its history window; it holds only on the same day.
-  if (overview->anchorDay == today) current = std::max(current, overview->currentStreak);
-  days.currentStreak = current;
-  days.longestStreak = std::max({days.longestStreak, runs.longest, overview->longestStreak, current});
-  readingDays = std::max({readingDays, runs.count, overview->readingDays});
-  return Scope::ALL_DEVICES;
-}
 
 ServerBook* find(ServerBooks& books, const char* document) {
   if (document == nullptr) return nullptr;
