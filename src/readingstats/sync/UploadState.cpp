@@ -20,6 +20,13 @@ uint32_t getU32(const uint8_t* p) {
   return uint32_t{p[0]} | uint32_t{p[1]} << 8 | uint32_t{p[2]} << 16 | uint32_t{p[3]} << 24;
 }
 
+// FNV-1a, 32 bit.
+uint32_t hashAccount(const std::string& account) {
+  uint32_t hash = 2166136261u;
+  for (const char c : account) hash = (hash ^ static_cast<uint8_t>(c)) * 16777619u;
+  return hash;
+}
+
 // HalFile::close() asserts on a file that was never opened.
 void closeIfOpen(HalFile& file) {
   if (file) file.close();
@@ -158,6 +165,42 @@ bool UploadState::write(const uint32_t globalAck, const BookAck* acks, const siz
   bookCount_ = newCount;
   recordsAt_ = static_cast<uint32_t>(HEADER_SIZE + account_.size());
   return true;
+}
+
+bool UploadState::recordResult(const Result result, const uint32_t at, const std::string& account) {
+  uint8_t record[RESULT_SIZE] = {};
+  record[0] = RESULT_VERSION;
+  record[1] = static_cast<uint8_t>(result);
+  putU32(record + 4, at);
+  putU32(record + 8, hashAccount(account));
+  Storage.mkdir("/.crosspoint");
+  HalFile out = Storage.open(RESULT_PATH, O_WRONLY | O_CREAT | O_TRUNC);
+  if (!out) {
+    LOG_ERR("RSU", "Could not write the upload result");
+    return false;
+  }
+  const bool ok = writeAll(out, record, RESULT_SIZE);
+  if (!out.close() || !ok) {
+    LOG_ERR("RSU", "Could not write the upload result");
+    return false;
+  }
+  return true;
+}
+
+UploadState::LastUpload UploadState::lastUpload(const std::string& account) {
+  HalFile file = Storage.open(RESULT_PATH);
+  if (!file) return {};
+  uint8_t record[RESULT_SIZE] = {};
+  const int read = file.read(record, RESULT_SIZE);
+  closeIfOpen(file);
+  if (read != static_cast<int>(RESULT_SIZE) || record[0] != RESULT_VERSION ||
+      getU32(record + 8) != hashAccount(account)) {
+    return {};
+  }
+  if (record[1] != static_cast<uint8_t>(Result::UPLOADED) && record[1] != static_cast<uint8_t>(Result::FAILED)) {
+    return {};
+  }
+  return {static_cast<Result>(record[1]), getU32(record + 4)};
 }
 
 #endif
