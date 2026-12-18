@@ -24,9 +24,12 @@ void draw(fui::DrawTarget& target, const fui::Rect& band, const fui::HeaderStatu
     return;
   }
 
-  // Same geometry as fui::header(): clock in the left corner, battery in the right.
+  // Copies fui::header()'s clock and battery placement (header.h:126-139,
+  // 284-291) for the layout applyHeaderStatus sets: clock left, battery right,
+  // explicit inset. Recheck on SDK bumps; skip any other layout.
+  if (status.clockCentered || status.batteryLeft || status.edgeInset < 0) return;
   const fui::TextStyle& style = status.battery.text;
-  const int inset = status.edgeInset < 0 ? 0 : status.edgeInset;
+  const int inset = status.edgeInset;
   const int clockWidth = target.measureText(style.font, status.clockText, style).width;
   int batteryReserve = 0;
   if (status.showBattery) {
