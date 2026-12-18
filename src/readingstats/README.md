@@ -50,9 +50,10 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:53`) | 1 | Rebuilt from the session log on the next stats screen or sleep. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:69`) | 1 | All Devices shows "Not synced yet" until Refresh. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:75`) | 2 | All Devices shows "Not synced yet" until Sync. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
-| `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:44`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
+| `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
+| `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
 
 `reading_stats_server.bin` and `reading_stats_upload.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
@@ -112,11 +113,16 @@ never a real one.
    "No reading sessions yet. Open a book to start." Failure signs: a wrong
    weekday under a bar, Today not updating after step 5.
 7. **All Devices.** Without a sync account: "Sync is not set up…", and the
-   button opens CrossPoint Sync. With a test account: Refresh shows "Syncing…",
-   then "Synced <date> · N devices" and this device tagged "(this device)";
-   Wi-Fi is off again afterwards. With Wi-Fi out of range: "Sync failed.
-   Showing saved data…". Failure signs: a hang or blank screen after Refresh,
-   Wi-Fi left on, no way back from the settings screen.
+   action opens CrossPoint Sync. With a test account: the action is Sync
+   (Confirm on button boards, the sync icon in the header on touch boards). It
+   shows "Syncing…", uploads this device's stats, then downloads all devices'.
+   Expected notes: "Synced <date> · N devices" ("· 1 device" for one) and an
+   upload line: "Uploaded <date>, <time>",
+   "Upload failed" or "Not uploaded yet". The Devices section has two rows:
+   This Device (local reading time) and Other Devices (the other devices'
+   time summed; "--" when there is none). Wi-Fi is off again afterwards. With
+   Wi-Fi out of range: "Sync failed. Showing saved data…". Failure signs: a hang
+   or blank screen after Sync, Wi-Fi left on, no way back from the settings screen.
 8. **Reading Rhythm** (X4 Pro only). Expected: a reader
    type with a percentage, Time of Day rows, a Day of Week chart and a last page
    with a 12-week calendar and the streak. Failure signs: the calendar not on

@@ -139,6 +139,8 @@ std::string storedCounterId() {
   return hex;
 }
 
+UploadState::LastUpload lastResult() { return UploadState::lastUpload(SyncRequest::account()); }
+
 class StatsUpload : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -395,6 +397,74 @@ TEST_F(StatsUpload, SyncHookUploadsWhenOffered) {
   StatsUploader::uploadAfterSessions(sync);
   EXPECT_EQ(requestsTo(GLOBAL_URL), 1u);
   EXPECT_EQ(requestsTo(BOOKS_URL), 1u);
+}
+
+TEST_F(StatsUpload, ResultIsUploadedWithTheClockTimeAfterAFullUpload) {
+  writeX4Log();
+  ackAll();
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_EQ(lastResult().result, UploadState::Result::UPLOADED);
+  EXPECT_EQ(lastResult().at, static_cast<uint32_t>(fake::now));
+}
+
+TEST_F(StatsUpload, ResultIsFailedAfterATransientFailure) {
+  writeX4Log();
+  ackAll(1);
+  EXPECT_EQ(runUpload(), Outcome::TRANSIENT);
+  EXPECT_EQ(lastResult().result, UploadState::Result::FAILED);
+}
+
+TEST_F(StatsUpload, ResultIsFailedAfterASignInFailure) {
+  writeX4Log();
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));
+  EXPECT_EQ(runUpload(), Outcome::SIGN_IN_FAILED);
+  EXPECT_EQ(lastResult().result, UploadState::Result::FAILED);
+}
+
+TEST_F(StatsUpload, ResultIsUploadedWhenOneEndpointIsUnsupported) {
+  writeX4Log();
+  fakehttp::reply(200, fixture("auth/counters_ack.json"));
+  fakehttp::reply(404);
+  EXPECT_EQ(runUpload(), Outcome::UNSUPPORTED);
+  EXPECT_EQ(lastResult().result, UploadState::Result::UPLOADED);
+}
+
+TEST_F(StatsUpload, ResultIsKeptWhenNoEndpointIsTried) {
+  writeX4Log();
+  ASSERT_TRUE(UploadState::recordResult(UploadState::Result::FAILED, 1234, SyncRequest::account()));
+  ASSERT_TRUE(
+      StatsSyncClient::Unsupported::save((1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_GLOBAL)) |
+                                         (1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_BOOKS))));
+  SyncRequest sync;
+  StatsUploader::uploadAfterSessions(sync);
+  EXPECT_TRUE(fakehttp::requests.empty());
+  EXPECT_EQ(lastResult().result, UploadState::Result::FAILED);
+  EXPECT_EQ(lastResult().at, 1234u);
+}
+
+TEST_F(StatsUpload, ResultIsKeptWhenBothEndpointsAnswerNotFound) {
+  writeX4Log();
+  ASSERT_TRUE(UploadState::recordResult(UploadState::Result::FAILED, 1234, SyncRequest::account()));
+  fakehttp::reply(404);
+  fakehttp::reply(404);
+  EXPECT_EQ(runUpload(), Outcome::UNSUPPORTED);
+  EXPECT_EQ(lastResult().result, UploadState::Result::FAILED);
+  EXPECT_EQ(lastResult().at, 1234u);
+}
+
+TEST_F(StatsUpload, SyncHookRecordsUploaded) {
+  writeX4Log();
+  ackAll();
+  SyncRequest sync;
+  StatsUploader::uploadAfterSessions(sync);
+  EXPECT_EQ(lastResult().result, UploadState::Result::UPLOADED);
+}
+
+TEST_F(StatsUpload, ResultOfAnotherAccountReadsAsNone) {
+  writeX4Log();
+  ackAll();
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_EQ(UploadState::lastUpload(SyncRequest::account() + "-other").result, UploadState::Result::NONE);
 }
 
 TEST_F(StatsUpload, DamagedRecordsKeepTheCounterIdAndResend) {

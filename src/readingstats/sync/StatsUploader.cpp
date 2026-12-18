@@ -421,8 +421,17 @@ Outcome uploadBooks(SyncRequest& sync, StatsSyncClient& client, Context& ctx) {
 
 uint8_t markBit(const Endpoint endpoint) { return static_cast<uint8_t>(1u << static_cast<uint8_t>(endpoint)); }
 
+// Keeps the result of an upload run for the All Devices screen, for this sync account. The
+// clock time is 0 when the clock is not set.
+void recordResult(const UploadState::Result result, const std::string& account) {
+  const int64_t now = readingSessionLog::clockNow();
+  const uint32_t at = now > 0 && now <= UINT32_MAX ? static_cast<uint32_t>(now) : 0;
+  UploadState::recordResult(result, at, account);
+}
+
 // skipped: StatsSyncClient::Unsupported bits of endpoints the client will skip, so their snapshots
-// are not built at all.
+// are not built at all. A run records its result: a failure, or an upload when either endpoint
+// accepted. A run where nothing was tried (both endpoints unsupported) keeps the previous record.
 Outcome run(SyncRequest& sync, StatsSyncClient& client, const int32_t today, const uint8_t skipped) {
   const bool global = !(skipped & markBit(Endpoint::COUNTERS_GLOBAL));
   const bool books = !(skipped & markBit(Endpoint::COUNTERS_BOOKS));
@@ -434,6 +443,7 @@ Outcome run(SyncRequest& sync, StatsSyncClient& client, const int32_t today, con
   ctx.account = SyncRequest::account();
   switch (ctx.state.load(ctx.account)) {
     case UploadState::Load::UNREADABLE:
+      recordResult(UploadState::Result::FAILED, ctx.account);
       return Outcome::TRANSIENT;
     case UploadState::Load::READY:
       ctx.haveId = true;
@@ -444,8 +454,16 @@ Outcome run(SyncRequest& sync, StatsSyncClient& client, const int32_t today, con
   ctx.deviceId = statsDeviceId::get();
 
   const Outcome globalOutcome = global ? uploadGlobal(sync, client, ctx, today) : Outcome::UNSUPPORTED;
-  if (globalOutcome != Outcome::OK && globalOutcome != Outcome::UNSUPPORTED) return globalOutcome;
+  if (globalOutcome != Outcome::OK && globalOutcome != Outcome::UNSUPPORTED) {
+    recordResult(UploadState::Result::FAILED, ctx.account);
+    return globalOutcome;
+  }
   const Outcome booksOutcome = books ? uploadBooks(sync, client, ctx) : Outcome::UNSUPPORTED;
+  if (booksOutcome != Outcome::OK && booksOutcome != Outcome::UNSUPPORTED) {
+    recordResult(UploadState::Result::FAILED, ctx.account);
+  } else if (globalOutcome == Outcome::OK || booksOutcome == Outcome::OK) {
+    recordResult(UploadState::Result::UPLOADED, ctx.account);
+  }
   return globalOutcome != Outcome::OK ? globalOutcome : booksOutcome;
 }
 }  // namespace

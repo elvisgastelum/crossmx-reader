@@ -270,13 +270,10 @@ void PagedStatsView::renderBody(GfxRenderer& renderer, const int x, const int y,
   }
 }
 
-void PagedStatsView::render(GfxRenderer& renderer, const MappedInputManager& input, const char* title,
-                            const char* confirmLabel) {
-  renderer.clearScreen();
+void PagedStatsView::drawContent(GfxRenderer& renderer, const MappedInputManager& input, const char* confirmLabel) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int screenW = renderer.getScreenWidth();
   const int screenH = renderer.getScreenHeight();
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, screenW, metrics.headerHeight}, title);
 
   const int x = metrics.contentSidePadding;
   const int y = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing;
@@ -290,7 +287,14 @@ void PagedStatsView::render(GfxRenderer& renderer, const MappedInputManager& inp
   const auto labels = input.mapLabels(tr(STR_BACK), confirmLabel, canFlip && page_ > 0 ? tr(STR_DIR_UP) : "",
                                       canFlip && page_ + 1 < pages_ ? tr(STR_DIR_DOWN) : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+}
 
+void PagedStatsView::render(GfxRenderer& renderer, const MappedInputManager& input, const char* title,
+                            const char* confirmLabel) {
+  renderer.clearScreen();
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight}, title);
+  drawContent(renderer, input, confirmLabel);
   renderer.displayBuffer(opened_ ? HalDisplay::FAST_REFRESH : HalDisplay::HALF_REFRESH);
   opened_ = true;
 }
