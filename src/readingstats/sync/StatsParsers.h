@@ -65,7 +65,9 @@ constexpr size_t DEVICE_DAYS = 84;
 // this device only on Finished Books and Book Stats anyway.
 constexpr size_t MAX_DEVICE_BOOKS = MAX_ACTIVITY_BOOKS;
 // Items asked per page of /stats/books. Each item sends the book's whole daily list (about 36 bytes
-// a day) that the filter drops, so 8 items with about 90 days each still fit DEVICE_BOOKS_MAX_BODY.
+// a day; since= does not trim it), which the filter drops. A page fits DEVICE_BOOKS_MAX_BODY while
+// its books average up to about 100 reading days on that device; past that the page is TRANSIENT
+// and the device's old rows stay. Fewer items a page would mean more GETs on every Refresh.
 // The kept fields take a few hundred bytes of heap per item.
 constexpr uint8_t DEVICE_BOOKS_PAGE = 8;
 // The opaque next cursor of /stats/books ("<document>:<device id>" today), with its terminator.
