@@ -10,9 +10,8 @@ namespace readingstats {
 
 namespace {
 
-// Off and Full. Cover + band is offered once its page exists; until then the
-// popup note would be wrong for it.
-constexpr uint8_t kOfferedStyles = 2;
+// Off, Full and Cover + band.
+constexpr uint8_t kOfferedStyles = SleepStats::STYLE_COUNT;
 
 }  // namespace
 
