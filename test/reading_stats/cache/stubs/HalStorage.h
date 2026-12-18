@@ -12,9 +12,10 @@
 #include <cstring>
 
 namespace fake {
-inline bool failReplace = false;     // the next replaceFile fails, leaving both files
-inline int sidecarOpens = 0;         // opens of the page sidecar since the last reset
-inline size_t sidecarBytesRead = 0;  // bytes read from the page sidecar since the last reset
+inline bool failReplace = false;      // the next replaceFile fails, leaving both files
+inline int sidecarOpens = 0;          // opens of the page sidecar since the last reset
+inline size_t sidecarBytesRead = 0;   // bytes read from the page sidecar since the last reset
+inline bool failSidecarOpen = false;  // the next open of the page sidecar returns a closed file
 }  // namespace fake
 
 // The harness file plus a count of the bytes read from the page sidecar.
@@ -38,11 +39,11 @@ class HalStorage : public HarnessHalStorage {
   }
 
   HalFile open(const char* path) {
-    countSidecar(path);
+    if (countSidecar(path)) return HalFile();
     return HarnessHalStorage::open(path);
   }
   HalFile open(const char* path, const int flags) {
-    countSidecar(path);
+    if (countSidecar(path)) return HalFile();
     return HarnessHalStorage::open(path, flags);
   }
 
@@ -60,8 +61,13 @@ class HalStorage : public HarnessHalStorage {
   }
 
  private:
-  static void countSidecar(const char* path) {
-    if (std::strcmp(path, "/.crosspoint/reading_pages.bin") == 0) ++fake::sidecarOpens;
+  // Counts a sidecar open; true when this open must fail.
+  static bool countSidecar(const char* path) {
+    if (std::strcmp(path, "/.crosspoint/reading_pages.bin") != 0) return false;
+    ++fake::sidecarOpens;
+    const bool fail = fake::failSidecarOpen;
+    fake::failSidecarOpen = false;
+    return fail;
   }
 };
 

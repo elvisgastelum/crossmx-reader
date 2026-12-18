@@ -122,7 +122,9 @@ enum class UpdateResult : uint8_t { UNCHANGED, UPDATED, REBUILT, FAILED };
 // On FAILED the file holds the last complete write: the old cache, or an earlier
 // batch of this update with its own offset. Blocks for the SD reads and writes.
 // A rebuild reads the whole log once and the page sidecar about twice, through
-// PageSidecar::Cursor; an update calls PageSidecar::find once per new session.
+// PageSidecar::Cursor, unless the clock went back more than Cursor::MAX_RUNS
+// times (see PageSidecar::Cursor). An update calls PageSidecar::find once per
+// new session.
 // Must not run while a reader can flush a session: the cursor does not see
 // sidecar records appended after a rebuild starts.
 UpdateResult update();

@@ -155,6 +155,7 @@ class StatsCacheTest : public ::testing::Test {
     fake::failReplace = false;
     fake::sidecarOpens = 0;
     fake::sidecarBytesRead = 0;
+    fake::failSidecarOpen = false;
   }
 };
 
@@ -554,6 +555,24 @@ TEST_F(StatsCacheTest, RebuildOpensTheSidecarOnce) {
   // may overshoot by one 16-record chunk (96 bytes).
   const size_t fileSize = fake::contents(PageSidecar::PATH).size();
   EXPECT_LE(fake::sidecarBytesRead, 2 * fileSize + 2 * 96) << "file size " << fileSize;
+  EXPECT_EQ(expected, loaded()->pages);
+  expectMatchesLog(true, TODAY);
+}
+
+TEST_F(StatsCacheTest, FailedSidecarOpenInRebuildFallsBackToFind) {
+  uint32_t expected = 0;
+  for (int i = 0; i < 3; i++) {
+    Line l;
+    l.start = at(TODAY - 3 + i, 9);
+    append(l);
+    ASSERT_TRUE(PageSidecar::append(l.start, static_cast<uint16_t>(4 + i)));
+    expected += 4 + i;
+  }
+  fake::sidecarOpens = 0;
+  fake::failSidecarOpen = true;
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  // The cursor's open fails, so each of the 3 sessions calls find().
+  EXPECT_EQ(4, fake::sidecarOpens);
   EXPECT_EQ(expected, loaded()->pages);
   expectMatchesLog(true, TODAY);
 }
