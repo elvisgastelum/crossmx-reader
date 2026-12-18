@@ -47,10 +47,12 @@ const char* styleName(const Style style) {
   switch (style) {
     case Style::Full:
       return tr(STR_RS_SLEEP_FULL);
-    case Style::Band:
+    case Style::CoverBand:
       return tr(STR_RS_SLEEP_BAND);
+    case Style::CustomBand:
+      return tr(STR_RS_SLEEP_CUSTOM_BAND);
     default:
-      return tr(STR_RS_SLEEP_OFF);
+      return "";
   }
 }
 

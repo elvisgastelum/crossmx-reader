@@ -15,8 +15,8 @@
 #include "builtinFonts/ubuntu_8_regular.h"
 #include "readingstats/ui/SleepStyleBand.h"
 
-// What the band of the Cover + band sleep screen shows per clock, book and
-// cover case, through fillSleepBand() and the real strings.
+// What the band of the band sleep screens (cover or custom image) shows per
+// clock, book and image case, through fillSleepBand() and the real strings.
 
 namespace {
 
@@ -121,10 +121,27 @@ TEST_F(SleepBandTest, NoBookShowsNoBookInProgressAlone) {
 TEST_F(SleepBandTest, NoCoverShowsNoCoverAlone) {
   const auto summary = sampleSummary();
   SleepBand band = fill(*summary, true, kToday, true, 64);
-  readingstats::setSleepBandNoCover(band);
+  readingstats::setSleepBandNoImage(band, readingstats::SleepBandImage::Cover);
   EXPECT_STREQ(tr(STR_RS_SLEEP_NO_COVER), band.message);
   EXPECT_STREQ("", band.dateLine);
   EXPECT_EQ(0, band.cellCount);
+}
+
+TEST_F(SleepBandTest, NoCustomImageShowsNoImageAlone) {
+  const auto summary = sampleSummary();
+  SleepBand band = fill(*summary, true, kToday, true, -1);
+  readingstats::setSleepBandNoImage(band, readingstats::SleepBandImage::Custom);
+  EXPECT_STREQ(tr(STR_RS_SLEEP_NO_IMAGE), band.message);
+  EXPECT_STREQ("", band.dateLine);
+  EXPECT_EQ(0, band.cellCount);
+}
+
+TEST_F(SleepBandTest, CustomImageWithoutABookShowsTodayAndStreak) {
+  // Custom + band shows figures without an open book; it has no book percent.
+  const auto summary = sampleSummary();
+  const SleepBand band = fill(*summary, true, kToday, true, -1);
+  EXPECT_EQ(nullptr, band.message);
+  EXPECT_EQ((std::vector<std::string>{"42m", "7"}), values(band));
 }
 
 TEST_F(SleepBandTest, NothingToShowShowsSleeping) {
@@ -200,7 +217,8 @@ TEST_F(SleepBandTest, SpanishAndEnglishTextFitsTheBand) {
         EXPECT_LE(width(small, band.cells[i].label), kCellText) << band.cells[i].label;
       }
     }
-    for (const char* message : {tr(STR_RS_SLEEP_NO_BOOK), tr(STR_RS_SLEEP_NO_COVER), tr(STR_SLEEPING)}) {
+    for (const char* message :
+         {tr(STR_RS_SLEEP_NO_BOOK), tr(STR_RS_SLEEP_NO_COVER), tr(STR_RS_SLEEP_NO_IMAGE), tr(STR_SLEEPING)}) {
       EXPECT_LE(wrappedLines(ui10, message, kLineWidth), 3) << message;
     }
   }

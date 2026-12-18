@@ -799,17 +799,29 @@ void SleepActivity::onEnter() {
   if (gpio.isUsbConnected()) display.refreshVcom();
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Stats on Sleep Screen replaces the modes below; Off, or a page that
-  // cannot be drawn, keeps them.
-  switch (readingstats::SleepStats::load()) {
+  // A stats style (Display > Sleep Screen) replaces the modes below; Off, or a
+  // page that cannot be drawn, keeps them.
+  const auto statsStyle = readingstats::SleepStats::load();
+  switch (statsStyle) {
     case readingstats::SleepStats::Style::Full:
       if (readingstats::drawSleepStyleFull(renderer, [this] { renderBlankSleepScreen(); })) {
         return renderer.displayBuffer(kSleepClean);
       }
       break;
-    case readingstats::SleepStats::Style::Band: {
+    case readingstats::SleepStats::Style::CoverBand:
+    case readingstats::SleepStats::Style::CustomBand: {
+      const bool cover = statsStyle == readingstats::SleepStats::Style::CoverBand;
       const auto band = readingstats::drawSleepStyleBand(
-          renderer, APP_STATE.openEpubPath, [this] { renderCoverSleepScreen(); }, [this] { renderBlankSleepScreen(); });
+          renderer, cover ? readingstats::SleepBandImage::Cover : readingstats::SleepBandImage::Custom,
+          APP_STATE.openEpubPath,
+          [this, cover] {
+            if (cover) {
+              renderCoverSleepScreen();
+            } else {
+              renderCustomSleepScreen();
+            }
+          },
+          [this] { renderBlankSleepScreen(); });
       if (band == readingstats::SleepBandResult::Shown) return;
       if (band == readingstats::SleepBandResult::Drawn) return renderer.displayBuffer(kSleepClean);
       break;
@@ -899,6 +911,10 @@ void SleepActivity::renderCustomSleepScreen() const {
     if (renderCustomSleepBmp(selectedPath)) return;
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Custom + band: without an image only clean to white; the band page follows.
+  if (readingstats::sleepBandActive()) return renderBlankSleepScreen();
+#endif
   renderDefaultSleepScreen();
 }
 
@@ -961,7 +977,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
   }
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Cover + band: the band goes into the frame before any refresh.
+  // Band styles: the band goes into the frame before any refresh.
   readingstats::drawSleepBand(renderer);
 #endif
 
@@ -1019,7 +1035,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
         break;
       }
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-      // Cover + band: no gray in the band.
+      // Band styles: no gray in the band.
       readingstats::drawSleepBandPlane(renderer, absolute);
 #endif
       if (plane == GfxRenderer::GRAYSCALE_LSB)
