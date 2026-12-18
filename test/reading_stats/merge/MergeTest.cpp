@@ -6,9 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <fstream>
 #include <memory>
-#include <sstream>
 #include <string>
 
 #include "FinishedBooksRows.h"
@@ -32,39 +30,6 @@ constexpr int64_t kDayZeroUnix = 946684800;
 // Noon UTC of a day number, as the server sends times.
 uint32_t unixOf(const int32_t day) {
   return static_cast<uint32_t>(kDayZeroUnix + int64_t{day} * kDaySeconds + kDaySeconds / 2);
-}
-
-std::string fixture(const std::string& name) {
-  std::ifstream in(std::string(RS_FIXTURES) + "/" + name, std::ios::binary);
-  std::ostringstream body;
-  body << in.rdbuf();
-  return body.str();
-}
-
-// A local cache Summary with the given reading days (ascending).
-std::unique_ptr<StatsCache::Summary> localWith(std::initializer_list<int32_t> days) {
-  auto summary = std::make_unique<StatsCache::Summary>();
-  for (const int32_t d : days) {
-    summary->days[summary->dayCount] = static_cast<uint16_t>(d);
-    summary->daySeconds[summary->dayCount] = 600;
-    summary->dayCount++;
-  }
-  summary->readingDays = summary->dayCount;
-  summary->sessions = summary->dayCount;
-  return summary;
-}
-
-void setServerDay(statsParsers::Overview& overview, const int32_t day) {
-  const uint32_t back = static_cast<uint32_t>(overview.anchorDay - day);
-  overview.history[back / 8] |= static_cast<uint8_t>(1u << (back % 8));
-}
-
-statsParsers::Overview overviewAt(const int32_t anchor) {
-  statsParsers::Overview overview{};
-  overview.anchorDay = anchor;
-  overview.days = statsParsers::MAX_OVERVIEW_DAYS;
-  overview.historyBytes = statsParsers::OVERVIEW_HISTORY_BYTES;
-  return overview;
 }
 
 StatsCache::Book localBook(const char* doc, const bool finished, const int32_t firstDay, const int32_t finishDay,
@@ -117,124 +82,6 @@ class StatsMergeTest : public ::testing::Test {
     I18N.setLanguage(Language::EN);
   }
 };
-
-// ---- Reading Rhythm ----
-
-TEST_F(StatsMergeTest, RhythmBucketsIncludeTheX4Snapshot) {
-  // The server sums every device's counters/global snapshot: here the X4 fixture and this
-  // device's last upload. This device read one more evening session since that Refresh.
-  JsonDocument x4;
-  ASSERT_FALSE(deserializeJson(x4, fixture("put/counters_global_x4.json")));
-  const uint32_t uploaded[4] = {0, 0, 1800, 0};
-  statsParsers::Summary summary{};
-  for (size_t i = 0; i < 4; i++) summary.tod[i] = x4["tod"][i].as<uint32_t>() + uploaded[i];
-  for (size_t i = 0; i < 7; i++) summary.dow[i] = x4["dow"][i].as<uint32_t>();
-  summary.dow[3] += 1800;
-  const statsParsers::Overview overview = overviewAt(kToday);
-
-  auto local = localWith({kToday});
-  StatsMath::ScreenDays days;
-  days.tod[StatsMath::EVENING] = 1800 + 900;
-  days.dow[3] = 1800 + 900;
-  uint32_t readingDays = 0;
-  EXPECT_EQ(StatsMerge::Scope::ALL_DEVICES,
-            StatsMerge::mergeRhythm(*local, kToday, &summary, &overview, days, readingDays));
-
-  // X4 morning and afternoon come in; evening is this device's newer local figure, not a sum.
-  EXPECT_EQ(600u, days.tod[StatsMath::MORNING]);
-  EXPECT_EQ(1200u, days.tod[StatsMath::AFTERNOON]);
-  EXPECT_EQ(2700u, days.tod[StatsMath::EVENING]);
-  EXPECT_EQ(0u, days.tod[StatsMath::NIGHT]);
-  EXPECT_EQ(600u, days.dow[5]);
-  EXPECT_EQ(1500u, days.dow[6]);
-  EXPECT_EQ(2700u, days.dow[3]);
-}
-
-TEST_F(StatsMergeTest, RhythmNeverCountsThisDeviceTwice) {
-  // Only this device uploaded: the server holds exactly the local figures.
-  auto local = localWith({kToday - 2, kToday - 1, kToday});
-  StatsMath::ScreenDays days;
-  days.tod[StatsMath::MORNING] = 1800;
-  days.dow[3] = 1800;
-  days.currentStreak = 3;
-  days.longestStreak = 3;
-  statsParsers::Summary summary{};
-  summary.tod[StatsMath::MORNING] = 1800;
-  summary.dow[3] = 1800;
-  statsParsers::Overview overview = overviewAt(kToday);
-  for (int32_t d = kToday - 2; d <= kToday; d++) setServerDay(overview, d);
-  overview.readingDays = 3;
-  overview.currentStreak = 3;
-  overview.longestStreak = 3;
-
-  uint32_t readingDays = 0;
-  StatsMerge::mergeRhythm(*local, kToday, &summary, &overview, days, readingDays);
-  EXPECT_EQ(1800u, days.tod[StatsMath::MORNING]);
-  EXPECT_EQ(1800u, days.dow[3]);
-  EXPECT_EQ(3u, days.currentStreak);
-  EXPECT_EQ(3u, days.longestStreak);
-  EXPECT_EQ(3u, readingDays);
-}
-
-TEST_F(StatsMergeTest, RhythmJoinsServerDaysIntoStreaksAndCalendar) {
-  // This device read three and two days ago; another device read yesterday and today.
-  auto local = localWith({kToday - 3, kToday - 2});
-  StatsMath::ScreenDays days;
-  days.longestStreak = 2;
-  statsParsers::Summary summary{};
-  statsParsers::Overview overview = overviewAt(kToday);
-  setServerDay(overview, kToday - 1);
-  setServerDay(overview, kToday);
-  overview.readingDays = 2;
-  overview.currentStreak = 2;
-  overview.longestStreak = 2;
-
-  uint32_t readingDays = 0;
-  StatsMerge::mergeRhythm(*local, kToday, &summary, &overview, days, readingDays);
-  EXPECT_EQ(4u, days.currentStreak);
-  EXPECT_EQ(4u, days.longestStreak);
-  EXPECT_EQ(4u, readingDays);
-  const int8_t todayCell = static_cast<int8_t>(StatsMath::CALENDAR_DAYS - 7 + StatsMath::weekday(kToday));
-  EXPECT_EQ(1, days.calendar[todayCell]);
-  EXPECT_EQ(1, days.calendar[todayCell - 1]);
-  EXPECT_EQ(0, days.calendar[todayCell - 4]);
-}
-
-TEST_F(StatsMergeTest, RhythmKeepsTheServerLongestStreakBeyondItsWindow) {
-  auto local = localWith({kToday});
-  StatsMath::ScreenDays days;
-  days.currentStreak = 1;
-  days.longestStreak = 1;
-  statsParsers::Summary summary{};
-  statsParsers::Overview overview = overviewAt(kToday - 1);
-  overview.readingDays = 400;
-  overview.currentStreak = 9;  // ended yesterday by the server's day: not today's run
-  overview.longestStreak = 30;
-
-  uint32_t readingDays = 0;
-  StatsMerge::mergeRhythm(*local, kToday, &summary, &overview, days, readingDays);
-  EXPECT_EQ(1u, days.currentStreak);
-  EXPECT_EQ(30u, days.longestStreak);
-  EXPECT_EQ(400u, readingDays);
-}
-
-TEST_F(StatsMergeTest, RhythmWithAMissingSectionStaysLocal) {
-  auto local = localWith({kToday});
-  statsParsers::Summary summary{};
-  summary.tod[StatsMath::MORNING] = 5000;
-  const statsParsers::Overview overview = overviewAt(kToday);
-  StatsMath::ScreenDays days;
-  days.tod[StatsMath::EVENING] = 600;
-  uint32_t readingDays = 0;
-
-  EXPECT_EQ(StatsMerge::Scope::THIS_DEVICE,
-            StatsMerge::mergeRhythm(*local, kToday, &summary, nullptr, days, readingDays));
-  EXPECT_EQ(StatsMerge::Scope::THIS_DEVICE,
-            StatsMerge::mergeRhythm(*local, kToday, nullptr, &overview, days, readingDays));
-  EXPECT_EQ(0u, days.tod[StatsMath::MORNING]);
-  EXPECT_EQ(600u, days.tod[StatsMath::EVENING]);
-  EXPECT_EQ(1u, readingDays);
-}
 
 TEST_F(StatsMergeTest, ScopeTexts) {
   EXPECT_STREQ("All Devices", StatsMerge::scopeText(StatsMerge::Scope::ALL_DEVICES));

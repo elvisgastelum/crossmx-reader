@@ -13,8 +13,8 @@
 // does not fit PagedStatsView or BarChart, so this activity draws it on the last
 // page; a placeholder item taller than any page reserves that page in the view.
 // Needs a clock chip: without one the screen shows only the clock note.
-// With the summary and overview in the server cache it shows all devices
-// (StatsMerge); a line at the top states the scope.
+// With the summary in the server cache it shows this device plus every other
+// device (StatsSource); a line at the top states the scope.
 class RhythmActivity final : public Activity {
  public:
   // nullptr when out of memory.

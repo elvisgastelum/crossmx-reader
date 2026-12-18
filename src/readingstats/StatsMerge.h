@@ -8,43 +8,33 @@
 
 #include "StatsCache.h"
 #include "StatsMath.h"
+#include "StatsSource.h"
 #include "sync/StatsParsers.h"
 #include "sync/StatsPull.h"
 #include "ui/FinishedBooksRows.h"
 
-// Merges this device's stats cache with the server data cache (StatsPull) for Reading
-// Rhythm, Finished Books and Book Stats. Those screens never use the network.
+// Merges this device's stats cache with the server data cache (StatsPull) for Finished Books
+// and Book Stats. Those screens never use the network. Reading Rhythm reads StatsSource, which
+// adds other devices to the local figures instead.
 //
 // The server figures already hold this device's uploads, but only up to the last Refresh.
-// So a merged figure is never local + server: it is the larger of the two, per bucket,
-// week or book, and day sets are joined. Each result is at most the true account figure
+// So a merged figure is never local + server: it is the larger of the two, per week or
+// book, and day sets are joined. Each result is at most the true account figure
 // and at least this device's own. The one addition is this device's undated time (sessions
 // that started before 2000-01-01): the upload never sends it (ReadingSessionLog.cpp), so it
 // is added to the server's per-book time.
 //
 // A screen merges only when every section it needs is cached; otherwise it shows the local
-// data unchanged and its scope is this device. Rhythm needs the summary and the overview;
-// Finished Books and Book Stats need the whole activity. The parser keeps MAX_ACTIVITY_BOOKS (32)
-// books, so an account with more books on the server stays this device only on these two
-// screens: a cut list would leave books out under "All Devices". Finished means the 100% rule on both sides: the local
-// finish, or the server's progress percentage at 100%. The server's own finished counts
+// data unchanged and its scope is this device. Finished Books and Book Stats need the whole
+// activity. The parser keeps MAX_ACTIVITY_BOOKS (32) books, so an account with more books on
+// the server stays this device only on these two screens: a cut list would leave books out
+// under "All Devices". Finished means the 100% rule on both sides: the local finish, or the
+// server's progress percentage at 100%. The server's own finished counts
 // (books_finished, finished_at alone) are never used.
 namespace StatsMerge {
 
-enum class Scope : uint8_t { THIS_DEVICE, ALL_DEVICES };
-
-// tr() text of the scope line each screen shows.
-const char* scopeText(Scope scope);
-
-// ---- Reading Rhythm ----
-
-// Merges the summary's time-of-day and weekday seconds and the overview's day history
-// into days, which StatsCache::Summary::screenDays filled. local gives this device's
-// reading days. today: StatsMath::today(), not NO_DAY. readingDays receives the merged
-// count. Without both server sections, days stays as it was, readingDays is the local
-// count, and the result is THIS_DEVICE.
-Scope mergeRhythm(const StatsCache::Summary& local, int32_t today, const statsParsers::Summary* summary,
-                  const statsParsers::Overview* overview, StatsMath::ScreenDays& days, uint32_t& readingDays);
+using Scope = StatsSource::Scope;
+using StatsSource::scopeText;
 
 // ---- Finished Books and Book Stats ----
 
