@@ -8,16 +8,18 @@
 #include <functional>
 #include <string>
 
+#include "SleepStyleFull.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/StatsCache.h"
+#include "readingstats/StatsMath.h"
 
 class GfxRenderer;
 
 namespace readingstats {
 
-// Text of the Cover + band sleep screen (design preview 4-extras.html, style B):
-// a white band at the bottom of the book cover. Labels point at translations;
-// values are copies.
+// Text of the band sleep screens (design preview 4-extras.html, style B): a
+// white band at the bottom of the book cover or the custom sleep image. Labels
+// point at translations; values are copies.
 struct SleepBand {
   static constexpr uint8_t kMaxCells = 3;
 
@@ -30,28 +32,40 @@ struct SleepBand {
   char dateLine[SleepStats::FullPage::kTextBytes] = {};  // "Today · December 18, 2026"
   Cell cells[kMaxCells];
   uint8_t cellCount = 0;  // today, streak, book %
-  // Shown alone instead of the date and cells: no book, no cover, or nothing to show.
+  // Shown alone instead of the date and cells: no book, no image, or nothing to show.
   const char* message = nullptr;
 };
 
+// What the band is drawn over.
+enum class SleepBandImage : uint8_t { Cover, Custom };
+
 // Fills band from the stats cache. hasClockChip and today as in fillFullPage().
-// hasBook: a book is open, so its cover is drawn. bookProgress: 0-100, or -1
-// when unknown. scratch holds the Full page figures the band reuses.
+// showFigures: false shows only STR_RS_SLEEP_NO_BOOK (Cover + band without an
+// open book); the custom image needs no book. bookProgress: 0-100, or -1 when
+// unknown or no book is open. scratch holds the Full page figures the band reuses.
+// days: the StatsSource figures (all devices when cached) for today, streak and
+// the Full page; nullptr keeps this device's figures from summary.
 inline void fillSleepBand(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today,
-                          const bool hasBook, const int bookProgress, SleepStats::FullPage& scratch, SleepBand& band) {
+                          const bool showFigures, const int bookProgress, SleepStats::FullPage& scratch,
+                          SleepBand& band, const StatsMath::ScreenDays* days = nullptr) {
   band = SleepBand{};
-  if (!hasBook) {
+  if (!showFigures) {
     band.message = tr(STR_RS_SLEEP_NO_BOOK);
     return;
   }
   SleepStats::fillFullPage(summary, hasClockChip, today, nullptr, -1, scratch);
-  StatsMath::ScreenDays days;
-  if (scratch.dated && summary.screenDays(hasClockChip, today, days)) {
+  StatsMath::ScreenDays localDays;
+  if (days != nullptr) {
+    applySleepDays(*days, scratch);
+  } else if (scratch.dated && summary.screenDays(hasClockChip, today, localDays)) {
+    days = &localDays;
+  }
+  if (scratch.dated && days != nullptr) {
     snprintf(band.dateLine, sizeof(band.dateLine), "%s", scratch.todayLabel);
     snprintf(band.cells[band.cellCount].value, sizeof(band.cells[0].value), "%s", scratch.todayValue);
     band.cells[band.cellCount++].label = tr(STR_RS_TODAY_SHORT);
     snprintf(band.cells[band.cellCount].value, sizeof(band.cells[0].value), "%u",
-             static_cast<unsigned>(days.currentStreak));
+             static_cast<unsigned>(days->currentStreak));
     band.cells[band.cellCount++].label = tr(STR_RS_CURRENT_STREAK);
   }
   if (bookProgress >= 0) {
@@ -62,11 +76,11 @@ inline void fillSleepBand(const StatsCache::Summary& summary, const bool hasCloc
   if (band.cellCount == 0) band.message = tr(STR_SLEEPING);
 }
 
-// The open book has no cover to draw: the band says so instead of its figures.
-inline void setSleepBandNoCover(SleepBand& band) {
+// No cover or custom image to draw: the band says so instead of its figures.
+inline void setSleepBandNoImage(SleepBand& band, const SleepBandImage image) {
   band.dateLine[0] = '\0';
   band.cellCount = 0;
-  band.message = tr(STR_RS_SLEEP_NO_COVER);
+  band.message = image == SleepBandImage::Cover ? tr(STR_RS_SLEEP_NO_COVER) : tr(STR_RS_SLEEP_NO_IMAGE);
 }
 
 enum class SleepBandResult : uint8_t {
@@ -75,14 +89,15 @@ enum class SleepBandResult : uint8_t {
   Drawn,   // a white page with the band is in the framebuffer: the caller shows it
 };
 
-// Cover + band sleep screen, in portrait. Reads the stats first and returns
-// Failed, before anything is shown, when they cannot be read or memory is
-// short. With a book, drawCover (upstream renderCoverSleepScreen) draws and
-// shows the cover while the band is active, so the hooks below add the band.
-// Without a cover, renderCoverSleepScreen only cleans to white (hook) and the
-// band page follows. Without a book, cleanScreen cleans to white first.
-SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const std::string& bookPath,
-                                   const std::function<void()>& drawCover, const std::function<void()>& cleanScreen);
+// Cover + band or Custom + band sleep screen, in portrait. Reads the stats
+// first and returns Failed, before anything is shown, when they cannot be read
+// or memory is short. drawImage (upstream renderCoverSleepScreen or
+// renderCustomSleepScreen) draws and shows the image while the band is active,
+// so the hooks below add the band. Without an image, both only clean to white
+// (hooks) and the band page follows. The cover needs an open book: without
+// one, cleanScreen cleans to white first.
+SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, SleepBandImage image, const std::string& bookPath,
+                                   const std::function<void()>& drawImage, const std::function<void()>& cleanScreen);
 
 // Hooks in upstream SleepActivity; each does nothing unless the band is active.
 bool sleepBandActive();

@@ -1,0 +1,65 @@
+{
+  "items": [
+    {
+      "device_id": "A1B2C3D4",
+      "document": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "title": "Kokoro",
+      "author": null,
+      "filename": "kokoro.epub",
+      "language": "ja",
+      "updated_at": 1761300000,
+      "stats": {
+        "v": 5,
+        "sessions": 9,
+        "seconds": 8400,
+        "pages": 310,
+        "completed": false,
+        "avg_fwd": 12,
+        "pace_n": 250,
+        "eta": 5400,
+        "start_manual": false,
+        "finish_manual": false,
+        "start_date": 1751000000,
+        "finished_date": 0,
+        "tod": [0, 3000, 4000, 1400],
+        "dow": [0, 0, 1200, 0, 2000, 3000, 2200],
+        "daily": [
+          {"date": "2026-10-23", "seconds": 900},
+          {"date": "2026-10-22", "seconds": 1500},
+          {"date": "2026-10-14", "seconds": 600},
+          {"date": "2026-08-31", "seconds": 300},
+          {"date": "2026-08-24", "seconds": 200},
+          {"date": "2026-10-30", "seconds": 0},
+          {"date": "2026-13-01", "seconds": 700}
+        ]
+      }
+    },
+    {
+      "device_id": "A1B2C3D4",
+      "document": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+      "title": "Botchan",
+      "author": "Natsume Soseki",
+      "filename": "botchan.epub",
+      "language": "ja",
+      "updated_at": 1761300050,
+      "stats": {
+        "v": 5,
+        "sessions": 3,
+        "seconds": 1200,
+        "pages": 80,
+        "completed": false,
+        "avg_fwd": 10,
+        "pace_n": 60,
+        "eta": 0,
+        "start_manual": false,
+        "finish_manual": false,
+        "start_date": 1760000000,
+        "finished_date": 0,
+        "tod": [0, 0, 1200, 0],
+        "dow": [0, 0, 0, 0, 1200, 0, 0]
+      }
+    }
+  ],
+  "next": "b2c3d4e5f60718293a4b5c6d7e8f90a1:A1B2C3D4",
+  "until": 1761300100
+}

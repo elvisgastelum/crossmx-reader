@@ -1,16 +1,22 @@
 # Sleep hooks
 
-Stats on Sleep Screen (RST-27, Cover + band in RST-29). The choice is stored by
-`src/readingstats/SleepStats.h` in its own file, so the upstream Sleep Screen
-setting is never changed.
+Stats styles of the sleep screen (RST-27, Cover + band in RST-29, Custom +
+band and the move to Display > Sleep Screen in RST-46, and "Set as sleep
+screen" keeps statistics in RST-49, see [settings.md](settings.md)). The
+style is stored by
+`src/readingstats/SleepStats.h` in its own file, so upstream `sleepScreen`
+keeps its values 0..8.
 
 | File | Line | Why |
 | --- | --- | --- |
-| src/activities/boot_sleep/SleepActivity.cpp | 35 | Includes the sleep-stats choice, the Full stats page and the Cover + band style. |
+| src/activities/boot_sleep/SleepActivity.cpp | 35 | Includes the sleep-stats style, the Full stats page and the band styles. |
 | src/activities/boot_sleep/SleepActivity.cpp | 801 | Draws the chosen stats page instead of the Sleep Screen mode; Off keeps the upstream mode. |
-| src/activities/boot_sleep/SleepActivity.cpp | 963 | Cover + band: draws the band into the B/W cover frame before any refresh. |
-| src/activities/boot_sleep/SleepActivity.cpp | 1021 | Cover + band: keeps the band black and white in each gray-plane pass. |
-| src/activities/boot_sleep/SleepActivity.cpp | 1154 | Cover + band: without a cover, only cleans to white so the band page follows. |
+| src/activities/boot_sleep/SleepActivity.cpp | 914 | Custom + band: without a custom image, only cleans to white so the band page follows. |
+| src/activities/boot_sleep/SleepActivity.cpp | 979 | Band styles: draw the band into the B/W image frame before any refresh. |
+| src/activities/boot_sleep/SleepActivity.cpp | 1037 | Band styles: keep the band black and white in each gray-plane pass. |
+| src/activities/boot_sleep/SleepActivity.cpp | 1170 | Cover + band: without a cover, only cleans to white so the band page follows. |
+| src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
+| src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
 ## Order in `SleepActivity::onEnter`
 
@@ -23,12 +29,14 @@ the upstream modes, the page is drawn after a clean to white
 
 A new style adds its `case` to the hook's `switch`.
 
-## Cover + band
+## Cover + band and Custom + band
 
-The style draws the cover through upstream `renderCoverSleepScreen`, not a
-copy. While it runs, the band is active and three hooks add it:
+Cover + band draws the cover through upstream `renderCoverSleepScreen`, and
+Custom + band draws the custom image through upstream
+`renderCustomSleepScreen`, not copies. While they run, the band is active and
+these hooks add it:
 
-- `renderBitmapSleepScreen` draws the band into the B/W frame after the cover
+- `renderBitmapSleepScreen` draws the band into the B/W frame after the image
   (and after the inverted filter), so the clean to white and the single page
   refresh stay upstream's.
 - In each gray-plane pass the band is drawn again: absolute planes hold gray
@@ -39,26 +47,50 @@ copy. While it runs, the band is active and three hooks add it:
   band saying `STR_RS_SLEEP_NO_COVER`. A book that cannot be loaded gets the
   same text, as there is no string for it. A cover file that fails while it is
   drawn is shown half drawn first, then the same page: two refreshes, rare.
+- `renderCustomSleepScreen` without a usable image (no `/sleep.bmp`, nothing in
+  `/.sleep` or `/sleep`) only cleans to white instead of drawing the default
+  screen. The band page follows, saying `STR_RS_SLEEP_NO_IMAGE`.
 
-Without an open book the cover is not tried: the screen is cleaned to white and
-the band says `STR_RS_SLEEP_NO_BOOK`. Without a clock the band hides today and
-the streak and shows only the book percent; with no figure at all it shows
-`STR_SLEEPING`. The transparent Sleep Screen modes return before the hook, so
-the band never meets the overlay gray passes. The band covers the bottom of the
-cover: the cover keeps upstream's placement.
+Custom + band needs no book: without one the band shows today and the streak,
+with no book percent. Without an open book Cover + band does not try the cover:
+the screen is cleaned to white and the band says `STR_RS_SLEEP_NO_BOOK`.
+Without a clock the band hides today and the streak and shows only the book
+percent; with no figure at all it shows `STR_SLEEPING`. The transparent Sleep
+Screen modes return before the hook, so the band never meets the overlay gray
+passes. The band covers the bottom of the image: the image keeps upstream's
+placement.
+
+## Set as sleep screen
+
+The file browser's "Set as sleep screen" sets upstream `sleepScreen` to Custom,
+but the stats style is stored apart. With Statistics or Cover + Statistics
+chosen, the picked image would never show. RST-49 adds one hook before the
+upstream line: `SleepStats::keepStatsWithSleepImage()` stores Custom + band
+when Statistics or Cover + Statistics shows, so the image shows with the band.
+
+Custom + Statistics stays. Every other option becomes plain Custom, as
+upstream. A style left under Quick Resume or a transparent mode (the web
+settings page does not clear it) is cleared, so the image shows. The hook is
+skipped where upstream leaves `sleepScreen` alone: a BMP or PNG picked in a
+transparent mode. The mapping is `SleepStats::styleForSleepImage()`.
+
+The style is written only when it changes. When that write fails, the old
+style stays and the stats page may still show. Flag-off builds keep upstream's
+line only.
 
 ## Cost
 
-Both styles run `StatsCache::update()` first, so today's figure includes
+Every style runs `StatsCache::update()` first, so today's figure includes
 the session just flushed. That usually reads only the new log lines. When the
 cache must be rebuilt (missing, other version, log replaced), it reads the
-whole log, and sleep waits for it once. Cover + band frees the stats summary
-(about 4.5 KB) before the cover is decoded and keeps only the band text (under
-200 bytes) until the cover is shown.
+whole log, and sleep waits for it once. The band styles free the stats summary
+(about 4.5 KB) before the image is decoded and keep only the band text (under
+200 bytes) until the image is shown.
 
 ## Choice file
 
 `/.crosspoint/reading_stats_sleep.bin`, 2 bytes: version (`1`), then the style
-(`0` Off, `1` Full, `2` Cover + band). A missing or short file, another version
-or an unknown style reads as Off. Style numbers are stored, so they are never
-renumbered.
+(`0` Off, `1` Full, `2` Cover + band, `3` Custom + band). A missing or short
+file, another version or an unknown style reads as Off. Style numbers are
+stored, so they are never renumbered. RST-46 appended `3` and kept version `1`:
+the layout did not change, and an older build reads `3` as Off.

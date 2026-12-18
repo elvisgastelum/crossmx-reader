@@ -3,11 +3,13 @@
 
 #include <cstdlib>
 #include <ctime>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "AllDevicesActivity.h"
 #include "EpdFont.h"
+#include "StatsCache.h"
 #include "builtinFonts/ubuntu_12_bold.h"
 #include "builtinFonts/ubuntu_12_regular.h"
 
@@ -136,7 +138,6 @@ class AllDevicesTest : public ::testing::Test {
     data.overview = &overview;
     data.finished = countFinished(&activity, finished::yearOfDay(kToday));
     data.today = kToday;
-    data.thisDeviceId = "BBBB2222";
     return data;
   }
 
@@ -151,6 +152,7 @@ TEST_F(AllDevicesTest, OkWithClockShowsEverySectionInOrder) {
 
   EXPECT_EQ("", view.state);
   const std::vector<std::string> expected = {"Synced December 17, 2026 \xc2\xb7 2 devices",
+                                             "Not uploaded yet",
                                              "Today",
                                              "This Week",
                                              "Current Streak",
@@ -163,16 +165,13 @@ TEST_F(AllDevicesTest, OkWithClockShowsEverySectionInOrder) {
                                              "Books Finished",
                                              "Finished This Year",
                                              "Devices",
-                                             "X4 Pro (this device)",
-                                             "December 17, 2026",
-                                             "Kindle Fire",
-                                             "December 10, 2026"};
+                                             "This Device",
+                                             "Other Devices"};
   EXPECT_EQ(expected, view.labels());
   EXPECT_EQ("note", view.items[0].kind);
-  EXPECT_EQ("heading", view.items[5].kind);
-  EXPECT_EQ("heading", view.items[12].kind);
-  EXPECT_EQ("note", view.items[14].kind);
-  EXPECT_EQ("note", view.items[16].kind);
+  EXPECT_EQ("note", view.items[1].kind);
+  EXPECT_EQ("heading", view.items[6].kind);
+  EXPECT_EQ("heading", view.items[13].kind);
 
   EXPECT_EQ("58m", view.value("Today"));
   EXPECT_EQ("4h 10m", view.value("This Week"));
@@ -184,8 +183,6 @@ TEST_F(AllDevicesTest, OkWithClockShowsEverySectionInOrder) {
   EXPECT_EQ("18250", view.value("Pages Turned"));
   EXPECT_EQ("3", view.value("Books Finished"));
   EXPECT_EQ("1", view.value("Finished This Year"));
-  EXPECT_EQ("", view.value("X4 Pro (this device)"));
-  EXPECT_EQ("", view.value("Kindle Fire"));
 }
 
 TEST_F(AllDevicesTest, WithoutClockServerDayFiguresStillShow) {
@@ -245,7 +242,8 @@ TEST_F(AllDevicesTest, FailedRefreshWithCachedDataStartsWithTheStateNote) {
   EXPECT_EQ("note", view.items[0].kind);
   EXPECT_EQ(tr(STR_RS_SYNC_FAILED), view.items[0].label);
   EXPECT_EQ("note", view.items[1].kind);  // the Synced note
-  EXPECT_EQ("Today", view.items[2].label);
+  EXPECT_EQ("note", view.items[2].kind);  // the Uploaded note
+  EXPECT_EQ("Today", view.items[3].label);
   EXPECT_EQ("58m", view.value("Today"));
 }
 
@@ -254,12 +252,13 @@ TEST_F(AllDevicesTest, OnlyOverviewCachedHidesSummaryFigures) {
   data.summary = nullptr;
   const RecordingView view = fill(data);
 
-  const std::vector<std::string> expected = {"Today",        "This Week",      "Current Streak",    "Longest Streak",
-                                             "Totals",       "Total Time",     "Sessions",          "Reading Days",
-                                             "Pages Turned", "Books Finished", "Finished This Year"};
+  const std::vector<std::string> expected = {"Not uploaded yet", "Today",        "This Week",      "Current Streak",
+                                             "Longest Streak",   "Totals",       "Total Time",     "Sessions",
+                                             "Reading Days",     "Pages Turned", "Books Finished", "Finished This Year",
+                                             "Devices",          "This Device",  "Other Devices"};
   EXPECT_EQ(expected, view.labels());
-  EXPECT_EQ(0u, view.count("note"));
-  EXPECT_EQ(1u, view.count("heading"));
+  EXPECT_EQ(1u, view.count("note"));
+  EXPECT_EQ(2u, view.count("heading"));
   EXPECT_EQ("--", view.value("Total Time"));
   EXPECT_EQ("--", view.value("Sessions"));
   EXPECT_EQ("--", view.value("Pages Turned"));
@@ -281,35 +280,17 @@ TEST_F(AllDevicesTest, OnlySummaryCachedShowsItsStreaksWithoutDayRows) {
   EXPECT_EQ("30 days", view.value("Longest Streak"));
   EXPECT_EQ("120h 05m", view.value("Total Time"));
   EXPECT_EQ("412", view.value("Sessions"));
-  ASSERT_GE(view.items.size(), 4u);
+  ASSERT_GE(view.items.size(), 5u);
   EXPECT_EQ("note", view.items[0].kind);
-  EXPECT_EQ("Current Streak", view.items[1].label);
-  EXPECT_EQ("Totals", view.items[3].label);
+  EXPECT_EQ("note", view.items[1].kind);
+  EXPECT_EQ("Current Streak", view.items[2].label);
+  EXPECT_EQ("Totals", view.items[4].label);
 
   // A summary from another day: the current streak may have ended.
   summary.anchorDay = kToday - 1;
   const RecordingView stale = fill(data);
   EXPECT_EQ("--", stale.value("Current Streak"));
   EXPECT_EQ("30 days", stale.value("Longest Streak"));
-}
-
-TEST_F(AllDevicesTest, DuplicateIdOfThisDeviceIsListedOnce) {
-  summary = {};
-  summary.devicesTotal = 8;
-  summary.deviceCount = 8;
-  for (int i = 0; i < 8; i++) {
-    char name[16];
-    snprintf(name, sizeof(name), "Reader %d", i);
-    setDevice(summary.devices[i], i < 2 ? "SELF" : "other", name, noonOf(kToday));
-  }
-  AllDevicesData data = okData();
-  data.thisDeviceId = "self";
-  const RecordingView view = fill(data);
-
-  EXPECT_EQ("", view.value("Reader 0 (this device)"));
-  EXPECT_EQ("", view.value("Reader 1"));
-  EXPECT_EQ("<missing>", view.value("Reader 1 (this device)"));
-  EXPECT_LE(view.items.size(), static_cast<size_t>(PagedStatsView::kMaxItems));
 }
 
 TEST_F(AllDevicesTest, CountFinishedFollowsTheActivityList) {
@@ -365,50 +346,6 @@ TEST_F(AllDevicesTest, CurrentYearPrefersTheClockThenTheOverview) {
   EXPECT_EQ(0, currentYear(StatsMath::NO_DAY, &other));
 }
 
-TEST_F(AllDevicesTest, DeviceListIsCappedAndKeepsThisDeviceFirst) {
-  summary = {};
-  summary.devicesTotal = 8;
-  summary.deviceCount = 8;
-  for (int i = 0; i < 8; i++) {
-    char id[8], name[16];
-    snprintf(id, sizeof(id), "dev%d", i);
-    snprintf(name, sizeof(name), "Reader %d", i);
-    setDevice(summary.devices[i], id, name, noonOf(kToday - i));
-  }
-  AllDevicesData data = okData();
-  data.state = State::FAILED;  // worst case: one more note
-  data.thisDeviceId = "DEV7";  // last in the server list
-  const RecordingView view = fill(data);
-
-  size_t devicesAt = 0;
-  while (devicesAt < view.items.size() && view.items[devicesAt].label != "Devices") devicesAt++;
-  ASSERT_LT(devicesAt + 1, view.items.size());
-  EXPECT_EQ("Reader 7 (this device)", view.items[devicesAt + 1].label);
-  size_t deviceRows = 0;
-  for (size_t i = devicesAt + 1; i < view.items.size(); i++) deviceRows += view.items[i].kind == "row" ? 1 : 0;
-  EXPECT_EQ(static_cast<size_t>(kAllDevicesMaxDevices), deviceRows);
-  EXPECT_EQ("Reader 0", view.items[devicesAt + 3].label);
-  EXPECT_LE(view.items.size(), static_cast<size_t>(PagedStatsView::kMaxItems));
-}
-
-TEST_F(AllDevicesTest, DeviceWithoutNameUsesItsIdAndNoDateShowsDash) {
-  summary = {};
-  summary.devicesTotal = 2;
-  summary.deviceCount = 2;
-  setDevice(summary.devices[0], "abc123", "", noonOf(kToday));
-  setDevice(summary.devices[1], "def456", "Old Reader", 0);
-  AllDevicesData data = okData();
-  data.thisDeviceId = "not-listed";
-  const RecordingView view = fill(data);
-
-  EXPECT_EQ("", view.value("abc123"));
-  EXPECT_EQ("--", view.value("Old Reader"));
-  const std::vector<std::string> labels = view.labels();
-  ASSERT_GE(labels.size(), 4u);
-  const std::vector<std::string> tail(labels.end() - 3, labels.end());
-  EXPECT_EQ((std::vector<std::string>{"abc123", "December 17, 2026", "Old Reader"}), tail);
-}
-
 TEST_F(AllDevicesTest, ActionFollowsTheStateAndSettingsVisit) {
   using A = AllDevicesAction;
   for (const State precheck : {State::NOT_SET_UP, State::UNSUPPORTED}) {
@@ -427,7 +364,7 @@ TEST_F(AllDevicesTest, ActionFollowsTheStateAndSettingsVisit) {
     EXPECT_EQ(A::REFRESH, actionFor(shown, State::OK, true));
   }
 
-  EXPECT_STREQ(tr(STR_RS_ACTION_REFRESH), actionLabel(A::REFRESH));
+  EXPECT_STREQ(tr(STR_RS_ACTION_SYNC), actionLabel(A::REFRESH));
   EXPECT_STREQ(tr(STR_RS_ACTION_OPEN_SYNC_SETTINGS), actionLabel(A::OPEN_SYNC_SETTINGS));
   EXPECT_STREQ("", actionLabel(A::NONE));
 }
@@ -457,7 +394,6 @@ TEST_F(AllDevicesTest, SpanishAndEnglishTextFitsWithoutTruncation) {
   AllDevicesData data = okData();
   data.finished.total = 9999;
   data.finished.thisYear = 9999;
-  data.thisDeviceId = "BBBB2222";
 
   for (const Language language : {Language::ES, Language::EN}) {
     I18N.setLanguage(language);
@@ -475,10 +411,261 @@ TEST_F(AllDevicesTest, SpanishAndEnglishTextFitsWithoutTruncation) {
           EXPECT_LE(width(bold, item.label), kContentWidth) << item.label;
         }  // Notes are wrapped paragraphs, so they have no width limit.
       }
-      EXPECT_NE("<missing>",
-                view.value(language == Language::ES ? "X4 Pro (este dispositivo)" : "X4 Pro (this device)"));
+      EXPECT_NE("<missing>", view.value(tr(STR_RS_OTHER_DEVICES)));
     }
   }
+}
+
+// Unix time of a day number at the given local-time seconds into the day (TZ is UTC).
+constexpr uint32_t at(const int32_t day, const uint32_t secondsIntoDay) {
+  return static_cast<uint32_t>(946684800u + static_cast<uint32_t>(day) * 86400u + secondsIntoDay);
+}
+
+UploadState::LastUpload uploaded(const uint32_t when) { return {UploadState::Result::UPLOADED, when}; }
+
+TEST_F(AllDevicesTest, UploadStatusTextFollowsTheResult) {
+  char out[96];
+  formatUploadStatus(out, sizeof(out), {}, false);
+  EXPECT_STREQ("Not uploaded yet", out);
+  formatUploadStatus(out, sizeof(out), {UploadState::Result::FAILED, at(kToday, 100)}, false);
+  EXPECT_STREQ("Upload failed", out);
+
+  formatUploadStatus(out, sizeof(out), uploaded(at(kToday, 17 * 3600 + 7 * 60)), false);
+  EXPECT_STREQ("Uploaded December 17, 2026, 17:07", out);
+  formatUploadStatus(out, sizeof(out), uploaded(at(kToday, 17 * 3600 + 7 * 60)), true);
+  EXPECT_STREQ("Uploaded December 17, 2026, 5:07 PM", out);
+}
+
+TEST_F(AllDevicesTest, UploadStatusTwelveHourClockHandlesMidnightAndNoon) {
+  char out[96];
+  formatUploadStatus(out, sizeof(out), uploaded(at(kToday, 30 * 60)), true);
+  EXPECT_STREQ("Uploaded December 17, 2026, 12:30 AM", out);
+  formatUploadStatus(out, sizeof(out), uploaded(at(kToday, 12 * 3600)), true);
+  EXPECT_STREQ("Uploaded December 17, 2026, 12:00 PM", out);
+  formatUploadStatus(out, sizeof(out), uploaded(at(kToday, 30 * 60)), false);
+  EXPECT_STREQ("Uploaded December 17, 2026, 00:30", out);
+}
+
+TEST_F(AllDevicesTest, UploadStatusWithoutClockShowsDashes) {
+  char out[96];
+  formatUploadStatus(out, sizeof(out), uploaded(0), false);
+  EXPECT_STREQ("Uploaded --", out);
+}
+
+TEST_F(AllDevicesTest, UploadedNoteFollowsTheSyncedNote) {
+  AllDevicesData data = okData();
+  data.lastUpload = uploaded(at(kToday, 8 * 3600));
+  const RecordingView view = fill(data);
+  ASSERT_GE(view.items.size(), 3u);
+  EXPECT_EQ("note", view.items[0].kind);
+  EXPECT_EQ("note", view.items[1].kind);
+  EXPECT_EQ("Uploaded December 17, 2026, 08:00", view.items[1].label);
+  EXPECT_EQ("Today", view.items[2].label);
+
+  data.lastUpload = {UploadState::Result::FAILED, 0};
+  EXPECT_EQ("Upload failed", fill(data).items[1].label);
+}
+
+TEST_F(AllDevicesTest, OneDeviceUsesTheSingularSyncedNote) {
+  summary.devicesTotal = 1;
+  summary.deviceCount = 1;
+  const RecordingView view = fill(okData());
+  EXPECT_EQ("Synced December 17, 2026 \xc2\xb7 1 device", view.items[0].label);
+}
+
+class AllDevicesSourceTest : public AllDevicesTest {
+ protected:
+  AllDevicesSourceTest() {
+    source.scope = StatsSource::Scope::ALL_DEVICES;
+    source.seconds = 50u * 3600u;
+    source.sessions = 77;
+    source.pages = 999;
+    source.readingDays = 44;
+    source.hasDays = true;
+    source.days.todaySeconds = 10 * 60;
+    source.days.thisWeekSeconds = 2 * 3600 + 5 * 60;
+    source.days.currentStreak = 3;
+    source.days.longestStreak = 15;
+  }
+  AllDevicesData sourceData() {
+    AllDevicesData data = okData();
+    data.source = &source;
+    return data;
+  }
+  StatsSource::View source;
+};
+
+TEST_F(AllDevicesSourceTest, AllDevicesSourceReplacesDayRowsAndTotals) {
+  const RecordingView view = fill(sourceData());
+
+  EXPECT_EQ("10m", view.value("Today"));
+  EXPECT_EQ("2h 05m", view.value("This Week"));
+  EXPECT_EQ("3 days", view.value("Current Streak"));
+  EXPECT_EQ("15 days", view.value("Longest Streak"));
+  EXPECT_EQ("50h 00m", view.value("Total Time"));
+  EXPECT_EQ("77", view.value("Sessions"));
+  EXPECT_EQ("44", view.value("Reading Days"));
+  EXPECT_EQ("999", view.value("Pages Turned"));
+  // Not from the source: finished books and the device list.
+  EXPECT_EQ("3", view.value("Books Finished"));
+  EXPECT_EQ("--", view.value("This Device"));
+  EXPECT_EQ("--", view.value("Other Devices"));
+}
+
+TEST_F(AllDevicesSourceTest, SourceDayRowsHaveNoStaleDashes) {
+  AllDevicesData data = sourceData();
+  data.today = kToday + 1;  // the server overview is a day old
+  const RecordingView view = fill(data);
+  EXPECT_EQ("10m", view.value("Today"));
+  EXPECT_EQ("3 days", view.value("Current Streak"));
+}
+
+TEST_F(AllDevicesSourceTest, SourceWithoutPagesShowsADash) {
+  source.pages = 0;
+  EXPECT_EQ("--", fill(sourceData()).value("Pages Turned"));
+}
+
+TEST_F(AllDevicesSourceTest, ThisDeviceSourceFallsBackToServerFigures) {
+  source.scope = StatsSource::Scope::THIS_DEVICE;
+  const RecordingView view = fill(sourceData());
+  const RecordingView server = fill(okData());
+  EXPECT_EQ(server.labels(), view.labels());
+  for (const char* label : {"Today", "This Week", "Current Streak", "Longest Streak", "Total Time", "Sessions",
+                            "Reading Days", "Pages Turned"}) {
+    EXPECT_EQ(server.value(label), view.value(label)) << label;
+  }
+  EXPECT_EQ("120h 05m", view.value("Total Time"));
+}
+
+TEST_F(AllDevicesSourceTest, SourceWithoutDaysKeepsOverviewDayRowsAndSourceTotals) {
+  source.hasDays = false;
+  const RecordingView view = fill(sourceData());
+  EXPECT_EQ("58m", view.value("Today"));
+  EXPECT_EQ("4h 10m", view.value("This Week"));
+  EXPECT_EQ("9 days", view.value("Current Streak"));
+  EXPECT_EQ("21 days", view.value("Longest Streak"));
+  EXPECT_EQ("50h 00m", view.value("Total Time"));
+  EXPECT_EQ("77", view.value("Sessions"));
+  EXPECT_EQ("44", view.value("Reading Days"));
+}
+
+TEST_F(AllDevicesSourceTest, SourceTotalTimeIsClampedToTheDurationRange) {
+  source.seconds = uint64_t{UINT32_MAX} * 4;
+  const RecordingView view = fill(sourceData());
+  char expected[PagedStatsView::kValueBytes];
+  DateFormat::formatDuration(expected, sizeof(expected), UINT32_MAX);
+  EXPECT_EQ(expected, view.value("Total Time"));
+}
+
+TEST_F(AllDevicesSourceTest, WorstCaseContentFitsTheView) {
+  AllDevicesData data = sourceData();
+  data.state = State::FAILED;
+  const RecordingView view = fill(data);
+  // 3 notes, 4 day rows, heading + 6 totals, heading + 2 devices.
+  EXPECT_EQ(3u + 4u + 7u + 3u, view.items.size());
+  EXPECT_LE(view.items.size(), static_cast<size_t>(PagedStatsView::kMaxItems));
+}
+
+TEST_F(AllDevicesSourceTest, DevicesSectionShowsThisAndOtherDevices) {
+  AllDevicesData data = sourceData();
+  data.hasThisDevice = true;
+  data.thisDeviceSeconds = 20u * 3600u;
+  source.otherDevices = 2;
+  RecordingView view = fill(data);
+  const std::vector<std::string> labels = view.labels();
+  ASSERT_GE(labels.size(), 3u);
+  const std::vector<std::string> tail(labels.end() - 3, labels.end());
+  EXPECT_EQ((std::vector<std::string>{"Devices", "This Device", "Other Devices"}), tail);
+  EXPECT_EQ("heading", view.items[view.items.size() - 3].kind);
+  EXPECT_EQ("20h 00m", view.value("This Device"));
+  EXPECT_EQ("30h 00m", view.value("Other Devices"));
+
+  // Local seconds above the merged total never underflow.
+  data.thisDeviceSeconds = 60u * 3600u;
+  EXPECT_EQ("0m", fill(data).value("Other Devices"));
+}
+
+TEST_F(AllDevicesSourceTest, DevicesSectionShowsDashesWithoutData) {
+  AllDevicesData data = sourceData();
+  source.otherDevices = 2;
+  // No local summary loaded.
+  RecordingView view = fill(data);
+  EXPECT_EQ("--", view.value("This Device"));
+
+  data.hasThisDevice = true;
+  data.thisDeviceSeconds = 3600;
+  source.otherDevices = 0;  // no other device contributed
+  view = fill(data);
+  EXPECT_EQ("1h 00m", view.value("This Device"));
+  EXPECT_EQ("--", view.value("Other Devices"));
+
+  source.otherDevices = 2;
+  source.scope = StatsSource::Scope::THIS_DEVICE;
+  EXPECT_EQ("--", fill(data).value("Other Devices"));
+
+  data.source = nullptr;
+  EXPECT_EQ("--", fill(data).value("Other Devices"));
+  EXPECT_EQ("1h 00m", fill(data).value("This Device"));
+}
+
+// The records StatsSource reads through Server::readDevice (a captureless function).
+std::vector<statsParsers::DeviceStats> g_records;
+
+bool readRecord(const size_t index, statsParsers::DeviceStats& out) {
+  if (index >= g_records.size()) return false;
+  out = g_records[index];
+  return true;
+}
+
+statsParsers::DeviceStats recordOf(const char* id, const uint32_t seconds) {
+  statsParsers::DeviceStats d{};
+  snprintf(d.device.id, sizeof(d.device.id), "%s", id);
+  d.sessions = 1;
+  d.seconds = seconds;
+  d.lastDay = kToday;
+  return d;
+}
+
+// Three other devices merge into the one Other Devices row. A record with this
+// device's id and one with the shared id are not counted.
+TEST_F(AllDevicesTest, OtherDevicesRowSumsTheMergedDevices) {
+  constexpr char kOwnId[] = "AABBCCDDEEFF";
+  statsParsers::Summary server = {};
+  for (const char* id : {"DEV1", "DEV2", "DEV3", "AABBCCDDEEFF", "crosspoint-reader"}) {
+    snprintf(server.devices[server.deviceCount].id, sizeof(server.devices[0].id), "%s", id);
+    server.deviceCount++;
+  }
+  server.devicesTotal = server.deviceCount;
+  g_records = {recordOf("DEV1", 3600), recordOf("DEV2", 2 * 3600), recordOf("DEV3", 5 * 60),
+               recordOf(kOwnId, 99 * 3600), recordOf("crosspoint-reader", 77 * 3600)};
+
+  auto local = std::make_unique<StatsCache::Summary>();
+  local->days[0] = static_cast<uint16_t>(kToday);
+  local->daySeconds[0] = 600;
+  local->dayCount = 1;
+  local->readingDays = 1;
+  local->sessions = 1;
+  local->seconds = 600;
+
+  statsParsers::DeviceStats scratch{};
+  StatsSource::Server srv;
+  srv.summary = &server;
+  srv.deviceCount = g_records.size();
+  srv.readDevice = readRecord;
+  srv.scratch = &scratch;
+  srv.ownId = kOwnId;
+  auto built = std::make_unique<StatsSource::View>();
+  StatsSource::build(*local, kToday, srv, *built);
+  ASSERT_EQ(StatsSource::Scope::ALL_DEVICES, built->scope);
+  ASSERT_EQ(3u, built->otherDevices);
+
+  AllDevicesData data = okData();
+  data.source = built.get();
+  data.hasThisDevice = true;
+  data.thisDeviceSeconds = 600;
+  const RecordingView view = fill(data);
+  EXPECT_EQ("10m", view.value("This Device"));
+  EXPECT_EQ("3h 05m", view.value("Other Devices"));
 }
 
 }  // namespace

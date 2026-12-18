@@ -49,10 +49,11 @@ All files are under `/.crosspoint/` on the SD card.
 | --- | --- | --- | --- |
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:53`) | 1 | Rebuilt from the session log on the next stats screen or sleep. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
-| `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:19`) | 1 | The sleep-screen choice goes back to Off. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:69`) | 1 | All Devices shows "Not synced yet" until Refresh. |
+| `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:79`) | 3 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
-| `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:44`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
+| `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
+| `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
 
 `reading_stats_server.bin` and `reading_stats_upload.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
@@ -72,9 +73,37 @@ again through the version byte rule above.
 generator keeps a key when its name appears anywhere under `src/` or `lib/`,
 and that scan ignores `#if`. This cost is accepted. The flag-off size check
 allows it: the flag-off `firmware.bin` may be larger than upstream by the
-recorded string bytes plus 512 B, that is 11,287 + 512 = 11,799 B. The figures
+recorded string bytes plus 512 B, that is 11,862 + 512 = 12,374 B. The figures
 are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 [docs/fork-upstream.md](../../docs/fork-upstream.md#size-check-rule).
+
+## Known limitations
+
+- **All Devices needs a snapshot.** Rhythm, the sleep styles, Finished Books
+  and Book Stats add each other device's cached snapshot to the local figures.
+  A session-only reader (for example KOReader) sends no snapshot, so its time
+  is not in the All Devices sums. A device whose first fetch failed is missing
+  until the next Sync.
+- **Per-device GETs on an older server.** The per-device GETs reuse the
+  per-book status handling, and a 404 does not count toward the two-failures
+  stop. A server without the per-device route therefore gets up to 8 wasted
+  requests on every refresh.
+- **Manual sync refreshes.** A manual CrossPoint Sync now runs the whole stats
+  refresh after its upload, so it repeats the extensions probe (one extra GET),
+  retries endpoints marked unsupported, and pays the cost above.
+- **Minutes per Week.** Book Stats keeps, per week, the larger of the local and
+  the cached account minutes, not their sum. This is on purpose: the per-week
+  merge would need more parse heap.
+
+Possible later work: a refresh entry point that sends only the GETs; dedicated
+`StatsSyncClient` endpoint types for the per-device GETs; record which devices
+came back not found or whose book rows failed; let `fillFullPage`
+(`SleepStats.cpp`) take day figures directly, so the copied formatting in
+`SleepStyleFull.h` can go; move Rhythm's grid onto `HeatMap`.
+
+Owner measurements on hardware (not measured yet): `sizeof(AllDevicesActivity)`
+and free heap on the C3; stack use and sleep-entry time with the sleep styles;
+real `/stats/books` page sizes.
 
 ## Hardware checklist
 
@@ -99,9 +128,8 @@ never a real one.
    opens; tabs keep their order. Failure signs: five tabs, a tap one tab off,
    a blank or wrong icon.
 4. **Menu.** Expected rows: This Device, All Devices, Reading Rhythm, Finished
-   Books, Stats on Sleep Screen. The X4 always hides Reading Rhythm and shows
-   four rows. Failure signs: Rhythm shown with no clock, a row
-   cut off in Spanish.
+   Books. The X4 always hides Reading Rhythm and shows three rows. Failure
+   signs: Rhythm shown with no clock, a row cut off in Spanish.
 5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
    close it. Expected: This Device shows Sessions +1 and Pages Turned +20.
    Open and close a book within 10 s: no new session. Failure signs: back turns
@@ -113,41 +141,77 @@ never a real one.
    "No reading sessions yet. Open a book to start." Failure signs: a wrong
    weekday under a bar, Today not updating after step 5.
 7. **All Devices.** Without a sync account: "Sync is not set up…", and the
-   button opens CrossPoint Sync. With a test account: Refresh shows "Syncing…",
-   then "Synced <date> · N devices" and this device tagged "(this device)";
-   Wi-Fi is off again afterwards. With Wi-Fi out of range: "Sync failed.
-   Showing saved data…". Failure signs: a hang or blank screen after Refresh,
-   Wi-Fi left on, no way back from the settings screen.
+   action opens CrossPoint Sync. With a test account: the action is Sync
+   (Confirm on button boards, the sync icon in the header on touch boards). It
+   shows "Syncing…", uploads this device's stats, then downloads all devices'.
+   Expected notes: "Synced <date> · N devices" ("· 1 device" for one) and an
+   upload line: "Uploaded <date>, <time>",
+   "Upload failed" or "Not uploaded yet". The Devices section has two rows:
+   This Device (local reading time) and Other Devices (the other devices'
+   time summed; "--" when there is none). Wi-Fi is off again afterwards. With
+   Wi-Fi out of range: "Sync failed. Showing saved data…". Failure signs: a hang
+   or blank screen after Sync, Wi-Fi left on, no way back from the settings screen.
 8. **Reading Rhythm** (X4 Pro only). Expected: a reader
    type with a percentage, Time of Day rows, a Day of Week chart and a last page
-   with a 12-week calendar and the streak. Failure signs: the calendar not on
-   the last page, a wrong today marker.
+   with a 12-week calendar and the streak. With a test account where another
+   device has read, press Sync on All Devices first: the top line says "All
+   Devices", and the figures are this device's plus the other device's, not
+   the larger of the two. Without a sync, or when the device list was cut, it
+   says "This Device" and shows local figures only. Failure signs: the
+   calendar not on the last page, a wrong today marker, the larger figure
+   instead of the sum.
 9. **Finished Books and Book Stats.** Read a short book to 100 %. Expected: it
    heads the list ("N books · M this year"); selecting it opens Book Stats with
    a "Minutes per Week" chart; Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 100%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
-10. **Stats on Sleep Screen.** Menu > Stats on Sleep Screen > Full, then sleep.
-    Expected: today's reading, streak, averages and the current book. Then
-    Cover + band: the book cover with a white band at the bottom (date, Today,
-    streak, book percent). Try a book without a cover ("No cover for this
-    book…"), no open book, and Off (the upstream sleep screen again). The
-    upstream Sleep Screen setting is unchanged by this choice. Failure signs:
-    a gray or missing band, ghosting, a double refresh, the upstream sleep
-    screen when stats were chosen.
+   With a test account where another device read a finished book: press
+   Sync on All Devices, then open Finished Books. Expected: it says "All
+   Devices", and the book's time is this device's plus the other device's,
+   not the larger of the two; Book Stats sessions are the sum. Read only on
+   this device, then reopen Finished Books without Sync: the new minutes
+   are added once. Failure signs: the larger figure shown, the new minutes
+   counted twice or not at all, "All Devices" missing after Sync.
+10. **Stats on Sleep Screen.** Settings > Display > Sleep Screen lists the
+    upstream modes, then Statistics, Custom + Statistics and Cover + Statistics.
+    Choose Statistics, then sleep. Expected: today's reading, streak, averages
+    and the current book. On the X4 Pro, a "Last 12 Weeks" heat map follows the
+    book, with 4 shades by minutes per day: an outline for no reading, light
+    under 15 min, medium for 15 to 44 min, black for 45 min or more. It is
+    hidden while the clock has no date, so the X4 never shows it. After a Sync
+    on All Devices, all sleep styles show this device's figures plus the other
+    devices'; without one, this device's only (the page has no scope line).
+    Then Cover + Statistics: the book cover with a white
+    band at the bottom (date, Today, streak, book percent). Then Custom +
+    Statistics: the custom sleep image with the same band (no book percent
+    without an open book). Try a book without a cover ("No cover for this
+    book…"), no custom image ("No custom sleep image…"), no open book, and an
+    upstream mode such as Dark (the upstream sleep screen again). The row shows
+    the chosen option after leaving and reopening Settings. Then choose
+    Statistics, open an image in the file browser and use "Set as sleep
+    screen": the row shows Custom + Statistics and the next sleep shows that
+    image with the band; repeat from Cover + Statistics. From Dark, "Set as
+    sleep screen" gives Custom as upstream. Failure signs: a gray or missing
+    band, ghosting, a double refresh, the upstream sleep screen when stats were
+    chosen, the stats page or the cover instead of the picked image after "Set
+    as sleep screen".
 11. **Sync upload** (test account). Read, then sleep with sync on. Expected on
     the serial log: `[RSU] Stats upload after sessions: outcome=N` before
     `[SYNC] Bookmarks and reading sessions done`. With no account: "Sync
-    extensions skipped". Failure signs: a hang on sleep sync, the same history
-    counted twice on the server.
+    extensions skipped". Sleep sync sends no stats GET. Then run a manual sync
+    in CrossPoint Sync after another device has read. Expected: it uploads,
+    then also downloads the stats, so All Devices shows the new "Synced <date>"
+    note and the other device's time without pressing Sync. Failure signs: a
+    hang on sleep sync or manual sync, the same history counted twice on the
+    server, stale All Devices figures after a manual sync.
 12. **Header date** (X4 Pro, Settings > clock in header on). Expected on
     Settings, a catalog (OPDS) screen and Home in each theme: time left, long
     date centered on the same baseline, battery right ("December 18, 2026"; in
-    Spanish "18 de diciembre de 2026"; other languages in English). Turn the
-    setting off: neither time nor date. Rotate through all four orientations.
-    The Library list header shows time and battery but no date (not hooked).
-    On the X4: no clock and no date. Failure signs: the date over the time,
-    battery or title; a date with the clock hidden.
+    Spanish "18 de diciembre de 2026"; other languages in English). The Library
+    list header shows the date too, between the time and the battery, when it
+    fits. Turn the setting off: neither time nor date. Rotate through all four
+    orientations. On the X4: no clock and no date. Failure signs: the date over
+    the time, battery or title; a date with the clock hidden.
 13. **State files.** Delete `/.crosspoint/reading_stats.bin` and open This
     Device. Expected: the same figures after a slower first load. Never delete
     `reading_stats_upload.bin` on a real account (see State files).

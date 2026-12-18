@@ -24,23 +24,11 @@ ReadingStatsMenuActivity::MenuRow ReadingStatsMenuActivity::rowAt(const int posi
 
 int ReadingStatsMenuActivity::listCount() const { return readingstats::menuRowCount(halClock.isAvailable()); }
 
-bool ReadingStatsMenuActivity::rowWorks(const int position) const {
-  const MenuRow row = rowAt(position);
-  if (row == MenuRow::Count) return false;
-  if (row == MenuRow::Sleep) return sleepRow.canActivate();
-  return true;
-}
-
 void ReadingStatsMenuActivity::activateIndex(const int index) {
-  if (!rowWorks(index)) return;
   const MenuRow row = rowAt(index);
+  if (row == MenuRow::Count) return;
   app.clearTapFlash();
   nav.selected = index;
-  if (row == MenuRow::Sleep) {
-    sleepRow.activate();
-    requestUpdate();
-    return;
-  }
   std::unique_ptr<Activity> child;
   switch (row) {
     case MenuRow::ThisDevice:
@@ -65,22 +53,9 @@ void ReadingStatsMenuActivity::activateIndex(const int index) {
   }
 }
 
-bool ReadingStatsMenuActivity::handleCustomInput() {
-  if (sleepRow.handleInput(mappedInput)) {
-    requestUpdate();
-    return true;
-  }
-  return false;
-}
-
-void ReadingStatsMenuActivity::render(RenderLock&& lock) {
-  if (sleepRow.render(renderer, mappedInput)) return;
-  UiListActivity::render(std::move(lock));
-}
-
 void ReadingStatsMenuActivity::drawFooter() {
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), rowWorks(nav.selected) ? tr(STR_SELECT) : "", tr(STR_DIR_UP),
-                                            tr(STR_DIR_DOWN));
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), rowAt(nav.selected) != MenuRow::Count ? tr(STR_SELECT) : "",
+                                            tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
@@ -104,12 +79,8 @@ void ReadingStatsMenuActivity::buildScreen(UiScreen& screen) {
       case MenuRow::Rhythm:
         item.label = tr(STR_RS_RHYTHM);
         break;
-      case MenuRow::FinishedBooks:
-        item.label = tr(STR_RS_FINISHED_BOOKS);
-        break;
       default:
-        item.label = sleepRow.label();
-        item.value = sleepRow.value();
+        item.label = tr(STR_RS_FINISHED_BOOKS);
         break;
     }
     item.actionValue = static_cast<int16_t>(i);

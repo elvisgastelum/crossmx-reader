@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <Logging.h>
 #include <Utf8.h>
+#include <strings.h>
 
 #include <cmath>
 #include <cstddef>
@@ -19,10 +20,12 @@
 namespace statsParsers {
 namespace {
 static_assert(SUMMARY_MAX_BODY < SyncRequest::BUFFER_SIZE && OVERVIEW_MAX_BODY < SyncRequest::BUFFER_SIZE &&
-                  ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE && BOOK_ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE,
+                  ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE && BOOK_ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE &&
+                  DEVICE_STATS_MAX_BODY < SyncRequest::BUFFER_SIZE && DEVICE_BOOKS_MAX_BODY < SyncRequest::BUFFER_SIZE,
               "a stats body must fit the SyncRequest buffer with its terminator");
 static_assert(std::is_trivially_copyable<Summary>::value && std::is_trivially_copyable<Overview>::value &&
-                  std::is_trivially_copyable<Activity>::value && std::is_trivially_copyable<BookActivity>::value,
+                  std::is_trivially_copyable<Activity>::value && std::is_trivially_copyable<BookActivity>::value &&
+                  std::is_trivially_copyable<DeviceStats>::value && std::is_trivially_copyable<DeviceBooks>::value,
               "results are cleared with memset");
 
 // Deepest nesting each body needs, the root object being 1. Values the filter skips still count.
@@ -30,6 +33,8 @@ constexpr uint8_t SUMMARY_NESTING = 3;        // devices[] items
 constexpr uint8_t OVERVIEW_NESTING = 2;       // flat, plus a "bookorbit" object
 constexpr uint8_t ACTIVITY_NESTING = 5;       // days[] items hold a books[] list of objects
 constexpr uint8_t BOOK_ACTIVITY_NESTING = 3;  // days[] items
+constexpr uint8_t DEVICE_STATS_NESTING = 6;   // devices[] items hold stats, whose daily[] holds objects
+constexpr uint8_t DEVICE_BOOKS_NESTING = 6;   // items[] hold stats, whose daily[] holds objects
 
 constexpr int16_t MIN_UTC_OFFSET = -720;
 constexpr int16_t MAX_UTC_OFFSET = 840;
@@ -231,6 +236,23 @@ bool readBook(const JsonObjectConst in, ActivityBook& out) {
   return true;
 }
 
+// Percent-encodes every byte but the URL unreserved characters (RFC 3986).
+std::string urlEncode(const char* text) {
+  static const char HEX_DIGITS[] = "0123456789ABCDEF";
+  std::string out;
+  for (const char* p = text; *p; ++p) {
+    const auto c = static_cast<unsigned char>(*p);
+    if (isDocumentChar(static_cast<char>(c)) || c == '~') {
+      out += static_cast<char>(c);
+    } else {
+      out += '%';
+      out += HEX_DIGITS[c >> 4];
+      out += HEX_DIGITS[c & 0xf];
+    }
+  }
+  return out;
+}
+
 Outcome finish(const Outcome outcome, const bool parsed, [[maybe_unused]] const char* endpoint) {
   if (outcome != Outcome::OK) return outcome;
   if (parsed) return Outcome::OK;
@@ -390,6 +412,134 @@ Outcome fetchBookActivity(StatsSyncClient& client, const char* document, const i
     }
   }
   return finish(outcome, parsed, "book activity");
+}
+
+Outcome fetchDeviceStats(StatsSyncClient& client, const char* deviceId, const uint32_t since, DeviceStats& out) {
+  clear(out);
+  out.lastDay = StatsMath::NO_DAY;
+  const size_t idLength = deviceId ? strnlen(deviceId, DEVICE_ID_SIZE) : 0;
+  if (idLength == 0 || idLength >= DEVICE_ID_SIZE) {
+    LOG_ERR("RSS", "Invalid stats device id");
+    return Outcome::TRANSIENT;
+  }
+  JsonDocument filter;
+  JsonObject device = filter["devices"].add<JsonObject>();
+  device["device_id"] = true;
+  device["device"] = true;
+  device["updated_at"] = true;
+  JsonObject stats = device["stats"].to<JsonObject>();
+  for (const char* key : {"sessions", "seconds", "pages", "completed", "tod", "dow"}) stats[key] = true;
+  JsonObject day = stats["daily"].add<JsonObject>();
+  day["date"] = true;
+  day["seconds"] = true;
+  std::string path = "/api/v1/stats/global?device_id=" + urlEncode(deviceId);
+  if (since > 0) path += "&since=" + std::to_string(since);
+  BudgetAllocator heap(DEVICE_STATS_MAX_HEAP);
+  JsonDocument doc(&heap);
+  // BOOK_ACTIVITY's mapping: a 404 means "not known" and marks nothing, so a server without this
+  // route never stops the other stats GETs.
+  const Outcome outcome =
+      client.get(Endpoint::BOOK_ACTIVITY, path, doc, filter, DEVICE_STATS_NESTING, DEVICE_STATS_MAX_BODY);
+  if (outcome != Outcome::OK) return outcome;
+  if (!doc["devices"].is<JsonArrayConst>()) return finish(outcome, false, "device");
+  JsonObjectConst entry;
+  for (const JsonObjectConst candidate : doc["devices"].as<JsonArrayConst>()) {
+    const char* id = candidate["device_id"].as<const char*>();
+    if (id && strcmp(id, deviceId) == 0) {
+      entry = candidate;
+      break;
+    }
+  }
+  if (entry.isNull()) {
+    LOG_INF("RSS", "Stats device has no snapshot");
+    return Outcome::NOT_FOUND;
+  }
+  const JsonObjectConst in = entry["stats"];
+  if (!in["sessions"].is<uint32_t>() || !in["seconds"].is<uint32_t>()) return finish(outcome, false, "device");
+  copyText(out.device.id, sizeof(out.device.id), entry["device_id"]);
+  copyText(out.device.name, sizeof(out.device.name), entry["device"]);
+  out.device.updatedAt = count(entry["updated_at"]);
+  out.sessions = count(in["sessions"]);
+  out.seconds = count(in["seconds"]);
+  out.pages = count(in["pages"]);
+  out.serverCompleted = count(in["completed"]);
+  for (size_t i = 0; i < StatsMath::TIME_OF_DAY_COUNT; ++i) out.tod[i] = count(in["tod"][i]);
+  for (size_t i = 0; i < 7; ++i) out.dow[i] = count(in["dow"][i]);
+  const JsonArrayConst daily = in["daily"].as<JsonArrayConst>();
+  for (const JsonObjectConst item : daily) {
+    const int32_t dayNumber = parseDay(item["date"].as<const char*>());
+    if (dayNumber != StatsMath::NO_DAY && (out.lastDay == StatsMath::NO_DAY || dayNumber > out.lastDay)) {
+      out.lastDay = dayNumber;
+    }
+  }
+  for (const JsonObjectConst item : daily) {
+    const int32_t dayNumber = parseDay(item["date"].as<const char*>());
+    if (dayNumber == StatsMath::NO_DAY || out.lastDay - dayNumber >= static_cast<int32_t>(DEVICE_DAYS)) continue;
+    uint32_t& kept = out.daySeconds[out.lastDay - dayNumber];
+    const uint32_t seconds = count(item["seconds"]);
+    if (seconds > kept) kept = seconds;  // the server keeps the larger value of a day sent twice
+  }
+  return Outcome::OK;
+}
+
+Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBooks& out, char (&next)[CURSOR_SIZE]) {
+  next[0] = '\0';
+  if (!cursor) cursor = "";
+  const size_t idLength = strnlen(out.deviceId, DEVICE_ID_SIZE);
+  if (idLength == 0 || idLength >= DEVICE_ID_SIZE || strnlen(cursor, CURSOR_SIZE) >= CURSOR_SIZE) {
+    LOG_ERR("RSS", "Invalid stats device id or cursor");
+    return Outcome::TRANSIENT;
+  }
+  JsonDocument filter;
+  filter["next"] = true;
+  JsonObject item = filter["items"].add<JsonObject>();
+  item["device_id"] = true;
+  item["document"] = true;
+  JsonObject stats = item["stats"].to<JsonObject>();
+  for (const char* key : {"sessions", "seconds", "pages"}) stats[key] = true;
+  std::string path =
+      "/api/v1/stats/books?device_id=" + urlEncode(out.deviceId) + "&limit=" + std::to_string(DEVICE_BOOKS_PAGE);
+  if (cursor[0] != '\0') path += "&cursor=" + urlEncode(cursor);
+  BudgetAllocator heap(DEVICE_BOOKS_MAX_HEAP);
+  JsonDocument doc(&heap);
+  // BOOK_ACTIVITY's mapping, as for fetchDeviceStats: a 404 marks nothing.
+  const Outcome outcome =
+      client.get(Endpoint::BOOK_ACTIVITY, path, doc, filter, DEVICE_BOOKS_NESTING, DEVICE_BOOKS_MAX_BODY);
+  if (outcome != Outcome::OK) return outcome;
+  if (!doc["items"].is<JsonArrayConst>()) return finish(outcome, false, "device books");
+  for (const JsonObjectConst entry : doc["items"].as<JsonArrayConst>()) {
+    const char* id = entry["device_id"].as<const char*>();
+    if (!id || strcmp(id, out.deviceId) != 0) continue;
+    const char* document = entry["document"].as<const char*>();
+    const JsonObjectConst in = entry["stats"];
+    if (!validDocument(document) || !in["sessions"].is<uint32_t>() || !in["seconds"].is<uint32_t>()) {
+      return finish(outcome, false, "device books");
+    }
+    bool known = false;
+    for (size_t i = 0; i < out.count; ++i) {
+      if (strcasecmp(out.books[i].document, document) == 0) known = true;
+    }
+    if (known) continue;
+    if (out.count == MAX_DEVICE_BOOKS) {
+      out.cut = true;
+      continue;
+    }
+    DeviceBook& book = out.books[out.count++];
+    memset(&book, 0, sizeof(book));
+    strcpy(book.document, document);
+    book.sessions = count(in["sessions"]);
+    book.seconds = count(in["seconds"]);
+    book.pages = count(in["pages"]);
+  }
+  if (doc["next"].is<const char*>()) {
+    const char* text = doc["next"].as<const char*>();
+    if (strnlen(text, CURSOR_SIZE) >= CURSOR_SIZE) {
+      LOG_ERR("RSS", "Stats books cursor too long");
+      return Outcome::TRANSIENT;
+    }
+    strcpy(next, text);
+  }
+  return Outcome::OK;
 }
 
 }  // namespace statsParsers

@@ -11,6 +11,7 @@
 
 #include "fontIds.h"
 #include "readingstats/StatsMath.h"
+#include "readingstats/StatsSource.h"
 #include "sync/ReadingSessionLog.h"
 #include "util/BookProgress.h"
 
@@ -94,8 +95,8 @@ void drawBand(const GfxRenderer& renderer, const SleepBand& band) {
 
 }  // namespace
 
-SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const std::string& bookPath,
-                                   const std::function<void()>& drawCover, const std::function<void()>& cleanScreen) {
+SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const SleepBandImage image, const std::string& bookPath,
+                                   const std::function<void()>& drawImage, const std::function<void()>& cleanScreen) {
   // Usually reads only the session just flushed; a rebuild reads the whole log.
   if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
     LOG_ERR("RSSLP", "Stats cache update failed");
@@ -108,11 +109,14 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const std::string& boo
     return SleepBandResult::Failed;
   }
   const bool hasBook = !bookPath.empty();
+  const bool tryImage = hasBook || image == SleepBandImage::Custom;
   {
-    // Summary (about 4.5 KB) and Full page figures: freed before the cover
-    // decode needs the memory.
+    // Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and Full page
+    // figures: freed before the image decode needs the memory. StatsSource::load
+    // adds about 1.3 KB, freed on return; it uses no network.
     struct Work {
       StatsCache::Summary summary;
+      StatsSource::View view;
       SleepStats::FullPage page;
     };
     const auto work = makeUniqueNoThrow<Work>();
@@ -126,18 +130,20 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const std::string& boo
     }
     const int progress = hasBook ? loadBookProgress(bookPath) : -1;
     const bool hasClock = halClock.isAvailable();
-    fillSleepBand(work->summary, hasClock, StatsMath::today(hasClock, readingSessionLog::clockNow()), hasBook, progress,
-                  work->page, *band);
+    const int32_t today = StatsMath::today(hasClock, readingSessionLog::clockNow());
+    StatsSource::load(work->summary, today, work->view);
+    fillSleepBand(work->summary, hasClock, today, tryImage, progress, work->page, *band,
+                  work->view.hasDays ? &work->view.days : nullptr);
   }
 
-  if (hasBook) {
+  if (tryImage) {
     activeBand = band.get();
     activeBandDrawn = false;
-    drawCover();
+    drawImage();
     activeBand = nullptr;
     if (activeBandDrawn) return SleepBandResult::Shown;
-    // renderCoverSleepScreen found no cover and only cleaned to white.
-    setSleepBandNoCover(*band);
+    // The upstream renderer found no image and only cleaned to white.
+    setSleepBandNoImage(*band, image);
   } else {
     cleanScreen();
   }

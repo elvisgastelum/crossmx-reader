@@ -16,6 +16,7 @@
 
 #include "SessionLogReader.h"
 #include "StatsCache.h"
+#include "StatsNetSession.h"
 #include "StatsParsers.h"
 #include "StatsPull.h"
 #include "StatsSyncClient.h"
@@ -62,6 +63,62 @@ void writeLog() {
   append(DOC_B, "Book B", EPOCH + DAY_2 * DAY + 20 * 3600, 900);
 }
 
+// get/device_stats.json for another device and total time.
+std::string deviceBody(const std::string& id, const std::string& seconds = "184300") {
+  std::string body = fixture("get/device_stats.json");
+  body.replace(body.find("A1B2C3D4"), 8, id);
+  body.replace(body.find("184300"), 6, seconds);
+  return body;
+}
+
+// get/summary.json listing exactly these devices.
+std::string summaryBody(const std::vector<std::string>& ids) {
+  std::string body = fixture("get/summary.json");
+  body.resize(body.find("\"devices\""));
+  body += "\"devices\": [";
+  for (size_t i = 0; i < ids.size(); i++) {
+    if (i) body += ",";
+    body += "{\"device_id\": \"" + ids[i] + "\", \"device\": \"Reader\", \"updated_at\": 1752345678}";
+  }
+  return body + "]\n}";
+}
+
+// A 32-hex document hash, distinct for each n.
+std::string docId(const size_t n) {
+  char doc[33];
+  std::snprintf(doc, sizeof(doc), "%032zx", n);
+  return doc;
+}
+
+// One page of GET /api/v1/stats/books?device_id=, in the shape of crosspoint-sync docs/API.md at
+// cbe191ee09907eab4ba8b565a20930b8db1526fa: one item per document, next null on the last page.
+std::string deviceBooksBody(const std::string& id, const std::vector<std::string>& docs, const std::string& next = "") {
+  std::string body = "{\"items\":[";
+  for (size_t i = 0; i < docs.size(); i++) {
+    if (i) body += ",";
+    body += "{\"device_id\":\"" + id + "\",\"document\":\"" + docs[i] +
+            "\",\"title\":\"T\",\"author\":null,\"filename\":\"t.epub\",\"language\":\"en\","
+            "\"updated_at\":1761300000,\"stats\":{\"v\":5,\"sessions\":2,\"seconds\":600,\"pages\":10,"
+            "\"daily\":[{\"date\":\"2026-10-23\",\"seconds\":600}]}}";
+  }
+  body += "],\"next\":" + (next.empty() ? std::string("null") : "\"" + next + "\"") + ",\"until\":1761300100}";
+  return body;
+}
+
+// body padded with spaces to 32 KiB, the size the transport refuses; still valid JSON.
+std::string padded32KiB(std::string body) {
+  body.resize(32 * 1024, ' ');
+  return body;
+}
+
+std::string deviceUrl(const std::string& id, const std::string& since = "1792656000") {
+  return BASE + "/api/v1/stats/global?device_id=" + id + "&since=" + since;
+}
+
+std::string deviceBooksUrl(const std::string& id, const std::string& cursor = "") {
+  return BASE + "/api/v1/stats/books?device_id=" + id + "&limit=8" + (cursor.empty() ? "" : "&cursor=" + cursor);
+}
+
 std::string probeUrl(const std::string& doc) { return BASE + "/api/v1/bookmarks/" + doc + "?cursor=0&limit=1"; }
 std::string bookUrl(const std::string& doc) { return BASE + "/api/v1/stats/books/" + doc + "/activity?tz="; }
 
@@ -74,13 +131,37 @@ void replyAcks() {
   fakehttp::reply(200, fixture("auth/counters_ack.json"));
   fakehttp::reply(200, fixture("auth/counters_ack.json"));
 }
-// The five GETs, in refresh order.
-void replyGets() {
-  fakehttp::reply(200, fixture("get/summary.json"));
+// The summary, overview and activity, in refresh order.
+void replyAccountGets(const std::string& summary) {
+  fakehttp::reply(200, summary);
   fakehttp::reply(200, fixture("get/overview.json"));
   fakehttp::reply(200, fixture("get/activity.json"));
+}
+// The two per-book activity GETs: the last ones of a refresh.
+void replyBookActivities() {
   fakehttp::reply(200, bookBody(DOC_B));
   fakehttp::reply(200, bookBody(DOC_A));
+}
+// The book rows of each device, one page each with these documents (none: an empty page).
+void replyBookRows(const std::vector<std::string>& ids, const std::vector<std::string>& docs = {}) {
+  for (const auto& id : ids) fakehttp::reply(200, deviceBooksBody(id, docs));
+}
+// The seven GETs, in refresh order: the account GETs, the snapshot and the book rows of the one
+// device summary.json lists, then the book activities.
+void replyGets() {
+  replyAccountGets(fixture("get/summary.json"));
+  fakehttp::reply(200, deviceBody("A1B2C3D4"));
+  replyBookRows({"A1B2C3D4"});
+  replyBookActivities();
+}
+// Probe, sessions, counters (first refresh only), account GETs and the snapshot of each device. The
+// book rows of the devices and the book activities follow.
+void replyThroughDevices(const std::vector<std::string>& ids, const bool firstRefresh) {
+  replyProbe();
+  replySessions();
+  if (firstRefresh) replyAcks();
+  replyAccountGets(summaryBody(ids));
+  for (const auto& id : ids) fakehttp::reply(200, deviceBody(id));
 }
 
 State runRefresh() {
@@ -97,6 +178,37 @@ void fullRefresh() {
   ASSERT_EQ(runRefresh(), State::OK);
   ASSERT_TRUE(fakehttp::responses.empty());
   fakehttp::reset();
+}
+
+// A first refresh whose summary lists these devices, each answered with its own snapshot and one
+// page of book rows with these documents.
+void fullRefreshWithDevices(const std::vector<std::string>& ids, const std::vector<std::string>& docs = {}) {
+  replyThroughDevices(ids, true);
+  replyBookRows(ids, docs);
+  replyBookActivities();
+  ASSERT_EQ(runRefresh(), State::OK);
+  ASSERT_TRUE(fakehttp::responses.empty());
+  fakehttp::reset();
+}
+
+// The cached snapshot of one device; false when it has none.
+bool loadDevice(const std::string& id, statsParsers::DeviceStats& out, uint32_t* at = nullptr) {
+  StatsPull::Info info;
+  if (!StatsPull::loadInfo(info)) return false;
+  for (size_t i = 0; i < info.deviceCount; i++) {
+    if (StatsPull::readDeviceStats(i, out, at) && id == out.device.id) return true;
+  }
+  return false;
+}
+
+// The cached book rows of one device; false when it has none.
+bool loadDeviceBooks(const std::string& id, statsParsers::DeviceBooks& out, uint32_t* at = nullptr) {
+  StatsPull::Info info;
+  if (!StatsPull::loadInfo(info)) return false;
+  for (size_t i = 0; i < info.deviceBookCount; i++) {
+    if (StatsPull::readDeviceBooks(i, out, at) && id == out.deviceId) return true;
+  }
+  return false;
 }
 
 uint8_t markBit(const StatsSyncClient::Endpoint endpoint) {
@@ -158,7 +270,7 @@ TEST_F(StatsPullTest, RefreshRunsProbeSessionsPutsThenGets) {
   EXPECT_EQ(runRefresh(), State::OK);
 
   const auto& r = fakehttp::requests;
-  ASSERT_EQ(r.size(), 9u);
+  ASSERT_EQ(r.size(), 11u);
   // The probe uses the newest log line's doc hash.
   EXPECT_EQ(r[0].method, "GET");
   EXPECT_EQ(r[0].url, probeUrl(DOC_B));
@@ -170,9 +282,13 @@ TEST_F(StatsPullTest, RefreshRunsProbeSessionsPutsThenGets) {
   EXPECT_TRUE(startsWith(r[5].url, BASE + "/api/v1/stats/overview?tz=")) << r[5].url;
   EXPECT_NE(r[5].url.find("&days=365"), std::string::npos) << r[5].url;
   EXPECT_TRUE(startsWith(r[6].url, BASE + "/api/v1/stats/activity?tz=")) << r[6].url;
-  // Most recently read book first.
-  EXPECT_TRUE(startsWith(r[7].url, bookUrl(DOC_B))) << r[7].url;
-  EXPECT_TRUE(startsWith(r[8].url, bookUrl(DOC_A))) << r[8].url;
+  // Then the snapshot of the other device the summary lists, asking for the last 85 days.
+  EXPECT_EQ(r[7].url, deviceUrl("A1B2C3D4"));
+  // Then that device's book rows.
+  EXPECT_EQ(r[8].url, deviceBooksUrl("A1B2C3D4"));
+  // Last, the per-book activity, most recently read book first.
+  EXPECT_TRUE(startsWith(r[9].url, bookUrl(DOC_B))) << r[9].url;
+  EXPECT_TRUE(startsWith(r[10].url, bookUrl(DOC_A))) << r[10].url;
   for (size_t i = 4; i < r.size(); i++) EXPECT_EQ(r[i].method, "GET") << i;
 }
 
@@ -418,6 +534,84 @@ TEST_F(StatsPullTest, RefreshRetriesMarkedEndpointsAndSleepSyncSkipsThem) {
   EXPECT_EQ(StatsSyncClient::Unsupported::load(), 0);
 }
 
+TEST_F(StatsPullTest, SleepSyncHookSendsNoStatsGet) {
+  writeLog();
+  replyAcks();
+  SyncRequest sync;
+  StatsNetSession::afterSessions(sync);
+
+  // Only the two counter uploads; no GET at all, and nothing cached.
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 2u);
+  EXPECT_EQ(r[0].method, "PUT");
+  EXPECT_EQ(r[0].url, BASE + StatsUploader::GLOBAL_PATH);
+  EXPECT_EQ(r[1].method, "PUT");
+  EXPECT_EQ(r[1].url, BASE + StatsUploader::BOOKS_PATH);
+  for (const auto& req : r) EXPECT_NE(req.method, "GET") << req.url;
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+  EXPECT_FALSE(Storage.exists(StatsPull::PATH));
+}
+
+TEST_F(StatsPullTest, ManualSyncHookAlsoDownloadsTheStats) {
+  writeLog();
+  replyAcks();   // the hook's own uploads
+  replyProbe();  // then the refresh
+  replySessions();
+  replyGets();
+  {
+    StatsNetSession::ManualSyncScope scope;
+    SyncRequest sync;
+    StatsNetSession::afterSessions(sync);
+  }
+  EXPECT_TRUE(fakehttp::responses.empty());
+
+  const auto& r = fakehttp::requests;
+  ASSERT_GE(r.size(), 9u);
+  EXPECT_EQ(r[0].url, BASE + StatsUploader::GLOBAL_PATH);
+  EXPECT_EQ(r[1].url, BASE + StatsUploader::BOOKS_PATH);
+  size_t summary = 0, overview = 0, activity = 0;
+  for (size_t i = 2; i < r.size(); i++) {
+    if (r[i].url == BASE + "/api/v1/stats/summary") summary = i;
+    if (startsWith(r[i].url, BASE + "/api/v1/stats/overview?tz=")) overview = i;
+    if (startsWith(r[i].url, BASE + "/api/v1/stats/activity?tz=")) activity = i;
+  }
+  EXPECT_GT(summary, 1u);
+  EXPECT_GT(overview, summary);
+  EXPECT_GT(activity, overview);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+  EXPECT_TRUE(info.hasSummary && info.hasOverview && info.hasActivity);
+  EXPECT_EQ(info.summaryAt, 1800000000u);
+}
+
+TEST_F(StatsPullTest, ManualSyncScopeEndsWithItsLifetime) {
+  EXPECT_FALSE(StatsNetSession::ManualSyncScope::active());
+  {
+    StatsNetSession::ManualSyncScope outer;
+    EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
+    {
+      StatsNetSession::ManualSyncScope inner;
+      EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
+    }
+    // The outer scope still holds it.
+    EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
+  }
+  EXPECT_FALSE(StatsNetSession::ManualSyncScope::active());
+
+  writeLog();
+  replyAcks();
+  SyncRequest sync;
+  StatsNetSession::afterSessions(sync);
+  ASSERT_EQ(fakehttp::requests.size(), 2u);
+  for (const auto& req : fakehttp::requests) EXPECT_EQ(req.method, "PUT") << req.url;
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+}
+
 TEST_F(StatsPullTest, UnknownBookIsDropped) {
   writeLog();
   fullRefresh();
@@ -426,6 +620,8 @@ TEST_F(StatsPullTest, UnknownBookIsDropped) {
   fakehttp::reply(200, fixture("get/summary.json"));
   fakehttp::reply(200, fixture("get/overview.json"));
   fakehttp::reply(200, fixture("get/activity.json"));
+  fakehttp::reply(200, deviceBody("A1B2C3D4"));
+  replyBookRows({"A1B2C3D4"});
   fakehttp::reply(404, "");  // book B: unknown to the server
   fakehttp::reply(200, bookBody(DOC_A));
   EXPECT_EQ(runRefresh(), State::OK);
@@ -448,10 +644,15 @@ TEST_F(StatsPullTest, UnreadableLocalCacheKeepsTheBooks) {
   fakehttp::reply(200, fixture("get/summary.json"));
   fakehttp::reply(200, fixture("get/overview.json"));
   fakehttp::reply(200, fixture("get/activity.json"));
+  fakehttp::reply(200, deviceBody("A1B2C3D4"));
+  replyBookRows({"A1B2C3D4"});
   EXPECT_EQ(runRefresh(), State::OK);
   ASSERT_FALSE(Storage.exists(StatsCache::PATH));
   EXPECT_TRUE(fakehttp::responses.empty());
-  EXPECT_EQ(fakehttp::requests.size(), 5u);
+  // No book GETs, but the device snapshot and its book rows are still fetched.
+  EXPECT_EQ(fakehttp::requests.size(), 7u);
+  EXPECT_EQ(fakehttp::requests[5].url, deviceUrl("A1B2C3D4", "1792656000"));
+  EXPECT_EQ(fakehttp::requests[6].url, deviceBooksUrl("A1B2C3D4"));
   StatsPull::Info info;
   ASSERT_TRUE(StatsPull::loadInfo(info));
   EXPECT_EQ(info.bookCount, 2u);
@@ -482,6 +683,34 @@ TEST_F(StatsPullTest, OtherVersionReadsAsNoCacheAndIsRebuilt) {
   EXPECT_FALSE(info.hasSummary || info.hasOverview || info.hasActivity);
   EXPECT_EQ(info.bookCount, 0u);
   EXPECT_EQ(info.syncedAt, 0u);
+}
+
+TEST_F(StatsPullTest, VersionOneReadsAsNoCache) {
+  writeLog();
+  fullRefresh();
+  std::string bytes = fake::contents(StatsPull::PATH);
+  ASSERT_EQ(bytes[0], static_cast<char>(StatsPull::VERSION));
+  bytes[0] = 1;  // before DEVICE records existed
+  fake::add(StatsPull::PATH, bytes);
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  statsParsers::DeviceStats device;
+  EXPECT_FALSE(StatsPull::readDeviceStats(0, device));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+}
+
+TEST_F(StatsPullTest, OldVersionTwoCacheReadsAsNoCache) {
+  writeLog();
+  fullRefresh();
+  std::string bytes = fake::contents(StatsPull::PATH);
+  ASSERT_EQ(bytes[0], static_cast<char>(StatsPull::VERSION));
+  bytes[0] = 2;  // before DEVICE_BOOKS records existed
+  fake::add(StatsPull::PATH, bytes);
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  EXPECT_FALSE(StatsPull::readDeviceBooks(0, *rows));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
 }
 
 TEST_F(StatsPullTest, OtherAccountReadsAsNoCache) {
@@ -568,17 +797,552 @@ TEST_F(StatsPullTest, PerBookActivityIsBounded) {
   fakehttp::reply(200, fixture("get/summary.json"));
   fakehttp::reply(200, fixture("get/overview.json"));
   fakehttp::reply(200, fixture("get/activity.json"));
+  fakehttp::reply(200, deviceBody("A1B2C3D4"));
+  replyBookRows({"A1B2C3D4"});
   for (size_t i = 0; i < StatsPull::MAX_BOOKS; i++) fakehttp::reply(200, bookBody(docs[books - 1 - i]));
   EXPECT_EQ(runRefresh(), State::OK);
   EXPECT_TRUE(fakehttp::responses.empty());
   const auto& r = fakehttp::requests;
-  ASSERT_EQ(r.size(), 7u + StatsPull::MAX_BOOKS);
+  ASSERT_EQ(r.size(), 9u + StatsPull::MAX_BOOKS);
+  EXPECT_EQ(r[7].url, deviceUrl("A1B2C3D4"));
+  EXPECT_EQ(r[8].url, deviceBooksUrl("A1B2C3D4"));
   for (size_t i = 0; i < StatsPull::MAX_BOOKS; i++) {
-    EXPECT_TRUE(startsWith(r[7 + i].url, bookUrl(docs[books - 1 - i]))) << r[7 + i].url;
+    EXPECT_TRUE(startsWith(r[9 + i].url, bookUrl(docs[books - 1 - i]))) << r[9 + i].url;
   }
   StatsPull::Info info;
   ASSERT_TRUE(StatsPull::loadInfo(info));
   EXPECT_EQ(info.bookCount, StatsPull::MAX_BOOKS);
+}
+
+TEST_F(StatsPullTest, CacheHoldsTheOtherDevicesSnapshot) {
+  writeLog();
+  fullRefresh();
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+  EXPECT_EQ(info.deviceCount, 1u);
+  EXPECT_EQ(info.devicesSkipped, 0u);
+  statsParsers::DeviceStats device;
+  uint32_t at = 0;
+  ASSERT_TRUE(StatsPull::readDeviceStats(0, device, &at));
+  EXPECT_STREQ(device.device.id, "A1B2C3D4");
+  EXPECT_STREQ(device.device.name, "CrossInk");
+  EXPECT_EQ(device.seconds, 184300u);
+  EXPECT_EQ(device.lastDay, 9650);
+  EXPECT_EQ(at, 1800000000u);
+  EXPECT_FALSE(StatsPull::readDeviceStats(1, device, &at));
+  EXPECT_EQ(at, 0u);
+}
+
+TEST_F(StatsPullTest, ThisDeviceIsNeverFetched) {
+  writeLog();
+  // The host's device id is A0A1A2A3A4A5; the server may spell it in either case.
+  bool first = true;
+  for (const char* self : {"A0A1A2A3A4A5", "a0a1a2a3a4a5"}) {
+    fakehttp::reset();
+    replyProbe();
+    replySessions();
+    if (first) replyAcks();  // the counters are sent once
+    replyAccountGets(summaryBody({self, "BEEF0001"}));
+    fakehttp::reply(200, deviceBody("BEEF0001"));
+    replyBookRows({"BEEF0001"});
+    replyBookActivities();
+    EXPECT_EQ(runRefresh(), State::OK) << self;
+    EXPECT_TRUE(fakehttp::responses.empty()) << self;
+    const auto& r = fakehttp::requests;
+    ASSERT_EQ(r.size(), first ? 11u : 9u) << self;
+    EXPECT_EQ(r[r.size() - 4].url, deviceUrl("BEEF0001")) << self;
+    EXPECT_EQ(r[r.size() - 3].url, deviceBooksUrl("BEEF0001")) << self;
+    first = false;
+    for (const auto& request : r) {
+      EXPECT_EQ(request.url.find("device_id=A0A1A2A3A4A5"), std::string::npos) << self;
+      EXPECT_EQ(request.url.find("device_id=a0a1a2a3a4a5"), std::string::npos) << self;
+    }
+    StatsPull::Info info;
+    ASSERT_TRUE(StatsPull::loadInfo(info));
+    EXPECT_EQ(info.deviceCount, 1u) << self;
+    EXPECT_EQ(info.devicesSkipped, 0u) << self;
+    statsParsers::DeviceStats device;
+    ASSERT_TRUE(StatsPull::readDeviceStats(0, device)) << self;
+    EXPECT_STREQ(device.device.id, "BEEF0001");
+  }
+}
+
+TEST_F(StatsPullTest, SharedSessionIdIsNeverFetched) {
+  writeLog();
+  // The server may list the shared KOReader session id as a device, in either case.
+  bool first = true;
+  for (const char* shared : {"crosspoint-reader", "CrossPoint-Reader"}) {
+    fakehttp::reset();
+    replyProbe();
+    replySessions();
+    if (first) replyAcks();  // the counters are sent once
+    replyAccountGets(summaryBody({shared, "BEEF0001"}));
+    fakehttp::reply(200, deviceBody("BEEF0001"));
+    replyBookRows({"BEEF0001"});
+    replyBookActivities();
+    EXPECT_EQ(runRefresh(), State::OK) << shared;
+    EXPECT_TRUE(fakehttp::responses.empty()) << shared;
+    const auto& r = fakehttp::requests;
+    ASSERT_EQ(r.size(), first ? 11u : 9u) << shared;
+    EXPECT_EQ(r[r.size() - 4].url, deviceUrl("BEEF0001")) << shared;
+    EXPECT_EQ(r[r.size() - 3].url, deviceBooksUrl("BEEF0001")) << shared;
+    first = false;
+    for (const auto& request : r) {
+      EXPECT_EQ(request.url.find("device_id=crosspoint-reader"), std::string::npos) << shared;
+      EXPECT_EQ(request.url.find("device_id=CrossPoint-Reader"), std::string::npos) << shared;
+    }
+    StatsPull::Info info;
+    ASSERT_TRUE(StatsPull::loadInfo(info));
+    EXPECT_EQ(info.deviceCount, 1u) << shared;
+    EXPECT_EQ(info.devicesSkipped, 0u) << shared;
+    statsParsers::DeviceStats device;
+    ASSERT_TRUE(StatsPull::readDeviceStats(0, device)) << shared;
+    EXPECT_STREQ(device.device.id, "BEEF0001");
+  }
+}
+
+TEST_F(StatsPullTest, DevicesBeyondTheSummaryListAreCountedNotFetched) {
+  writeLog();
+  std::vector<std::string> ids;
+  for (int i = 0; i < 10; i++) ids.push_back("DEV0000" + std::to_string(i));
+  replyProbe();
+  replySessions();
+  replyAcks();
+  replyAccountGets(summaryBody(ids));
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) fakehttp::reply(200, deviceBody(ids[i]));
+  replyBookRows(std::vector<std::string>(ids.begin(), ids.begin() + StatsPull::MAX_OTHER_DEVICES));
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 4u + 5u + 2 * StatsPull::MAX_OTHER_DEVICES);
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) {
+    EXPECT_EQ(r[7 + i].url, deviceUrl(ids[i])) << i;
+    EXPECT_EQ(r[7 + StatsPull::MAX_OTHER_DEVICES + i].url, deviceBooksUrl(ids[i])) << i;
+  }
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+  EXPECT_EQ(info.deviceCount, StatsPull::MAX_OTHER_DEVICES);
+  EXPECT_EQ(info.devicesSkipped, 2u);
+  statsParsers::DeviceStats device;
+  ASSERT_TRUE(StatsPull::readDeviceStats(7, device));
+  EXPECT_STREQ(device.device.id, "DEV00007");
+}
+
+TEST_F(StatsPullTest, FailedDeviceGetKeepsItsOldRecordAndNotTheOthers) {
+  const std::vector<std::string> ids = {"DEV00001", "DEV00002", "DEV00003"};
+  for (const bool serverError : {true, false}) {
+    SCOPED_TRACE(serverError ? "500" : "32 KiB body");
+    fake::reset();
+    fake::now = 1800000000;
+    fakehttp::reset();
+    writeLog();
+    fullRefreshWithDevices(ids);
+
+    fake::now += 3600;
+    replyProbe();
+    replySessions();
+    replyAccountGets(summaryBody(ids));
+    if (serverError) {
+      fakehttp::reply(500, "");
+    } else {
+      fakehttp::reply(200, padded32KiB(deviceBody("DEV00001", "7")));
+    }
+    fakehttp::reply(200, deviceBody("DEV00002", "200000"));
+    fakehttp::reply(200, deviceBody("DEV00003", "300000"));
+    replyBookRows(ids);
+    replyBookActivities();
+    EXPECT_EQ(runRefresh(), State::OK);
+    EXPECT_TRUE(fakehttp::responses.empty());
+    ASSERT_EQ(fakehttp::requests.size(), 13u);
+    EXPECT_EQ(fakehttp::requests[5].url, deviceUrl("DEV00001", "1792659600"));
+    EXPECT_EQ(fakehttp::requests[6].url, deviceUrl("DEV00002", "1792659600"));
+    EXPECT_EQ(fakehttp::requests[7].url, deviceUrl("DEV00003", "1792659600"));
+
+    StatsPull::Info info;
+    ASSERT_TRUE(StatsPull::loadInfo(info));
+    EXPECT_EQ(info.state, State::OK);
+    EXPECT_EQ(info.deviceCount, 3u);
+    statsParsers::DeviceStats device;
+    uint32_t at = 0;
+    ASSERT_TRUE(loadDevice("DEV00001", device, &at));
+    EXPECT_EQ(device.seconds, 184300u);
+    EXPECT_EQ(at, 1800000000u);
+    ASSERT_TRUE(loadDevice("DEV00002", device, &at));
+    EXPECT_EQ(device.seconds, 200000u);
+    EXPECT_EQ(at, 1800003600u);
+    ASSERT_TRUE(loadDevice("DEV00003", device, &at));
+    EXPECT_EQ(device.seconds, 300000u);
+    EXPECT_EQ(at, 1800003600u);
+  }
+}
+
+TEST_F(StatsPullTest, DeviceWithoutASnapshotIsDropped) {
+  const std::vector<std::string> ids = {"DEV00001", "DEV00002", "DEV00003"};
+  writeLog();
+  fullRefreshWithDevices(ids);
+
+  fake::now += 3600;
+  replyProbe();
+  replySessions();
+  replyAccountGets(summaryBody(ids));
+  fakehttp::reply(200, fixture("get/device_stats_empty.json"));  // the server has no snapshot of it
+  fakehttp::reply(404, "");
+  fakehttp::reply(200, deviceBody("DEV00003", "300000"));
+  replyBookRows(ids);
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fakehttp::requests.size(), 13u);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.state, State::OK);
+  EXPECT_EQ(info.deviceCount, 1u);
+  statsParsers::DeviceStats device;
+  EXPECT_FALSE(loadDevice("DEV00001", device));
+  EXPECT_FALSE(loadDevice("DEV00002", device));
+  ASSERT_TRUE(loadDevice("DEV00003", device));
+  EXPECT_EQ(device.seconds, 300000u);
+}
+
+TEST_F(StatsPullTest, FailedSummaryKeepsEveryDeviceAndTheSkippedCount) {
+  std::vector<std::string> ids;
+  for (int i = 0; i < 10; i++) ids.push_back("DEV0000" + std::to_string(i));
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  replyAccountGets(summaryBody(ids));
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) fakehttp::reply(200, deviceBody(ids[i]));
+  replyBookRows(std::vector<std::string>(ids.begin(), ids.begin() + StatsPull::MAX_OTHER_DEVICES));
+  ASSERT_EQ(runRefresh(), State::OK);
+  fakehttp::reset();
+
+  fake::now += 3600;
+  replyProbe();
+  replySessions();
+  fakehttp::reply(503, "");  // summary
+  fakehttp::reply(200, fixture("get/overview.json"));
+  fakehttp::reply(200, fixture("get/activity.json"));
+  fakehttp::reply(200, bookBody(DOC_B));
+  fakehttp::reply(200, bookBody(DOC_A));
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  // No device GET: the summary did not say which devices to ask for.
+  EXPECT_EQ(fakehttp::requests.size(), 7u);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceCount, StatsPull::MAX_OTHER_DEVICES);
+  EXPECT_EQ(info.devicesSkipped, 2u);
+  statsParsers::DeviceStats device;
+  uint32_t at = 0;
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) {
+    ASSERT_TRUE(StatsPull::readDeviceStats(i, device, &at)) << i;
+    EXPECT_EQ(std::string(device.device.id), ids[i]);
+    EXPECT_EQ(at, 1800000000u);
+  }
+}
+
+TEST_F(StatsPullTest, DeviceTheSummaryNoLongerListsIsDropped) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001", "DEV00002", "DEV00003"});
+
+  fake::now += 3600;
+  replyProbe();
+  replySessions();
+  replyAccountGets(summaryBody({"DEV00001", "DEV00003"}));
+  fakehttp::reply(200, deviceBody("DEV00001"));
+  fakehttp::reply(200, deviceBody("DEV00003"));
+  replyBookRows({"DEV00001", "DEV00003"});
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fakehttp::requests.size(), 11u);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceCount, 2u);
+  EXPECT_EQ(info.devicesSkipped, 0u);
+  statsParsers::DeviceStats device;
+  EXPECT_TRUE(loadDevice("DEV00001", device));
+  EXPECT_FALSE(loadDevice("DEV00002", device));
+  EXPECT_TRUE(loadDevice("DEV00003", device));
+}
+
+TEST_F(StatsPullTest, NoClockKeepsTheDevicesWithoutGets) {
+  std::vector<std::string> ids;
+  for (int i = 0; i < 10; i++) ids.push_back("DEV0000" + std::to_string(i));
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  replyAccountGets(summaryBody(ids));
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) fakehttp::reply(200, deviceBody(ids[i]));
+  const std::vector<std::string> fetched(ids.begin(), ids.begin() + StatsPull::MAX_OTHER_DEVICES);
+  replyBookRows(fetched);
+  replyBookActivities();
+  ASSERT_EQ(runRefresh(), State::OK);
+  fakehttp::reset();
+
+  // No clock: the refresh time is 0, so there is no since and no device snapshot GET. The book rows
+  // need no clock and are still asked for.
+  fake::now = 0;
+  replyProbe();
+  replySessions();
+  replyAccountGets(summaryBody(ids));
+  replyBookRows(fetched);
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  // Probe, sessions, the three account GETs and the two book GETs; the summary lists ten devices,
+  // eight get book rows.
+  ASSERT_EQ(fakehttp::requests.size(), 7u + StatsPull::MAX_OTHER_DEVICES);
+  for (const auto& request : fakehttp::requests) {
+    EXPECT_EQ(request.url.find("/api/v1/stats/global?device_id="), std::string::npos) << request.url;
+  }
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) {
+    EXPECT_EQ(fakehttp::requests[5 + i].url, deviceBooksUrl(ids[i])) << i;
+  }
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceCount, StatsPull::MAX_OTHER_DEVICES);
+  EXPECT_EQ(info.devicesSkipped, 2u);
+  statsParsers::DeviceStats device;
+  uint32_t at = 0;
+  for (size_t i = 0; i < StatsPull::MAX_OTHER_DEVICES; i++) {
+    ASSERT_TRUE(StatsPull::readDeviceStats(i, device, &at)) << i;
+    EXPECT_EQ(std::string(device.device.id), ids[i]);
+    EXPECT_EQ(at, 1800000000u);
+  }
+}
+
+TEST_F(StatsPullTest, CacheHoldsTheOtherDevicesBookRows) {
+  writeLog();
+  replyThroughDevices({"A1B2C3D4"}, true);
+  fakehttp::reply(200, deviceBooksBody("A1B2C3D4", {DOC_A, DOC_B}));
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 11u);
+  EXPECT_EQ(r[8].url, deviceBooksUrl("A1B2C3D4"));
+  // This device's id (A0A1A2A3A4A5) is never asked for.
+  for (const auto& request : r) EXPECT_EQ(request.url.find("device_id=A0A1A2A3A4A5"), std::string::npos);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceBookCount, 1u);
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  uint32_t at = 0;
+  ASSERT_TRUE(StatsPull::readDeviceBooks(0, *rows, &at));
+  EXPECT_EQ(at, 1800000000u);
+  EXPECT_STREQ(rows->deviceId, "A1B2C3D4");
+  EXPECT_FALSE(rows->cut);
+  ASSERT_EQ(rows->count, 2u);
+  EXPECT_STREQ(rows->books[0].document, DOC_A);
+  EXPECT_STREQ(rows->books[1].document, DOC_B);
+  EXPECT_EQ(rows->books[0].sessions, 2u);
+  EXPECT_EQ(rows->books[0].seconds, 600u);
+  EXPECT_EQ(rows->books[0].pages, 10u);
+  EXPECT_FALSE(StatsPull::readDeviceBooks(1, *rows, &at));
+  EXPECT_EQ(at, 0u);
+}
+
+TEST_F(StatsPullTest, BookRowsFollowTheNextCursor) {
+  writeLog();
+  replyThroughDevices({"DEV00001"}, true);
+  fakehttp::reply(200, deviceBooksBody("DEV00001", {DOC_A}, "d1:ID"));
+  fakehttp::reply(200, deviceBooksBody("DEV00001", {DOC_B}));
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 12u);
+  EXPECT_EQ(r[8].url, deviceBooksUrl("DEV00001"));
+  EXPECT_EQ(r[9].url, deviceBooksUrl("DEV00001", "d1%3AID"));
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
+  EXPECT_FALSE(rows->cut);
+  ASSERT_EQ(rows->count, 2u);
+  EXPECT_STREQ(rows->books[0].document, DOC_A);
+  EXPECT_STREQ(rows->books[1].document, DOC_B);
+}
+
+TEST_F(StatsPullTest, BookRowsPastThePageCapAreCachedAsCut) {
+  writeLog();
+  replyThroughDevices({"DEV00001"}, true);
+  // Every page has a next cursor: the refresh stops asking at the cap.
+  for (size_t page = 1; page <= StatsPull::MAX_DEVICE_BOOK_PAGES; page++) {
+    fakehttp::reply(200, deviceBooksBody("DEV00001", {docId(page)}, "c" + std::to_string(page)));
+  }
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  // One more page request would have taken a book activity reply.
+  ASSERT_EQ(fakehttp::requests.size(), 10u + StatsPull::MAX_DEVICE_BOOK_PAGES);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
+  EXPECT_TRUE(rows->cut);
+  EXPECT_EQ(rows->count, StatsPull::MAX_DEVICE_BOOK_PAGES);
+}
+
+TEST_F(StatsPullTest, FailedBookRowsPageKeepsTheOldRecord) {
+  writeLog();
+  replyThroughDevices({"DEV00001"}, true);
+  fakehttp::reply(200, deviceBooksBody("DEV00001", {DOC_A}, "n1"));
+  fakehttp::reply(200, deviceBooksBody("DEV00001", {DOC_B}));
+  ASSERT_EQ(runRefresh(), State::OK);
+  fakehttp::reset();
+
+  fake::now += 3600;
+  replyThroughDevices({"DEV00001"}, false);
+  fakehttp::reply(200, deviceBooksBody("DEV00001", {docId(9)}, "n1"));
+  fakehttp::reply(500, "");
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fakehttp::requests.size(), 10u);
+
+  // Not the new first page alone: the whole old list stays.
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceBookCount, 1u);
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  uint32_t at = 0;
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows, &at));
+  EXPECT_EQ(at, 1800000000u);
+  ASSERT_EQ(rows->count, 2u);
+  EXPECT_STREQ(rows->books[0].document, DOC_A);
+  EXPECT_STREQ(rows->books[1].document, DOC_B);
+}
+
+TEST_F(StatsPullTest, BookActivityFailuresNoLongerStopDeviceBookRows) {
+  writeLog();
+  replyProbe();
+  replySessions();
+  replyAcks();
+  replyAccountGets(summaryBody({"DEV00001"}));
+  fakehttp::reply(200, deviceBody("DEV00001"));
+  replyBookRows({"DEV00001"}, {DOC_A});
+  // The per-book GETs come last: two failures there stop nothing.
+  fakehttp::reply(500, "");
+  fakehttp::reply(500, "");
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  const auto& r = fakehttp::requests;
+  ASSERT_EQ(r.size(), 11u);
+  EXPECT_EQ(r[7].url, deviceUrl("DEV00001"));
+  EXPECT_EQ(r[8].url, deviceBooksUrl("DEV00001"));
+  EXPECT_TRUE(startsWith(r[9].url, bookUrl(DOC_B))) << r[9].url;
+  EXPECT_TRUE(startsWith(r[10].url, bookUrl(DOC_A))) << r[10].url;
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.bookCount, 0u);
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
+  ASSERT_EQ(rows->count, 1u);
+  EXPECT_STREQ(rows->books[0].document, DOC_A);
+}
+
+TEST_F(StatsPullTest, BookRowsNotFoundDropTheRecord) {
+  const std::vector<std::string> ids = {"DEV00001", "DEV00002"};
+  writeLog();
+  fullRefreshWithDevices(ids, {DOC_A});
+
+  fake::now += 3600;
+  replyThroughDevices(ids, false);
+  fakehttp::reply(404, "");
+  fakehttp::reply(200, deviceBooksBody("DEV00002", {DOC_B}));
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceBookCount, 1u);
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  EXPECT_FALSE(loadDeviceBooks("DEV00001", *rows));
+  uint32_t at = 0;
+  ASSERT_TRUE(loadDeviceBooks("DEV00002", *rows, &at));
+  EXPECT_EQ(at, 1800003600u);
+  ASSERT_EQ(rows->count, 1u);
+  EXPECT_STREQ(rows->books[0].document, DOC_B);
+}
+
+TEST_F(StatsPullTest, DeviceTheSummaryNoLongerListsLosesItsBookRows) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001", "DEV00002"}, {DOC_A});
+
+  fake::now += 3600;
+  replyThroughDevices({"DEV00002"}, false);
+  replyBookRows({"DEV00002"}, {DOC_B});
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceBookCount, 1u);
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  EXPECT_FALSE(loadDeviceBooks("DEV00001", *rows));
+  ASSERT_TRUE(loadDeviceBooks("DEV00002", *rows));
+  EXPECT_STREQ(rows->books[0].document, DOC_B);
+}
+
+TEST_F(StatsPullTest, FailedSummaryKeepsEveryDeviceBooksRecord) {
+  const std::vector<std::string> ids = {"DEV00001", "DEV00002", "DEV00003"};
+  writeLog();
+  fullRefreshWithDevices(ids, {DOC_A});
+
+  fake::now += 3600;
+  replyProbe();
+  replySessions();
+  fakehttp::reply(503, "");  // summary
+  fakehttp::reply(200, fixture("get/overview.json"));
+  fakehttp::reply(200, fixture("get/activity.json"));
+  fakehttp::reply(200, bookBody(DOC_B));
+  fakehttp::reply(200, bookBody(DOC_A));
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  // No device or book-row GET: the summary did not say which devices to ask for.
+  EXPECT_EQ(fakehttp::requests.size(), 7u);
+
+  StatsPull::Info info;
+  ASSERT_TRUE(StatsPull::loadInfo(info));
+  EXPECT_EQ(info.deviceBookCount, 3u);
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  for (const auto& id : ids) {
+    uint32_t at = 0;
+    ASSERT_TRUE(loadDeviceBooks(id, *rows, &at)) << id;
+    EXPECT_EQ(at, 1800000000u) << id;
+    ASSERT_EQ(rows->count, 1u) << id;
+    EXPECT_STREQ(rows->books[0].document, DOC_A) << id;
+  }
+}
+
+TEST_F(StatsPullTest, NoClockStillFetchesBookRows) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001"}, {DOC_A});
+
+  // No clock: no snapshot GET (it needs a since), but the book rows are replaced.
+  fake::now = 0;
+  replyThroughDevices({"DEV00001"}, false);
+  fakehttp::responses.pop_back();  // the snapshot is not asked for
+  replyBookRows({"DEV00001"}, {DOC_B});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  ASSERT_EQ(fakehttp::requests.size(), 8u);
+  EXPECT_EQ(fakehttp::requests[5].url, deviceBooksUrl("DEV00001"));
+
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  uint32_t at = 1;
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows, &at));
+  EXPECT_EQ(at, 0u);
+  ASSERT_EQ(rows->count, 1u);
+  EXPECT_STREQ(rows->books[0].document, DOC_B);
 }
 
 }  // namespace

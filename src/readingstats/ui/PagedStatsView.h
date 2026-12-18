@@ -66,6 +66,11 @@ class PagedStatsView {
   // screen gives Confirm an action.
   void render(GfxRenderer& renderer, const MappedInputManager& input, const char* title, const char* confirmLabel = "");
 
+  // The current page and the button hints below the header (metrics.headerHeight),
+  // without clearing the screen or pushing the frame. For a screen that draws its
+  // own header; render() is this plus the header.
+  void drawContent(GfxRenderer& renderer, const MappedInputManager& input, const char* confirmLabel = "");
+
   uint8_t pageCount() const { return pages_; }
   uint8_t currentPage() const { return page_; }
   uint8_t itemCount() const { return count_; }

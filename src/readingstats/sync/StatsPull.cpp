@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <KOReaderCredentialStore.h>
+#include <KOReaderSyncClient.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <strings.h>
@@ -15,6 +16,7 @@
 #include <string>
 #include <type_traits>
 
+#include "StatsDeviceId.h"
 #include "StatsSyncClient.h"
 #include "StatsUploader.h"
 #include "readingstats/SessionLogReader.h"
@@ -27,6 +29,8 @@ namespace {
 using statsParsers::Activity;
 using statsParsers::ActivityBook;
 using statsParsers::BookActivity;
+using statsParsers::DeviceBooks;
+using statsParsers::DeviceStats;
 using statsParsers::Overview;
 using statsParsers::Summary;
 using Kind = StatsPull::Kind;
@@ -39,10 +43,14 @@ static_assert(std::is_trivially_copyable_v<Summary> && std::is_standard_layout_v
 static_assert(std::is_trivially_copyable_v<Overview> && std::is_standard_layout_v<Overview>);
 static_assert(std::is_trivially_copyable_v<Activity> && std::is_standard_layout_v<Activity>);
 static_assert(std::is_trivially_copyable_v<BookActivity> && std::is_standard_layout_v<BookActivity>);
+static_assert(std::is_trivially_copyable_v<DeviceStats> && std::is_standard_layout_v<DeviceStats>);
+static_assert(std::is_trivially_copyable_v<DeviceBooks> && std::is_standard_layout_v<DeviceBooks>);
 static_assert(sizeof(Summary) == 748, "Summary layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(Overview) == 100, "Overview layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(Activity) == 3084, "Activity layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(BookActivity) == 1388, "BookActivity layout changed: bump StatsPull::VERSION");
+static_assert(sizeof(DeviceStats) == 472, "DeviceStats layout changed: bump StatsPull::VERSION");
+static_assert(sizeof(DeviceBooks) == 2596, "DeviceBooks layout changed: bump StatsPull::VERSION");
 
 constexpr size_t MAX_ACCOUNT = 512;
 constexpr size_t SECTIONS = 3;  // SUMMARY, OVERVIEW, ACTIVITY
@@ -94,8 +102,33 @@ size_t payloadSize(const uint8_t kind) {
       return sizeof(BookActivity);
     case Kind::STATE:
       return StatsPull::STATE_SIZE;
+    case Kind::DEVICE:
+      return sizeof(DeviceStats);
+    case Kind::DEVICE_BOOKS:
+      return sizeof(DeviceBooks);
   }
   return 0;
+}
+
+// Where a kind comes in the file. Only BOOK_ACTIVITY, DEVICE and DEVICE_BOOKS repeat.
+int fileRank(const Kind kind) {
+  switch (kind) {
+    case Kind::SUMMARY:
+      return 0;
+    case Kind::OVERVIEW:
+      return 1;
+    case Kind::ACTIVITY:
+      return 2;
+    case Kind::DEVICE:
+      return 3;
+    case Kind::DEVICE_BOOKS:
+      return 4;
+    case Kind::BOOK_ACTIVITY:
+      return 5;
+    case Kind::STATE:
+      return 6;
+  }
+  return -1;
 }
 
 uint32_t clockNow() {
@@ -109,10 +142,14 @@ uint32_t clockNow() {
 bool boolByte(const void* object, const size_t offset) { return static_cast<const uint8_t*>(object)[offset] <= 1; }
 bool terminated(const char* text, const size_t size) { return std::memchr(text, 0, size) != nullptr; }
 
+bool valid(const statsParsers::Device& d) {
+  return terminated(d.id, sizeof(d.id)) && terminated(d.name, sizeof(d.name));
+}
+
 bool valid(const Summary& s) {
   if (!boolByte(&s, offsetof(Summary, hasHistory)) || s.deviceCount > statsParsers::MAX_DEVICES) return false;
   for (const auto& d : s.devices) {
-    if (!terminated(d.id, sizeof(d.id)) || !terminated(d.name, sizeof(d.name))) return false;
+    if (!valid(d)) return false;
   }
   return true;
 }
@@ -127,6 +164,19 @@ bool valid(const Activity& a) {
   if (a.bookCount > statsParsers::MAX_ACTIVITY_BOOKS) return false;
   for (const auto& b : a.books) {
     if (!valid(b)) return false;
+  }
+  return true;
+}
+
+bool valid(const DeviceStats& d) { return valid(d.device); }
+
+bool valid(const DeviceBooks& d) {
+  if (d.deviceId[0] == '\0' || !terminated(d.deviceId, sizeof(d.deviceId)) ||
+      !boolByte(&d, offsetof(DeviceBooks, cut)) || d.count > statsParsers::MAX_DEVICE_BOOKS) {
+    return false;
+  }
+  for (size_t i = 0; i < d.count; i++) {
+    if (!terminated(d.books[i].document, sizeof(d.books[i].document))) return false;
   }
   return true;
 }
@@ -152,6 +202,10 @@ struct Index {
   Record sections[SECTIONS];
   uint8_t bookCount = 0;
   Record books[StatsPull::MAX_BOOKS];
+  uint8_t deviceCount = 0;
+  Record devices[StatsPull::MAX_OTHER_DEVICES];
+  uint8_t deviceBookCount = 0;
+  Record deviceBooks[StatsPull::MAX_OTHER_DEVICES];
   Record state;
 
   ~Index() { closeIfOpen(file); }
@@ -204,25 +258,32 @@ struct Index {
       uint8_t rh[StatsPull::RECORD_HEADER_SIZE];
       if (haveState || !file.seek(at) || file.read(rh, sizeof(rh)) != static_cast<int>(sizeof(rh))) return false;
       const size_t payload = payloadSize(rh[0]);
-      // Kinds come in order; only BOOK_ACTIVITY repeats.
-      if (payload == 0 || size - at - sizeof(rh) < payload || static_cast<int>(rh[0]) < last ||
-          (static_cast<int>(rh[0]) == last && static_cast<Kind>(rh[0]) != Kind::BOOK_ACTIVITY)) {
+      if (payload == 0 || size - at - sizeof(rh) < payload) return false;
+      const Kind kind = static_cast<Kind>(rh[0]);
+      const int rank = fileRank(kind);
+      if (rank < last ||
+          (rank == last && kind != Kind::BOOK_ACTIVITY && kind != Kind::DEVICE && kind != Kind::DEVICE_BOOKS)) {
         return false;
       }
       const Record r{static_cast<uint32_t>(at), getU32(rh + 4), getU32(rh + 8)};
       if (checkPayloads && !payloadMatches(r, payload)) return false;
-      const Kind kind = static_cast<Kind>(rh[0]);
       if (kind == Kind::STATE) {
         state = r;
         haveState = true;
       } else if (kind == Kind::BOOK_ACTIVITY) {
         if (bookCount == StatsPull::MAX_BOOKS) return false;
         books[bookCount++] = r;
+      } else if (kind == Kind::DEVICE) {
+        if (deviceCount == StatsPull::MAX_OTHER_DEVICES) return false;
+        devices[deviceCount++] = r;
+      } else if (kind == Kind::DEVICE_BOOKS) {
+        if (deviceBookCount == StatsPull::MAX_OTHER_DEVICES) return false;
+        deviceBooks[deviceBookCount++] = r;
       } else {
         has[static_cast<size_t>(kind)] = true;
         sections[static_cast<size_t>(kind)] = r;
       }
-      last = rh[0];
+      last = rank;
       at += sizeof(rh) + payload;
     }
     return haveState && at == size;
@@ -258,6 +319,33 @@ struct Index {
     }
     return -1;
   }
+
+  // The device record whose id matches exactly; -1 when none does.
+  int findDevice(const char* id) {
+    for (uint8_t i = 0; i < deviceCount; i++) {
+      char stored[statsParsers::DEVICE_ID_SIZE];
+      if (file.seek(devices[i].offset + StatsPull::RECORD_HEADER_SIZE + offsetof(DeviceStats, device) +
+                    offsetof(statsParsers::Device, id)) &&
+          file.read(stored, sizeof(stored)) == static_cast<int>(sizeof(stored)) && terminated(stored, sizeof(stored)) &&
+          strcmp(stored, id) == 0) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  // The device-books record whose device id matches exactly; -1 when none does.
+  int findDeviceBooks(const char* id) {
+    for (uint8_t i = 0; i < deviceBookCount; i++) {
+      char stored[statsParsers::DEVICE_ID_SIZE];
+      if (file.seek(deviceBooks[i].offset + StatsPull::RECORD_HEADER_SIZE + offsetof(DeviceBooks, deviceId)) &&
+          file.read(stored, sizeof(stored)) == static_cast<int>(sizeof(stored)) && terminated(stored, sizeof(stored)) &&
+          strcmp(stored, id) == 0) {
+        return i;
+      }
+    }
+    return -1;
+  }
 };
 
 template <typename T>
@@ -286,7 +374,10 @@ class Writer {
     // A cache of another account, version or a damaged file is not carried over.
     if (old_.open(account, true)) {
       uint8_t state[StatsPull::STATE_SIZE];
-      if (old_.readState(state)) syncedAt_ = getU32(state + 8);
+      if (old_.readState(state)) {
+        syncedAt_ = getU32(state + 8);
+        devicesSkipped_ = state[1];
+      }
     }
     Storage.mkdir("/.crosspoint");
     out_ = Storage.open(StatsPull::TEMP_PATH, O_WRONLY | O_CREAT | O_TRUNC);
@@ -328,6 +419,8 @@ class Writer {
     keep(Kind::SUMMARY);
     keep(Kind::OVERVIEW);
     keep(Kind::ACTIVITY);
+    keepDevices();
+    keepAllDeviceBooks();
     keepBooks();
   }
 
@@ -335,11 +428,37 @@ class Writer {
     for (uint8_t i = 0; i < old_.bookCount; i++) copy(old_.books[i], sizeof(BookActivity));
   }
 
+  // Keeps the old file's snapshot of this device, when it has it.
+  void keepDevice(const char* id) {
+    if (!old_.file) return;
+    const int i = old_.findDevice(id);
+    if (i >= 0) copy(old_.devices[i], sizeof(DeviceStats));
+  }
+
+  void keepDevices() {
+    for (uint8_t i = 0; i < old_.deviceCount; i++) copy(old_.devices[i], sizeof(DeviceStats));
+  }
+
+  // Keeps the old file's book rows of this device, when it has them.
+  void keepDeviceBooks(const char* id) {
+    if (!old_.file) return;
+    const int i = old_.findDeviceBooks(id);
+    if (i >= 0) copy(old_.deviceBooks[i], sizeof(DeviceBooks));
+  }
+
+  void keepAllDeviceBooks() {
+    for (uint8_t i = 0; i < old_.deviceBookCount; i++) copy(old_.deviceBooks[i], sizeof(DeviceBooks));
+  }
+
+  // Replaces the old file's count, after a successful summary.
+  void setDevicesSkipped(const uint8_t skipped) { devicesSkipped_ = skipped; }
+
   // Writes the STATE record and moves the file into place.
   bool finish(const State state, const uint32_t now) {
     if (state == State::OK) syncedAt_ = now;
     uint8_t payload[StatsPull::STATE_SIZE] = {};
     payload[0] = static_cast<uint8_t>(state);
+    payload[1] = devicesSkipped_;
     putU32(payload + 4, now);
     putU32(payload + 8, syncedAt_);
     add(Kind::STATE, now, payload, sizeof(payload));
@@ -370,6 +489,7 @@ class Writer {
   Index old_;
   HalFile out_;
   uint32_t syncedAt_ = 0;
+  uint8_t devicesSkipped_ = 0;
   bool started_ = false;
   bool ok_ = false;
 };
@@ -449,6 +569,46 @@ struct Books {
   }
 };
 
+// The other devices of a successful summary, in its order: never this device or the shared
+// session id, no repeats.
+struct DeviceIds {
+  char ids[StatsPull::MAX_OTHER_DEVICES][statsParsers::DEVICE_ID_SIZE];
+  size_t count = 0;
+  uint8_t skipped = 0;
+  bool listed = false;  // false: the summary GET failed, so the cached devices stay
+
+  void collect(const Summary& summary, const std::string& self) {
+    count = 0;
+    listed = true;
+    uint32_t notFetched = summary.devicesTotal > summary.deviceCount ? summary.devicesTotal - summary.deviceCount : 0;
+    for (uint8_t i = 0; i < summary.deviceCount; i++) {
+      const char* id = summary.devices[i].id;
+      if (id[0] == '\0') {
+        notFetched++;
+        continue;
+      }
+      // The shared session id holds no device's own figures; StatsSource never counts it.
+      if (strcasecmp(id, self.c_str()) == 0 || strcasecmp(id, KOReaderSyncClient::DEVICE_ID) == 0 || has(id)) {
+        continue;
+      }
+      if (count == StatsPull::MAX_OTHER_DEVICES) {
+        notFetched++;
+        continue;
+      }
+      std::memcpy(ids[count++], id, sizeof(ids[0]));
+    }
+    skipped = notFetched > UINT8_MAX ? UINT8_MAX : static_cast<uint8_t>(notFetched);
+  }
+
+ private:
+  bool has(const char* id) const {
+    for (size_t i = 0; i < count; i++) {
+      if (strcmp(ids[i], id) == 0) return true;
+    }
+    return false;
+  }
+};
+
 // Why the probe did not offer the extensions: the probe answers only true or false.
 State probeFailure(SyncRequest& sync, const char* document) {
   JsonDocument filter;
@@ -502,12 +662,130 @@ Outcome fetchSection(Writer& writer, const Kind kind, const uint32_t now, Fetch 
   return outcome;
 }
 
+// The snapshot of each other device the summary listed. since bounds the days the server sends
+// to about DEVICE_DAYS, so the body stays under its cap.
+void fetchDevices(StatsSyncClient& client, Writer& writer, const uint32_t now, const DeviceIds* devices, Tally& tally) {
+  constexpr uint32_t WINDOW = (statsParsers::DEVICE_DAYS + 1) * 86400u;
+  // Without a clock there is no since, and a whole history would not fit the body cap.
+  if (!devices || !devices->listed || now <= WINDOW) {
+    writer.keepDevices();
+    return;
+  }
+  writer.setDevicesSkipped(devices->skipped);
+  if (devices->skipped > 0) LOG_INF("RSP", "Server stats: %u other devices skipped", devices->skipped);
+  const uint32_t since = now - WINDOW;
+  auto data = makeUniqueNoThrow<DeviceStats>();
+  if (!data) LOG_ERR("RSP", "No memory for device server stats");
+  for (size_t i = 0; i < devices->count; i++) {
+    const char* id = devices->ids[i];
+    if (!data || tally.stop() || !writer.ok()) {
+      writer.keepDevice(id);
+      continue;
+    }
+    const Outcome outcome = statsParsers::fetchDeviceStats(client, id, since, *data);
+    if (outcome == Outcome::OK) {
+      writer.add(Kind::DEVICE, now, data.get(), sizeof(DeviceStats));
+    } else if (outcome != Outcome::NOT_FOUND) {
+      writer.keepDevice(id);
+    }
+    tally.count(outcome);
+  }
+}
+
+// One device's book rows being fetched, with the two page cursors: one heap block for the step
+// (about 2.9 KB) instead of 258 bytes more on the task stack.
+struct BookRows {
+  DeviceBooks rows;
+  char cursor[statsParsers::CURSOR_SIZE];  // sent with the page being fetched
+  char next[statsParsers::CURSOR_SIZE];    // the answer's cursor for the page after
+};
+
+// The book rows of each other device the summary listed, in the same order. Needs no clock. A
+// device's rows are replaced only when every page of them was fetched: else its old rows stay.
+void fetchDeviceBooks(StatsSyncClient& client, Writer& writer, const uint32_t now, const DeviceIds* devices,
+                      Tally& tally) {
+  if (!devices || !devices->listed) {
+    writer.keepAllDeviceBooks();
+    return;
+  }
+  auto data = makeUniqueNoThrow<BookRows>();
+  if (!data) LOG_ERR("RSP", "No memory for device book rows");
+  for (size_t i = 0; i < devices->count; i++) {
+    const char* id = devices->ids[i];
+    if (!data || tally.stop() || !writer.ok()) {
+      writer.keepDeviceBooks(id);
+      continue;
+    }
+    std::memset(&data->rows, 0, sizeof(data->rows));
+    std::memcpy(data->rows.deviceId, id, sizeof(data->rows.deviceId));
+    data->cursor[0] = '\0';
+    data->next[0] = '\0';
+    Outcome outcome = Outcome::OK;
+    bool done = false;
+    size_t pages = 0;
+    while (!done) {
+      outcome = statsParsers::fetchDeviceBooks(client, data->cursor, data->rows, data->next);
+      tally.count(outcome);
+      pages++;
+      if (outcome != Outcome::OK) break;
+      if (data->next[0] == '\0' || data->rows.cut) {
+        done = true;
+      } else if (pages == StatsPull::MAX_DEVICE_BOOK_PAGES) {
+        data->rows.cut = true;
+        done = true;
+      } else if (tally.stop()) {
+        break;
+      } else {
+        std::memcpy(data->cursor, data->next, sizeof(data->cursor));
+      }
+    }
+    if (done) {
+      writer.add(Kind::DEVICE_BOOKS, now, &data->rows, sizeof(DeviceBooks));
+    } else if (!(outcome == Outcome::NOT_FOUND && pages == 1)) {
+      writer.keepDeviceBooks(id);
+    }
+    LOG_INF("RSP", "Device book rows: outcome=%d pages=%u rows=%u", static_cast<int>(outcome),
+            static_cast<unsigned>(pages), done ? data->rows.count : 0u);
+  }
+}
+
+// The per-book GETs, newest local book first.
+void fetchBooks(StatsSyncClient& client, Writer& writer, const uint32_t now, const int16_t offset, Tally& tally) {
+  const auto books = makeUniqueNoThrow<Books>();
+  auto data = makeUniqueNoThrow<BookActivity>();
+  if (!books || !data || !books->select()) {
+    LOG_ERR("RSP", "Per-book server stats skipped: no memory or no local stats cache");
+    writer.keepBooks();
+    return;
+  }
+  for (size_t i = 0; i < books->count; i++) {
+    const char* doc = books->entries[i].doc;
+    if (tally.stop() || !writer.ok()) {
+      writer.keepBook(doc);
+      continue;
+    }
+    const Outcome outcome = statsParsers::fetchBookActivity(client, doc, offset, *data);
+    if (outcome == Outcome::OK) {
+      writer.add(Kind::BOOK_ACTIVITY, now, data.get(), sizeof(BookActivity));
+    } else if (outcome != Outcome::NOT_FOUND) {
+      writer.keepBook(doc);
+    }
+    tally.count(outcome);
+  }
+}
+
 State fetchAll(StatsSyncClient& client, Writer& writer, const uint32_t now) {
   const int16_t offset = StatsMath::utcOffsetMinutesAt(now);
   Tally tally;
   const auto stop = [&] { return tally.stop() || !writer.ok(); };
-  tally.count(fetchSection<Summary>(writer, Kind::SUMMARY, now,
-                                    [&](Summary& out) { return statsParsers::fetchSummary(client, out); }));
+  const auto devices = makeUniqueNoThrow<DeviceIds>();
+  if (!devices) LOG_ERR("RSP", "No memory for the device list: cached devices kept");
+  const std::string self = statsDeviceId::get();
+  tally.count(fetchSection<Summary>(writer, Kind::SUMMARY, now, [&](Summary& out) {
+    const Outcome outcome = statsParsers::fetchSummary(client, out);
+    if (outcome == Outcome::OK && devices) devices->collect(out, self);
+    return outcome;
+  }));
   if (stop()) {
     writer.keep(Kind::OVERVIEW);
   } else {
@@ -521,28 +799,10 @@ State fetchAll(StatsSyncClient& client, Writer& writer, const uint32_t now) {
     tally.count(fetchSection<Activity>(
         writer, Kind::ACTIVITY, now, [&](Activity& out) { return statsParsers::fetchActivity(client, offset, out); }));
   }
-
-  const auto books = makeUniqueNoThrow<Books>();
-  auto data = makeUniqueNoThrow<BookActivity>();
-  if (!books || !data || !books->select()) {
-    LOG_ERR("RSP", "Per-book server stats skipped: no memory or no local stats cache");
-    writer.keepBooks();
-    return tally.state();
-  }
-  for (size_t i = 0; i < books->count; i++) {
-    const char* doc = books->entries[i].doc;
-    if (stop()) {
-      writer.keepBook(doc);
-      continue;
-    }
-    const Outcome outcome = statsParsers::fetchBookActivity(client, doc, offset, *data);
-    if (outcome == Outcome::OK) {
-      writer.add(Kind::BOOK_ACTIVITY, now, data.get(), sizeof(BookActivity));
-    } else if (outcome != Outcome::NOT_FOUND) {
-      writer.keepBook(doc);
-    }
-    tally.count(outcome);
-  }
+  fetchDevices(client, writer, now, devices.get(), tally);
+  fetchDeviceBooks(client, writer, now, devices.get(), tally);
+  // Last: these GETs only feed the Book Stats chart, so their failures cannot stop the others.
+  fetchBooks(client, writer, now, offset, tally);
   return tally.state();
 }
 
@@ -622,6 +882,9 @@ bool StatsPull::loadInfo(Info& out) {
   out.overviewAt = out.hasOverview ? index.sections[static_cast<size_t>(Kind::OVERVIEW)].at : 0;
   out.activityAt = out.hasActivity ? index.sections[static_cast<size_t>(Kind::ACTIVITY)].at : 0;
   out.bookCount = index.bookCount;
+  out.deviceCount = index.deviceCount;
+  out.deviceBookCount = index.deviceBookCount;
+  out.devicesSkipped = state[1];
   return true;
 }
 
@@ -650,6 +913,29 @@ bool StatsPull::findBookActivity(const char* document, BookActivity& out, uint32
   const int i = file.findBook(document);
   if (i < 0 || !file.read(file.books[i], out)) return false;
   if (fetchedAt) *fetchedAt = file.books[i].at;
+  return true;
+}
+
+bool StatsPull::readDeviceStats(const size_t index, DeviceStats& out, uint32_t* fetchedAt) {
+  std::memset(&out, 0, sizeof(out));
+  if (fetchedAt) *fetchedAt = 0;
+  Index file;
+  if (!file.open(SyncRequest::account(), false) || index >= file.deviceCount || !file.read(file.devices[index], out)) {
+    return false;
+  }
+  if (fetchedAt) *fetchedAt = file.devices[index].at;
+  return true;
+}
+
+bool StatsPull::readDeviceBooks(const size_t index, DeviceBooks& out, uint32_t* fetchedAt) {
+  std::memset(&out, 0, sizeof(out));
+  if (fetchedAt) *fetchedAt = 0;
+  Index file;
+  if (!file.open(SyncRequest::account(), false) || index >= file.deviceBookCount ||
+      !file.read(file.deviceBooks[index], out)) {
+    return false;
+  }
+  if (fetchedAt) *fetchedAt = file.deviceBooks[index].at;
   return true;
 }
 

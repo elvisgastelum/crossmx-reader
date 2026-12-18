@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <string>
+
+#include "sync/StatsDeviceId.h"
 
 namespace StatsMerge {
 namespace {
@@ -29,58 +32,6 @@ int32_t earlierDay(const int32_t a, const int32_t b) {
 }
 
 uint32_t addCapped(const uint32_t a, const uint32_t b) { return b > UINT32_MAX - a ? UINT32_MAX : a + b; }
-
-// Days of the overview's history the server set; bit N is anchorDay - N.
-uint32_t historyDays(const statsParsers::Overview& overview) {
-  if (overview.anchorDay == NO_DAY) return 0;
-  return std::min<uint32_t>(overview.days, uint32_t{overview.historyBytes} * 8);
-}
-
-bool serverRead(const statsParsers::Overview& overview, const int32_t day) {
-  if (day < 0 || day > overview.anchorDay) return false;
-  const uint32_t back = static_cast<uint32_t>(overview.anchorDay - day);
-  if (back >= historyDays(overview)) return false;
-  return (overview.history[back / 8] >> (back % 8)) & 1;
-}
-
-struct DayRuns {
-  uint32_t count = 0;    // distinct days
-  uint32_t longest = 0;  // longest run of consecutive days
-  uint32_t current = 0;  // run ending today, or yesterday while today is unread
-};
-
-// Walks the union of the local reading days and the server history up to today, oldest first.
-DayRuns joinDays(const StatsCache::Summary& local, const statsParsers::Overview& overview, const int32_t today) {
-  DayRuns runs;
-  const uint32_t serverDays = historyDays(overview);
-  size_t li = 0;
-  uint32_t back = serverDays;  // server days are walked from back - 1 down to 0
-  int32_t prev = NO_DAY;
-  uint32_t run = 0;
-  for (;;) {
-    while (back > 0 && !serverRead(overview, overview.anchorDay - static_cast<int32_t>(back - 1))) back--;
-    const int32_t serverDay = back > 0 ? overview.anchorDay - static_cast<int32_t>(back - 1) : NO_DAY;
-    const int32_t ownDay = li < local.dayCount ? local.days[li] : NO_DAY;
-    int32_t day;
-    if (ownDay == NO_DAY && serverDay == NO_DAY) break;
-    if (serverDay == NO_DAY || (ownDay != NO_DAY && ownDay <= serverDay)) {
-      day = ownDay;
-      li++;
-      if (day == serverDay) back--;
-    } else {
-      day = serverDay;
-      back--;
-    }
-    if (day > today) break;  // both lists are ascending
-    if (day == prev) continue;
-    run = prev != NO_DAY && day == prev + 1 ? run + 1 : 1;
-    runs.longest = std::max(runs.longest, run);
-    runs.count++;
-    prev = day;
-  }
-  if (prev != NO_DAY && (prev == today || prev == today - 1)) runs.current = run;
-  return runs;
-}
 
 void copyDocument(char* out, const size_t size, const char* document) { snprintf(out, size, "%s", document); }
 
@@ -144,6 +95,37 @@ void mergeWeeks(StatsCache::Book& book, const statsParsers::BookActivity& record
   book.newestWeek = newest;
 }
 
+void addRow(ServerBook& out, const statsParsers::DeviceBook& row) {
+  out.sessions = addCapped(out.sessions, row.sessions);
+  out.seconds = addCapped(out.seconds, row.seconds);
+  out.pages = addCapped(out.pages, row.pages);
+  if (row.pages > 0) out.pagedSeconds = addCapped(out.pagedSeconds, row.seconds);
+  out.hasRows = true;
+}
+
+// Calls visit(row) for each row of every counted other device; stops with false when visit does.
+// A counted device is one StatsSource::countedSlot accepts, once. False when the summary is
+// missing, its device list is cut, or a counted device's rows are cut.
+template <typename Visit>
+bool forEachCountedRow(const OtherDevices& devices, Visit visit) {
+  const statsParsers::Summary* summary = devices.summary;
+  if (summary == nullptr || !StatsSource::wholeDeviceList(*summary, devices.devicesSkipped)) return false;
+  static_assert(statsParsers::MAX_DEVICES <= 32, "claimed is a uint32 bitmask");
+  uint32_t claimed = 0;  // bit N: summary->devices[N] was added
+  for (size_t i = 0; i < devices.count && devices.read != nullptr && devices.scratch != nullptr; i++) {
+    statsParsers::DeviceBooks& record = *devices.scratch;
+    if (!devices.read(i, record)) continue;
+    const int slot = StatsSource::countedSlot(*summary, record.deviceId, devices.ownId);
+    if (slot < 0 || (claimed >> slot) & 1u) continue;
+    claimed |= 1u << slot;
+    if (record.cut) return false;
+    for (size_t r = 0; r < record.count && r < statsParsers::MAX_DEVICE_BOOKS; r++) {
+      if (!visit(record.books[r])) return false;
+    }
+  }
+  return true;
+}
+
 // "date · N days" without the reading time; each part only when known.
 void detailWithoutTime(const StatsCache::Book& book, const bool hasClockChip, char* out, const size_t size) {
   out[0] = '\0';
@@ -164,35 +146,6 @@ void detailWithoutTime(const StatsCache::Book& book, const bool hasClockChip, ch
 
 }  // namespace
 
-const char* scopeText(const Scope scope) {
-  return scope == Scope::ALL_DEVICES ? tr(STR_RS_SCOPE_ALL_DEVICES) : tr(STR_RS_SCOPE_THIS_DEVICE);
-}
-
-Scope mergeRhythm(const StatsCache::Summary& local, const int32_t today, const statsParsers::Summary* summary,
-                  const statsParsers::Overview* overview, StatsMath::ScreenDays& days, uint32_t& readingDays) {
-  readingDays = local.readingDays;
-  if (summary == nullptr || overview == nullptr || today == NO_DAY) return Scope::THIS_DEVICE;
-
-  for (size_t i = 0; i < StatsMath::TIME_OF_DAY_COUNT; i++) days.tod[i] = std::max(days.tod[i], summary->tod[i]);
-  for (size_t i = 0; i < 7; i++) days.dow[i] = std::max(days.dow[i], summary->dow[i]);
-
-  const int32_t monday = today - StatsMath::weekday(today);
-  const int32_t firstCalendarDay = monday - static_cast<int32_t>(StatsMath::CALENDAR_DAYS - 7);
-  for (size_t i = 0; i < StatsMath::CALENDAR_DAYS; i++) {
-    const int32_t d = firstCalendarDay + static_cast<int32_t>(i);
-    if (d <= today && serverRead(*overview, d)) days.calendar[i] = 1;
-  }
-
-  const DayRuns runs = joinDays(local, *overview, today);
-  uint32_t current = std::max(days.currentStreak, runs.current);
-  // The server's run may start before its history window; it holds only on the same day.
-  if (overview->anchorDay == today) current = std::max(current, overview->currentStreak);
-  days.currentStreak = current;
-  days.longestStreak = std::max({days.longestStreak, runs.longest, overview->longestStreak, current});
-  readingDays = std::max({readingDays, runs.count, overview->readingDays});
-  return Scope::ALL_DEVICES;
-}
-
 ServerBook* find(ServerBooks& books, const char* document) {
   if (document == nullptr) return nullptr;
   for (size_t i = 0; i < books.count; i++) {
@@ -209,26 +162,64 @@ bool addActivity(ServerBooks& out, const statsParsers::Activity& activity) {
   return true;
 }
 
-void addBookActivity(ServerBooks& out, const statsParsers::BookActivity& record) {
-  ServerBook* entry = entryFor(out, record.book.document);
-  if (entry == nullptr) return;
-  addBook(*entry, record.book);
-  entry->seconds = record.totalSeconds;
-  entry->hasSeconds = true;
+bool addOtherDevices(ServerBooks& out, const OtherDevices& devices) {
+  return forEachCountedRow(devices, [&out](const statsParsers::DeviceBook& row) {
+    if (row.document[0] == '\0') return true;
+    if (ServerBook* entry = find(out, row.document)) addRow(*entry, row);  // a book the activity lacks adds nothing
+    return true;
+  });
 }
+
+bool addOtherDevices(const OtherDevices& devices, ServerBook& out) {
+  return forEachCountedRow(devices, [&out](const statsParsers::DeviceBook& row) {
+    if (strcasecmp(row.document, out.document) == 0) addRow(out, row);
+    return true;
+  });
+}
+
+namespace {
+
+// The cached summary and one device record, about 3.4 KB (Summary 0.75 KB + DeviceBooks 2.6 KB): one block, freed by
+// the caller. A second DeviceBooks or a stack copy would not fit beside the Activity or the screen.
+struct OtherBlock {
+  statsParsers::Summary summary;
+  statsParsers::DeviceBooks scratch;
+};
+
+// Loads the info and summary into block and describes the cached other devices in devices. ownId
+// holds statsDeviceId::get() (12 characters: no heap with the small-string buffer).
+bool loadOtherDevices(OtherBlock& block, std::string& ownId, OtherDevices& devices) {
+  StatsPull::Info info;
+  if (!StatsPull::loadInfo(info) || !StatsPull::loadSummary(block.summary)) return false;
+  ownId = statsDeviceId::get();
+  devices.summary = &block.summary;
+  devices.devicesSkipped = info.devicesSkipped;
+  devices.count = info.deviceBookCount;
+  devices.read = [](const size_t index, statsParsers::DeviceBooks& record) {
+    return StatsPull::readDeviceBooks(index, record);
+  };
+  devices.scratch = &block.scratch;
+  devices.ownId = ownId.c_str();
+  return true;
+}
+
+}  // namespace
 
 bool loadServerBooks(ServerBooks& out) {
   out.count = 0;
   {
     auto activity = makeUniqueNoThrow<statsParsers::Activity>();
-    if (!activity || !StatsPull::loadActivity(*activity) || !addActivity(out, *activity)) return false;
+    if (!activity || !StatsPull::loadActivity(*activity) || !addActivity(out, *activity)) {
+      out.count = 0;
+      return false;
+    }
   }
-  StatsPull::Info info;
-  if (!StatsPull::loadInfo(info)) return true;
-  auto record = makeUniqueNoThrow<statsParsers::BookActivity>();
-  if (!record) return true;  // finished state and dates still merge; times stay local
-  for (size_t i = 0; i < info.bookCount; i++) {
-    if (StatsPull::readBookActivity(i, *record)) addBookActivity(out, *record);
+  auto block = makeUniqueNoThrow<OtherBlock>();
+  std::string ownId;
+  OtherDevices devices;
+  if (!block || !loadOtherDevices(*block, ownId, devices) || !addOtherDevices(out, devices)) {
+    out.count = 0;
+    return false;
   }
   return true;
 }
@@ -252,15 +243,18 @@ bool loadServerBook(const char* document, ServerBook& out, bool& found,
       }
     }
   }
-  days = makeUniqueNoThrow<statsParsers::BookActivity>();
-  if (days && StatsPull::findBookActivity(document, *days)) {
-    addBook(out, days->book);
-    out.seconds = days->totalSeconds;
-    out.hasSeconds = true;
-    found = true;
-  } else {
-    days.reset();  // time and weeks stay local
+  {
+    // Run the gate even when not found, so the false cases match the list.
+    auto block = makeUniqueNoThrow<OtherBlock>();
+    std::string ownId;
+    OtherDevices devices;
+    if (!block || !loadOtherDevices(*block, ownId, devices)) return false;
+    const bool whole = found ? addOtherDevices(devices, out)
+                             : forEachCountedRow(devices, [](const statsParsers::DeviceBook&) { return true; });
+    if (!whole) return false;
   }
+  days = makeUniqueNoThrow<statsParsers::BookActivity>();
+  if (!days || !StatsPull::findBookActivity(document, *days)) days.reset();  // the chart stays local
   return true;
 }
 
@@ -295,15 +289,11 @@ void mergeBook(const StatsCache::Book& local, const ServerBook* server, const st
   }
   out.book.firstDay = earlierDay(local.firstDay, server->firstDay);
 
-  if (server->hasSeconds) {
-    uint32_t dated = 0;
-    for (const uint32_t s : local.tod) dated = addCapped(dated, s);
-    const uint32_t undated = local.seconds > dated ? local.seconds - dated : 0;
-    const uint32_t total = addCapped(server->seconds, undated);
-    if (total > local.seconds) {
-      out.book.seconds = total;
-      out.showSessions = false;  // other devices' sessions are not counted here
-    }
+  if (server->hasRows) {
+    out.book.sessions = addCapped(out.book.sessions, server->sessions);
+    out.book.seconds = addCapped(out.book.seconds, server->seconds);
+    out.book.pages = addCapped(out.book.pages, server->pages);
+    out.book.pagedSeconds = addCapped(out.book.pagedSeconds, server->pagedSeconds);
   }
   if (days != nullptr) mergeWeeks(out.book, *days);
 }
@@ -314,12 +304,15 @@ void serverOnlyBook(const ServerBook& server, MergedBook& out) {
   out.book.firstDay = server.firstDay;
   out.book.lastDay = server.finishDay;
   out.book.finishDay = server.finishDay;
+  out.book.sessions = server.sessions;
   out.book.seconds = server.seconds;
+  out.book.pages = server.pages;
+  out.book.pagedSeconds = server.pagedSeconds;
   out.book.newestWeek = NO_DAY;
   out.book.finished = server.finished;
   out.finished = server.finished;
-  out.showTime = server.hasSeconds;
-  out.showSessions = false;
+  out.showTime = server.hasRows;
+  out.showSessions = server.hasRows;
 }
 
 void makeListRow(const MergedBook& book, const uint32_t index, const bool hasClockChip, rsf::ListRow& out) {

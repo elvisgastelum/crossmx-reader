@@ -41,10 +41,26 @@
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
 #include "util/PluginEvents.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/SleepStats.h"
+#endif
 
 namespace fui = freeink::ui;
 
 namespace {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+namespace sleepstats = readingstats::SleepStats;
+static_assert(CrossPointSettings::SLEEP_SCREEN_MODE_COUNT == sleepstats::kUpstreamModeCount &&
+                  CrossPointSettings::DARK == sleepstats::kUpstreamDark &&
+                  CrossPointSettings::CUSTOM == sleepstats::kUpstreamCustom &&
+                  CrossPointSettings::COVER == sleepstats::kUpstreamCover &&
+                  CrossPointSettings::QUICK_RESUME == sleepstats::kFirstModeWithoutStats &&
+                  CrossPointSettings::COVER_TRANSPARENT + 1 == sleepstats::kUpstreamModeCount,
+              "Sleep Screen stats options mirror SLEEP_SCREEN_MODE");
+// Sleep Screen lists the stats options after the upstream modes. The stored
+// style is read on enter and on each choice, not on every repaint.
+sleepstats::Style sleepStatsStyle = sleepstats::Style::Off;
+#endif
 // Shared-list filtering for this board; false drops the row from the device UI
 // (it stays in the shared list for the web settings API).
 SettingsSection sectionFor(const SettingInfo& setting);
@@ -227,6 +243,9 @@ void SettingsActivity::onEnter() {
       SETTINGS.quickResumeSleepScreen == CrossPointSettings::QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT;
   quickResumeTimeoutAutoEnabled = false;
   syncQuickResumeTimeoutForSleepScreen(/*sleepScreenChanged=*/true, /*quickResumeTimeoutChanged=*/false);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  sleepStatsStyle = sleepstats::load();
+#endif
 
   rebuildSettings();
 }
@@ -304,6 +323,38 @@ void SettingsActivity::toggleSelectedSetting() {
     openSleepTimeoutPicker();
     return;
   }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (sleepScreenChanged) {
+    // The upstream modes, then Statistics, Custom + Statistics and Cover + Statistics.
+    StrId options[sleepstats::kOptionCount];
+    const auto enumLabels = setting.enumLabels();
+    for (uint8_t i = 0; i < sleepstats::kUpstreamModeCount; i++) options[i] = enumLabels[i];
+    options[sleepstats::kStatsOption] = StrId::STR_RS_SLEEP_FULL;
+    options[sleepstats::kCustomStatsOption] = StrId::STR_RS_SLEEP_CUSTOM_BAND;
+    options[sleepstats::kCoverStatsOption] = StrId::STR_RS_SLEEP_BAND;
+    optionPopup.show(setting.nameId, options, sleepstats::kOptionCount,
+                     sleepstats::optionFor(SETTINGS.sleepScreen, sleepStatsStyle), [this](const int idx) {
+                       const auto choice =
+                           sleepstats::choiceFor(static_cast<uint8_t>(idx), SETTINGS.sleepScreen, sleepStatsStyle);
+                       // Style first: when it fails, both settings stay as they were.
+                       if (choice.style != sleepStatsStyle) {
+                         if (!sleepstats::save(choice.style)) {
+                           LOG_ERR("SET", "Sleep stats style not saved");
+                           return;
+                         }
+                         sleepStatsStyle = choice.style;
+                       }
+                       SETTINGS.sleepScreen = choice.sleepScreen;
+                       syncQuickResumeTimeoutForSleepScreen(/*sleepScreenChanged=*/true,
+                                                            /*quickResumeTimeoutChanged=*/false);
+                       SETTINGS.saveToFile();
+                       rebuildSettings();
+                     });
+    requestUpdate();
+    return;
+  }
+#endif
 
   if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
     // Toggle the boolean value using the member pointer
@@ -654,6 +705,12 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
     return name[0] == '\0' ? tr(STR_DEFAULT_VALUE) : name;
   }
   if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (setting.valuePtr == &CrossPointSettings::sleepScreen &&
+      sleepstats::optionFor(SETTINGS.sleepScreen, sleepStatsStyle) >= sleepstats::kStatsOption) {
+    return sleepstats::styleName(sleepStatsStyle);
+  }
+#endif
   if (setting.type == SettingType::ENUM && setting.valuePtr != nullptr) {
     // Guard like the valueGetter branch below: a corrupt/migrated settings
     // byte must not index past the enum table.

@@ -35,6 +35,15 @@
 // makes the server count this device's history twice. When Storage.replaceFile
 // was cut off by a power loss, the state is read from PATH.bak.
 // Bump VERSION whenever the layout after byte 19 changes.
+//
+// The outcome of this device's last upload attempt is kept apart, in
+// /.crosspoint/reading_stats_upload_result.bin, so the file above keeps its format.
+// Written in place (no temporary file): a torn file reads as NONE. Like the file above,
+// it belongs to the sync account: another account reads as NONE. Layout, little-endian,
+// RESULT_SIZE (12) bytes:
+//   0 u8 RESULT_VERSION, 1 u8 result (Result), 2..3 zero
+//   4 u32 Unix time of the attempt, 0 when the clock was not set
+//   8 u32 FNV-1a 32-bit hash of the account string
 class UploadState {
  public:
   static constexpr char PATH[] = "/.crosspoint/reading_stats_upload.bin";
@@ -50,6 +59,21 @@ class UploadState {
   static constexpr size_t DOC_BYTES = 16;
   static constexpr size_t MAX_ACCOUNT = 512;
   static constexpr uint32_t NOT_SENT = 0;
+
+  static constexpr char RESULT_PATH[] = "/.crosspoint/reading_stats_upload_result.bin";
+  static constexpr uint8_t RESULT_VERSION = 1;
+  static constexpr size_t RESULT_SIZE = 12;
+
+  enum class Result : uint8_t { NONE, UPLOADED, FAILED };
+  struct LastUpload {
+    Result result = Result::NONE;
+    uint32_t at = 0;  // Unix time of the attempt; 0 when the clock was not set
+  };
+
+  // Stores the outcome of an upload attempt for the account. False when the file cannot be written.
+  static bool recordResult(Result result, uint32_t at, const std::string& account);
+  // The stored outcome; NONE when the file is missing, short, of another version or of another account.
+  static LastUpload lastUpload(const std::string& account);
 
   enum class Load : uint8_t {
     NONE,       // no file: no counter id yet

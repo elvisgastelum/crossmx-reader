@@ -1,19 +1,29 @@
 #if CROSSMX_READING_STATS
 #include "AllDevicesActivity.h"
 
+#include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <HalDisplay.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
 
-#include <string>
-
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "activities/settings/KOReaderSettingsActivity.h"
-#include "readingstats/sync/StatsDeviceId.h"
+#include "components/CatalogScreens.h"
+#include "components/icons/listIcons.h"
+#include "readingstats/StatsCache.h"
 #include "readingstats/sync/StatsNetSession.h"
 #include "sync/ReadingSessionLog.h"
+#include "sync/SyncRequest.h"
+
+namespace fui = freeink::ui;
+
+namespace {
+constexpr fui::ActionId ACTION_SYNC = 1;
+}  // namespace
 
 std::unique_ptr<Activity> AllDevicesActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput) {
   return makeUniqueNoThrow<AllDevicesActivity>(renderer, mappedInput);
@@ -21,8 +31,27 @@ std::unique_ptr<Activity> AllDevicesActivity::create(GfxRenderer& renderer, Mapp
 
 void AllDevicesActivity::onEnter() {
   Activity::onEnter();
+  resetUi();
+  app.on(ACTION_SYNC, &AllDevicesActivity::onSyncEvent, this);
+  app.setScreen(&AllDevicesActivity::allDevicesScreen, this);
   load(StatsPull::state());
   requestUpdate();
+}
+
+void AllDevicesActivity::allDevicesScreen(UiScreen& screen, void* user) {
+  auto* self = static_cast<AllDevicesActivity*>(user);
+  // The sync icon is a header button on touch boards; button boards use Confirm.
+  const bool icon = self->mappedInput.hasTouch() && self->action == readingstats::AllDevicesAction::REFRESH;
+  catalogScreenHeader(screen, self->renderer, tr(STR_RS_ALL_DEVICES),
+                      icon ? fui::bitmapFromIcon(icon_refresh_cw_32) : fui::BitmapRef{},
+                      icon ? ACTION_SYNC : fui::NO_ACTION);
+}
+
+void AllDevicesActivity::onSyncEvent(const fui::ActionEvent&, void* user) {
+  auto* self = static_cast<AllDevicesActivity*>(user);
+  // Only note the tap: the sync blocks, so loop() runs it after the touch routing has finished.
+  self->app.clearTapFlash();
+  self->syncRequested_ = true;
 }
 
 void AllDevicesActivity::load(const StatsPull::State shown) {
@@ -34,9 +63,29 @@ void AllDevicesActivity::load(const StatsPull::State shown) {
   const bool cached = StatsPull::loadInfo(info);
   if (cached) data.syncedAt = info.syncedAt;
 
+  data.lastUpload = UploadState::lastUpload(SyncRequest::account());
+  data.twelveHour = SETTINGS.clockFormat == 1;
+
+  // The local Summary (about 4.5 KB) lives only while the source View (about 0.5 KB)
+  // is built, before the server data below is allocated. Any failure here leaves
+  // the source out and the screen shows the server figures.
+  std::unique_ptr<StatsSource::View> source;
+  if (StatsCache::update() != StatsCache::UpdateResult::FAILED) {
+    auto local = makeUniqueNoThrow<StatsCache::Summary>();
+    source = makeUniqueNoThrow<StatsSource::View>();
+    if (local && source && StatsCache::load(*local)) {
+      data.hasThisDevice = true;
+      data.thisDeviceSeconds = local->seconds > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(local->seconds);
+      StatsSource::load(*local, today, *source);
+    } else {
+      source.reset();
+    }
+  }
+  data.source = source.get();
+
   // Summary (under 1 KB) and Overview (about 0.1 KB) live until the view is
-  // filled; Activity (about 3 KB) only while its finished books are counted.
-  // All are freed before the screen shows.
+  // filled, as does the source View; Activity (about 3 KB) only while its
+  // finished books are counted. All are freed before the screen shows.
   std::unique_ptr<statsParsers::Summary> summary;
   std::unique_ptr<statsParsers::Overview> overview;
   bool oom = false;
@@ -59,8 +108,6 @@ void AllDevicesActivity::load(const StatsPull::State shown) {
   }
   data.summary = summary.get();
   data.overview = overview.get();
-  const std::string deviceId = statsDeviceId::get();
-  data.thisDeviceId = deviceId.c_str();
   const readingstats::AllDevicesAction next = readingstats::actionFor(shown, StatsPull::precheck(), settingsVisited);
 
   RenderLock lock;
@@ -102,6 +149,15 @@ void AllDevicesActivity::openSyncSettings() {
 }
 
 void AllDevicesActivity::loop() {
+  const auto route = routeTouch(mappedInput);
+  if (route.routed && app.invalidated()) requestUpdate();
+  if (syncRequested_) {
+    syncRequested_ = false;
+    if (action == readingstats::AllDevicesAction::REFRESH) refresh();
+    return;
+  }
+  if (route) return;
+
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     finish();
     return;
@@ -127,6 +183,10 @@ void AllDevicesActivity::loop() {
 }
 
 void AllDevicesActivity::render(RenderLock&&) {
-  view.render(renderer, mappedInput, tr(STR_RS_ALL_DEVICES), readingstats::actionLabel(action));
+  renderer.clearScreen();
+  renderUi();
+  view.drawContent(renderer, mappedInput, readingstats::actionLabel(action));
+  renderer.displayBuffer(opened_ ? HalDisplay::FAST_REFRESH : HalDisplay::HALF_REFRESH);
+  opened_ = true;
 }
 #endif

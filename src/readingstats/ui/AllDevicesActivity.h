@@ -12,18 +12,17 @@
 #include "FinishedBooksRows.h"
 #include "PagedStatsView.h"
 #include "activities/Activity.h"
+#include "components/UiAppHost.h"
 #include "readingstats/DateFormat.h"
 #include "readingstats/StatsMath.h"
+#include "readingstats/StatsSource.h"
 #include "readingstats/sync/StatsParsers.h"
 #include "readingstats/sync/StatsPull.h"
+#include "readingstats/sync/UploadState.h"
 
 namespace readingstats {
 
-// Devices listed, this device first. Each takes a row and a date note; with the
-// other items that keeps the page content within PagedStatsView::kMaxItems.
-constexpr uint8_t kAllDevicesMaxDevices = 5;
-
-// What the Confirm button does on the All Devices screen.
+// What Confirm (and the header icon on touch boards) does on the All Devices screen.
 enum class AllDevicesAction : uint8_t { NONE, REFRESH, OPEN_SYNC_SETTINGS };
 
 // Books at 100% across the account, from the cached /stats/activity. Unknown when
@@ -64,7 +63,7 @@ inline int currentYear(const int32_t today, const statsParsers::Overview* overvi
   return 0;
 }
 
-// The fix for a state that Refresh cannot clear. settingsVisited: the user came back
+// The fix for a state that Sync cannot clear. settingsVisited: the user came back
 // from CrossPoint Sync on this screen, so a sign-in or server problem may be fixed.
 inline AllDevicesAction actionFor(const StatsPull::State shown, const StatsPull::State precheck,
                                   const bool settingsVisited) {
@@ -81,7 +80,7 @@ inline AllDevicesAction actionFor(const StatsPull::State shown, const StatsPull:
 inline const char* actionLabel(const AllDevicesAction action) {
   switch (action) {
     case AllDevicesAction::REFRESH:
-      return tr(STR_RS_ACTION_REFRESH);
+      return tr(STR_RS_ACTION_SYNC);
     case AllDevicesAction::OPEN_SYNC_SETTINGS:
       return tr(STR_RS_ACTION_OPEN_SYNC_SETTINGS);
     case AllDevicesAction::NONE:
@@ -111,29 +110,67 @@ inline const char* stateText(const StatsPull::State state) {
   return nullptr;
 }
 
+// "Uploaded <date>, <time>", "Upload failed" or "Not uploaded yet" for this device's
+// last stats upload. twelveHour: the clock format setting, as HalClock::formatTime.
+inline void formatUploadStatus(char* out, const size_t size, const UploadState::LastUpload& last,
+                               const bool twelveHour) {
+  switch (last.result) {
+    case UploadState::Result::NONE:
+      snprintf(out, size, "%s", tr(STR_RS_NOT_UPLOADED));
+      return;
+    case UploadState::Result::FAILED:
+      snprintf(out, size, "%s", tr(STR_RS_UPLOAD_FAILED));
+      return;
+    case UploadState::Result::UPLOADED:
+      break;
+  }
+  char when[PagedStatsView::kLabelBytes] = "--";
+  char date[PagedStatsView::kLabelBytes];
+  if (last.at != 0 && finished::formatDay(date, sizeof(date), localDayOf(last.at))) {
+    const int64_t local = int64_t{last.at} + int64_t{StatsMath::utcOffsetMinutesAt(last.at)} * 60;
+    const unsigned minuteOfDay = static_cast<unsigned>(((local % 86400) + 86400) % 86400 / 60);
+    const unsigned hour = minuteOfDay / 60;
+    const unsigned minute = minuteOfDay % 60;
+    if (twelveHour) {
+      snprintf(when, sizeof(when), "%s, %u:%02u %s", date, hour % 12 == 0 ? 12u : hour % 12, minute,
+               hour >= 12 ? "PM" : "AM");
+    } else {
+      snprintf(when, sizeof(when), "%s, %02u:%02u", date, hour, minute);
+    }
+  }
+  snprintf(out, size, tr(STR_RS_UPLOADED_AT), when);
+}
+
 // What the screen shows, read from the server stats cache. Sections are nullptr when
 // not cached.
 struct AllDevicesData {
   StatsPull::State state = StatsPull::State::NEVER_SYNCED;
-  uint32_t syncedAt = 0;  // last refresh that returned OK; 0 when none or no clock
+  uint32_t syncedAt = 0;  // last sync that returned OK; 0 when none or no clock
   const statsParsers::Summary* summary = nullptr;
   const statsParsers::Overview* overview = nullptr;
   FinishedCounts finished;
   int32_t today = StatsMath::NO_DAY;  // StatsMath::today()
-  const char* thisDeviceId = "";      // statsDeviceId::get()
+  bool hasThisDevice = false;         // the local summary loaded
+  uint32_t thisDeviceSeconds = 0;     // local total reading time
+  // This device's local stats plus every other device's snapshot; nullptr when not built.
+  const StatsSource::View* source = nullptr;
+  UploadState::LastUpload lastUpload;  // this device's last stats upload
+  bool twelveHour = false;             // clock format setting
 };
 
 // Text the view points at but does not copy. The screen owns it.
 struct AllDevicesContent {
   char synced[96] = {};
-  char deviceDates[kAllDevicesMaxDevices][PagedStatsView::kLabelBytes] = {};
+  char uploaded[96] = {};
 };
 
 // Fills a PagedStatsView (or a test double with the same add calls) with the
-// account-wide figures. Server day figures (Today, This Week, streaks) show on
-// every board, so the X4 without a clock gets them too. With a set clock, a
+// account-wide figures. Day figures and totals come from StatsSource (this device's
+// local log plus each other device's snapshot) when it covers all devices, else from
+// the server's account figures. Server day figures (Today, This Week, streaks) show
+// on every board, so the X4 without a clock gets them too. With a set clock, a
 // cached overview from another day shows "--" for Today, This Week and Current
-// Streak: Refresh brings them up to date. Without an overview, the streaks come
+// Streak: Sync brings them up to date. Without an overview, the streaks come
 // from the summary.
 template <typename View>
 void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& content) {
@@ -147,6 +184,8 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
   }
 
   if (const char* note = stateText(data.state)) view.addNote(note);
+  const StatsSource::View* src =
+      data.source != nullptr && data.source->scope == StatsSource::Scope::ALL_DEVICES ? data.source : nullptr;
 
   char value[PagedStatsView::kValueBytes];
   const auto duration = [&value](const uint32_t seconds) -> const char* {
@@ -165,12 +204,24 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
   if (summary != nullptr) {
     char date[PagedStatsView::kLabelBytes];
     if (!finished::formatDay(date, sizeof(date), localDayOf(data.syncedAt))) snprintf(date, sizeof(date), "--");
-    snprintf(content.synced, sizeof(content.synced), tr(STR_RS_SYNCED_AT), date,
-             static_cast<unsigned>(summary->devicesTotal));
+    if (summary->devicesTotal == 1) {
+      snprintf(content.synced, sizeof(content.synced), tr(STR_RS_SYNCED_AT_ONE), date);
+    } else {
+      snprintf(content.synced, sizeof(content.synced), tr(STR_RS_SYNCED_AT), date,
+               static_cast<unsigned>(summary->devicesTotal));
+    }
     view.addNote(content.synced);
   }
+  formatUploadStatus(content.uploaded, sizeof(content.uploaded), data.lastUpload, data.twelveHour);
+  view.addNote(content.uploaded);
 
-  if (overview != nullptr) {
+  if (src != nullptr && src->hasDays) {
+    // Local data is current, so there is no stale "--".
+    view.addRow(tr(STR_RS_TODAY), duration(src->days.todaySeconds));
+    view.addRow(tr(STR_RS_THIS_WEEK), duration(src->days.thisWeekSeconds));
+    view.addRow(tr(STR_RS_CURRENT_STREAK), days(src->days.currentStreak));
+    view.addRow(tr(STR_RS_LONGEST_STREAK), days(src->days.longestStreak));
+  } else if (overview != nullptr) {
     const bool stale = data.today != StatsMath::NO_DAY && overview->anchorDay != data.today;
     view.addRow(tr(STR_RS_TODAY), stale ? "--" : duration(overview->todaySeconds));
     view.addRow(tr(STR_RS_THIS_WEEK), stale ? "--" : duration(overview->weekSeconds));
@@ -184,63 +235,57 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
   }
 
   view.addHeading(tr(STR_RS_TOTALS));
-  view.addRow(tr(STR_RS_TOTAL_TIME), summary != nullptr ? duration(summary->seconds) : "--");
-  view.addRow(tr(STR_RS_SESSIONS), summary != nullptr ? number(summary->sessions) : "--");
-  view.addRow(tr(STR_RS_READING_DAYS), overview != nullptr ? number(overview->readingDays) : "--");
   // Page counts exist only for sessions read since the page sidecar shipped.
-  view.addRow(tr(STR_RS_PAGES_TURNED), summary != nullptr && summary->pages > 0 ? number(summary->pages) : "--");
+  if (src != nullptr) {
+    const uint32_t seconds = src->seconds > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(src->seconds);
+    view.addRow(tr(STR_RS_TOTAL_TIME), duration(seconds));
+    view.addRow(tr(STR_RS_SESSIONS), number(src->sessions));
+    view.addRow(tr(STR_RS_READING_DAYS), number(src->readingDays));
+    view.addRow(tr(STR_RS_PAGES_TURNED), src->pages > 0 ? number(src->pages) : "--");
+  } else {
+    view.addRow(tr(STR_RS_TOTAL_TIME), summary != nullptr ? duration(summary->seconds) : "--");
+    view.addRow(tr(STR_RS_SESSIONS), summary != nullptr ? number(summary->sessions) : "--");
+    view.addRow(tr(STR_RS_READING_DAYS), overview != nullptr ? number(overview->readingDays) : "--");
+    view.addRow(tr(STR_RS_PAGES_TURNED), summary != nullptr && summary->pages > 0 ? number(summary->pages) : "--");
+  }
   view.addRow(tr(STR_RS_BOOKS_FINISHED), data.finished.known ? number(data.finished.total) : "--");
   view.addRow(tr(STR_RS_FINISHED_THIS_YEAR), data.finished.thisYearKnown ? number(data.finished.thisYear) : "--");
 
-  if (summary == nullptr || summary->deviceCount == 0) return;
+  // Page items: 3 notes, 4 day rows, 7 totals, 3 devices = 17 of PagedStatsView::kMaxItems.
   view.addHeading(tr(STR_RS_DEVICES));
-  // This device first, so the cap never hides it.
-  uint8_t order[statsParsers::MAX_DEVICES];
-  uint8_t count = 0;
-  for (uint8_t i = 0; i < summary->deviceCount; ++i) {
-    if (strcasecmp(summary->devices[i].id, data.thisDeviceId) == 0) {
-      order[count++] = i;
-      break;
-    }
-  }
-  const bool tagged = count > 0;
-  for (uint8_t i = 0; i < summary->deviceCount; ++i) {
-    if (!tagged || order[0] != i) order[count++] = i;
-  }
-  if (count > kAllDevicesMaxDevices) count = kAllDevicesMaxDevices;
-  for (uint8_t n = 0; n < count; ++n) {
-    const statsParsers::Device& device = summary->devices[order[n]];
-    const char* name = device.name[0] != '\0' ? device.name : device.id;
-    char label[PagedStatsView::kLabelBytes];
-    if (tagged && n == 0) {
-      snprintf(label, sizeof(label), "%s %s", name, tr(STR_RS_THIS_DEVICE_TAG));
-    } else {
-      snprintf(label, sizeof(label), "%s", name);
-    }
-    char* date = content.deviceDates[n];
-    const bool dated = finished::formatDay(date, sizeof(content.deviceDates[n]), localDayOf(device.updatedAt));
-    if (!view.addRow(label, dated ? "" : "--")) return;
-    if (dated && !view.addNote(date)) return;
+  view.addRow(tr(STR_RS_SCOPE_THIS_DEVICE), data.hasThisDevice ? duration(data.thisDeviceSeconds) : "--");
+  // The source sums local plus every other device, so the others are the difference.
+  if (src != nullptr && src->otherDevices > 0) {
+    const uint64_t others = src->seconds > data.thisDeviceSeconds ? src->seconds - data.thisDeviceSeconds : 0;
+    view.addRow(tr(STR_RS_OTHER_DEVICES), duration(others > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(others)));
+  } else {
+    view.addRow(tr(STR_RS_OTHER_DEVICES), "--");
   }
 }
 
 }  // namespace readingstats
 
-// Reading stats merged across the devices on the sync account, from the server
-// stats cache. Confirm runs a Refresh (StatsNetSession) or opens CrossPoint Sync.
-class AllDevicesActivity final : public Activity {
+// Reading stats merged across the devices on the sync account: this device's local
+// log plus the cached snapshots of the others (StatsSource), with the server stats
+// cache for finished books. Confirm (button boards) and the header sync icon (touch
+// boards) run Sync, which uploads this device's stats and downloads all devices'
+// (StatsNetSession::refresh), or open CrossPoint Sync.
+class AllDevicesActivity final : public Activity, private UiAppHost {
  public:
   // nullptr when out of memory.
   static std::unique_ptr<Activity> create(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
   AllDevicesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-      : Activity("RsAllDevices", renderer, mappedInput) {}
+      : Activity("RsAllDevices", renderer, mappedInput), UiAppHost(renderer) {}
 
   void onEnter() override;
   void loop() override;
   void render(RenderLock&&) override;
 
  private:
+  static void allDevicesScreen(UiScreen& screen, void* user);
+  static void onSyncEvent(const freeink::ui::ActionEvent& event, void* user);
+
   // Reads the cache and rebuilds the view; shown is the state to report.
   void load(StatsPull::State shown);
   void refresh();
@@ -250,5 +295,7 @@ class AllDevicesActivity final : public Activity {
   readingstats::AllDevicesContent content;
   readingstats::AllDevicesAction action = readingstats::AllDevicesAction::NONE;
   bool settingsVisited = false;
+  bool syncRequested_ = false;  // set by the sync tap, run by loop() outside the touch routing
+  bool opened_ = false;         // first frame drawn: it clears the previous screen with HALF_REFRESH
 };
 #endif
