@@ -11,6 +11,9 @@
 #include "HeaderBackTapTarget.h"
 #include "UITheme.h"
 #include "icons/headerIcons.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/HeaderDate.h"
+#endif
 
 namespace fui = freeink::ui;
 
@@ -65,6 +68,9 @@ void catalogScreenHeader(UiAppHost::UiScreen& screen, const GfxRenderer& rendere
   header.sidePadding = theme.headerSidePadding;
   header.minTouchSize = theme.minTouchSize;
   fui::header(screen.frame(), band, header);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  HeaderDate::draw(screen.frame().target(), band, header.status);
+#endif
   screen.setContentMarginFromScreen(catalogContentMargin());
 }
 
