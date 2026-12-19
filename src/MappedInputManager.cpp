@@ -4,6 +4,10 @@
 #include <FreeInkUICore.h>
 #include <GfxRenderer.h>
 #include <HalHaptics.h>
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+#include <HalFrontlight.h>
+#include <Logging.h>
+#endif
 
 #include <algorithm>
 #include <cstdlib>
@@ -17,6 +21,10 @@ namespace fui = freeink::ui;
 void MappedInputManager::update(const bool deferHomeButtonAction) const {
   remoteInput.reset();
   gpio.update();
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+  // First reader of this frame's touch, so a suppressed lift reaches nobody.
+  updateEdgeSlide();
+#endif
   const bool powerHeld = gpio.isPressed(HalGPIO::BTN_POWER);
   const bool powerReleased = gpio.wasReleased(HalGPIO::BTN_POWER);
   const bool sharedConfirmRelease =
@@ -441,6 +449,89 @@ bool MappedInputManager::wasHomeGesture() const {
 }
 
 bool MappedInputManager::wasLightPanelGesture() const { return wasTopEdgeDownSwipe(); }
+
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+namespace {
+[[maybe_unused]] const char* edgeSlideName(const EdgeSlideEdge edge) {
+  return edge == EdgeSlideEdge::Left ? "left" : "right";
+}
+}  // namespace
+
+bool MappedInputManager::edgeSlideAvailable(const EdgeSlideEdge edge) const {
+  if (!Frontlight.present()) return false;
+#if FREEINK_CAP_WARMLIGHT
+  if (edge == EdgeSlideEdge::Right) return Frontlight.hasColorTemperature();
+#endif
+  return edge == EdgeSlideEdge::Left;
+}
+
+// Before the claim the contact is delivered as usual: hold readers see it, and
+// a stationary hold can still become a long-press, whose consumer suppresses
+// the contact and so ends tracking. A drag that is mostly horizontal once it
+// moves the claim percent of the width is left to the Back or page swipe.
+// The contact is suppressed when it ends, not at the claim, because
+// suppression also hides isTouchHeldAt(), which the live delta needs.
+void MappedInputManager::updateEdgeSlide() const {
+  if (edgeSlideLifted) {
+    edgeSlideLifted = false;
+    edgeSlideClaim = EdgeSlideEdge::None;
+    edgeSlideDelta = 0;
+  }
+  float nx = 0.0f;
+  float ny = 0.0f;
+  const bool newContact = gpio.wasTouchDown(nx, ny);
+  int startX = 0;
+  int startY = 0;
+  if (newContact) renderer.tapToLogical(nx, ny, startX, startY);
+
+  if (edgeSlideClaim != EdgeSlideEdge::None) {
+    if (!newContact && gpio.isTouchHeldAt(nx, ny)) {
+      int x = 0;
+      int y = 0;
+      renderer.tapToLogical(nx, ny, x, y);
+      const int h = renderer.getScreenHeight();
+      if (h > 0) edgeSlideDelta = static_cast<int16_t>((edgeSlideStartY - y) * 100 / h);
+      return;
+    }
+    // Any frame without the hold ends the slide: a release, a second finger,
+    // suppression elsewhere, or a contact the SDK dropped. A new contact means
+    // the release was missed; leave the new one alone.
+    if (!newContact) gpio.suppressTouchContact();
+    edgeSlideLifted = true;
+    LOG_DBG("EDG", "Slide lifted: %s %d%%", edgeSlideName(edgeSlideClaim), edgeSlideDelta);
+    if (!newContact) return;
+  }
+
+  if (newContact) {
+    edgeSlideTracking = edgeSlideEnabled;
+    edgeSlideStartX = static_cast<int16_t>(startX);
+    edgeSlideStartY = static_cast<int16_t>(startY);
+  }
+  if (!edgeSlideTracking) return;
+  if (!edgeSlideEnabled || !gpio.isTouchHeldAt(nx, ny)) {
+    edgeSlideTracking = false;
+    return;
+  }
+  int x = 0;
+  int y = 0;
+  renderer.tapToLogical(nx, ny, x, y);
+  const int w = renderer.getScreenWidth();
+  const int h = renderer.getScreenHeight();
+  const EdgeSlide slide = classifyEdgeSlide(edgeSlideStartX, edgeSlideStartY, x, y, w, h);
+  if (slide.edge == EdgeSlideEdge::None) {
+    const int absDx = std::abs(x - edgeSlideStartX);
+    if (absDx * 100 >= EDGE_SLIDE_CLAIM_PERCENT * w && absDx >= std::abs(y - edgeSlideStartY)) {
+      edgeSlideTracking = false;
+    }
+    return;
+  }
+  edgeSlideTracking = false;
+  if (!edgeSlideAvailable(slide.edge)) return;
+  edgeSlideClaim = slide.edge;
+  edgeSlideDelta = static_cast<int16_t>(slide.deltaPercent);
+  LOG_DBG("EDG", "Slide claimed: %s", edgeSlideName(edgeSlideClaim));
+}
+#endif
 
 #if FREEINK_CAP_TOUCH
 bool MappedInputManager::wasPowerConfirmClick() const {

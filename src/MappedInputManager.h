@@ -9,6 +9,10 @@
 #include "util/PowerButtonInput.h"
 #include "util/RemoteButtonInput.h"
 
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+#include "EdgeSlide.h"
+#endif
+
 class GfxRenderer;
 namespace freeink {
 namespace ui {
@@ -142,6 +146,19 @@ class MappedInputManager {
   // Top-edge down-swipe opens the control center on touch boards.
   // ActivityManager consumes it before activity input.
   bool wasLightPanelGesture() const;
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+  // Vertical drag that started in a side band (see EdgeSlide.h). Off by
+  // default; the owner of the setting enables it, and keeps it off on screens
+  // that own touch drags. Turning it off stops new claims; a claimed slide
+  // still runs until the finger lifts.
+  void setEdgeSlideEnabled(bool enabled) { edgeSlideEnabled = enabled; }
+  // Claimed edge, or None. Still set on the lift frame, cleared on the next.
+  EdgeSlideEdge edgeSlideEdge() const { return edgeSlideClaim; }
+  // Signed vertical travel since touch-down, percent of the logical height (up > 0).
+  int edgeSlideDeltaPercent() const { return edgeSlideDelta; }
+  // One frame: the claimed contact ended; its release, if seen, was suppressed.
+  bool wasEdgeSlideLifted() const { return edgeSlideLifted; }
+#endif
   unsigned long getHeldTime() const;
   Labels mapLabels(const char* back, const char* confirm, const char* previous, const char* next) const;
   // Maps four screen-direction labels onto the two physical front-button roles
@@ -182,6 +199,10 @@ class MappedInputManager {
 #endif
   void rememberTouchHeldTime() const;
   void suppressNextRelease(Button button) const;
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+  void updateEdgeSlide() const;
+  bool edgeSlideAvailable(EdgeSlideEdge edge) const;
+#endif
 
   mutable RemoteButtonInput remoteInput;
   mutable HomeButtonInput homeButtonInput;
@@ -197,4 +218,13 @@ class MappedInputManager {
   mutable unsigned long touchHeldOverrideAt = 0;
   mutable uint16_t longPressFiredButtons = 0;
   mutable uint16_t suppressedReleaseButtons = 0;
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+  bool edgeSlideEnabled = false;
+  mutable bool edgeSlideTracking = false;
+  mutable bool edgeSlideLifted = false;
+  mutable EdgeSlideEdge edgeSlideClaim = EdgeSlideEdge::None;
+  mutable int16_t edgeSlideStartX = 0;
+  mutable int16_t edgeSlideStartY = 0;
+  mutable int16_t edgeSlideDelta = 0;
+#endif
 };
