@@ -5,9 +5,11 @@
 #include <esp_sntp.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
+#include "ManualClock.h"
 #include "PageSidecar.h"
 #include "SessionLogReader.h"
 #include "UploadDating.h"
@@ -21,6 +23,7 @@ namespace {
 constexpr int64_t FLOOR = 1760000000;
 constexpr int64_t TRUE0 = 1780000000;
 constexpr int64_t DELTA = TRUE0 - FLOOR;
+constexpr int64_t MANUAL = 1775000000;  // the time a user sets by hand
 
 std::vector<dating::Notice> notices;
 
@@ -33,6 +36,16 @@ size_t loggedCount() {
   size_t n = 0;
   while (reader.next(session)) ++n;
   return n;
+}
+
+std::vector<int64_t> loggedStarts() {
+  std::vector<int64_t> out;
+  SessionLogReader reader;
+  if (!reader.open(0)) return out;
+  SessionLogReader::Session session;
+  while (reader.next(session)) out.push_back(session.start);
+  std::sort(out.begin(), out.end());
+  return out;
 }
 
 Held make(const int64_t raw, const uint32_t span) {
@@ -72,6 +85,18 @@ void sntpTask(const unsigned long ticks) {
   }
 }
 
+uint16_t announcedEvents = 0;
+void countAnnounced(const heldSessions::Held&, int64_t) { ++announcedEvents; }
+
+// A step 2 s after the test arms it, taken against the manual clock instead of the fixed one.
+unsigned long manualStepAt = 0;
+int64_t manualStepOffset = 0;
+void manualSntpTask(const unsigned long ticks) {
+  if (ticks - manualStepAt >= 2000 && !timeSource::snapshot().hasStep) {
+    timeSource::recordStep(FLOOR + 2000, FLOOR + 2000 + manualStepOffset);
+  }
+}
+
 class UploadDatingTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -80,6 +105,7 @@ class UploadDatingTest : public ::testing::Test {
     fake_nvs::storedSpan = 0;
     timeSource::detail::rtc = timeSource::Record{};
     timeSource::begin();
+    manualClock::detail::reset();
     span = timeSource::snapshot().span;
     dating::detail::resetBackground();
     notices.clear();
@@ -90,7 +116,10 @@ class UploadDatingTest : public ::testing::Test {
     fake_sntp::restarts = 0;
     fake::startSyncCalls = 0;
   }
-  void TearDown() override { fake_arduino::onDelay = nullptr; }
+  void TearDown() override {
+    fake_arduino::onDelay = nullptr;
+    dating::setPublished(nullptr);  // a failed ASSERT must not leave a test's hook for the next one
+  }
   uint32_t span = 0;
 };
 
@@ -122,6 +151,52 @@ TEST_F(UploadDatingTest, AStepThatArrivesInTimeDatesAndAppendsBeforeItReturns) {
   EXPECT_EQ(heldSessions::count(), 0u);
   uint16_t pages = 0;
   EXPECT_TRUE(PageSidecar::find(FLOOR + 100 + DELTA, pages));
+}
+
+// ClockSyncActivity "Sync clock now" without a chip: wait for the step, then date and announce.
+TEST_F(UploadDatingTest, TheClockSyncPathWaitsForTheStepThenDatesAndAnnounces) {
+  announcedEvents = 0;
+  dating::setPublished(countAnnounced);
+  hold(FLOOR + 100, span);
+  hold(FLOOR + 300, span);
+  stepIn(2000);
+
+  EXPECT_NE(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.announced, 2u);  // under MAX_ANNOUNCED_PER_CALL
+  EXPECT_EQ(announcedEvents, 2u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, FLOOR + 300 + DELTA}));
+  EXPECT_EQ(heldSessions::count(), 0u);
+  dating::setPublished(nullptr);
+}
+
+TEST_F(UploadDatingTest, AManualSetIsCheckedOnTheUploadPathBeforeItsSessionsAreLogged) {
+  hold(FLOOR + 100, span);
+  hold(FLOOR + 300, span);
+  fake::rawTime = FLOOR + 1000;
+  ASSERT_EQ(manualClock::set(MANUAL), manualClock::Set::SET);
+  const int64_t offset = MANUAL - (FLOOR + 1000);
+
+  // No network time yet: the check is pending, so nothing is logged.
+  auto up = dating::dateBeforeUpload(onNotice, nullptr);
+  EXPECT_EQ(up.prepared, dating::Prepared::TIMED_OUT);
+  EXPECT_EQ(loggedCount(), 0u);
+  EXPECT_EQ(heldSessions::count(), 2u);
+
+  // A step 300 s off the manual clock arrives during the next wait.
+  manualStepAt = fake_arduino::ticks;
+  fake_arduino::onDelay = manualSntpTask;
+  manualStepOffset = offset + 300;
+  up = dating::dateBeforeUpload(onNotice, nullptr);
+  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + offset, FLOOR + 300 + offset}));
+  EXPECT_EQ(heldSessions::count(), 0u);
+
+  manualClock::CheckResult last{};
+  ASSERT_TRUE(manualClock::lastCheck(last));
+  EXPECT_EQ(last.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(last.diff, 300);
 }
 
 TEST_F(UploadDatingTest, NoNetworkTimeLeavesTheSessionsHeldAndOutOfTheLog) {
@@ -280,11 +355,6 @@ TEST_F(UploadDatingTest, ABackgroundPassDatesOneBatchAndCarriesOnWithoutBackoff)
   dating::pollBackground(1003);  // handled: nothing more to do
   EXPECT_EQ(heldSessions::count(), 0u);
 }
-
-namespace {
-uint16_t announcedEvents = 0;
-void countAnnounced(const heldSessions::Held&, int64_t) { ++announcedEvents; }
-}  // namespace
 
 TEST_F(UploadDatingTest, TheEventBudgetIsOneForTheWholeBackgroundBacklog) {
   announcedEvents = 0;

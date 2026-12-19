@@ -9,6 +9,7 @@ rs_add_test(UploadDatingTest
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
           ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualSet.cpp
           ${REPO_ROOT}/src/readingstats/held/HeldSessions.cpp
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
           ${REPO_ROOT}/src/readingstats/SessionLogReader.cpp
