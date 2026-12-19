@@ -1,3 +1,46 @@
+# crossmx-reader
+
+A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). It adds a few features I want on my own Xteink devices. It is meant to stay in sync with upstream CrossPoint: upstream changes are pulled in regularly, and fork changes are kept small and easy to merge.
+
+## What this fork adds
+
+**Reading Statistics**, on Home in every theme:
+
+- **This Device**: today, 7-day average, streak, a last-7-days chart and totals.
+- **All Devices**: your stats from every device on a CrossPoint Sync account. Other devices come from the server, and this device always uses its local data, so nothing is counted twice. **Sync** uploads and downloads, and the screen shows the last upload result.
+- **Reading Rhythm** and **Finished Books**, with **Book Stats** for each book.
+- **Sleep screen**: Display > Sleep Screen adds **Statistics**, **Custom + Statistics** and **Cover + Statistics**. The Statistics page includes a 12-week reading heat map.
+- **Header date**: the long date beside the clock, on devices with a clock chip.
+
+Statistics need a clock chip for dates. The X4 Pro and X3 have one; the X4 has none, so it hides Reading Rhythm, today's figures, the heat map and the header date.
+
+All fork code sits behind one build flag, `CROSSMX_READING_STATS`. Builds with the flag off behave like upstream. Details: [src/readingstats/README.md](src/readingstats/README.md).
+
+## Branches
+
+| Branch | Purpose |
+| --- | --- |
+| `develop` | Read-only mirror of upstream CrossPoint `develop`. |
+| `crossmx-development` | All fork work, merged on top of upstream. |
+| `crossmx-releases` | The branch fork releases are built from. |
+
+Fork work uses branches named `crossmx-*`. The checks run after an upstream merge are in [docs/fork-upstream.md](docs/fork-upstream.md).
+
+## Releases
+
+Download firmware from [Releases](https://github.com/elvisgastelum/crossmx-reader/releases):
+
+- `crossmx-vX.Y.Z`: a stable release. `X.Y.Z` is the upstream CrossPoint version it is based on.
+- `crossmx-dev-<commit>`: a development build. `<commit>` is the first 5 characters of the commit.
+
+Each release has one `.bin` per device: `-x3-x4` for the X4 (the X3 uses the same image but is untested) and `-x4pro` for the X4 Pro. Flash it with `esptool` at offset `0x10000`, as in [Install firmware](#install-firmware) below. Check the download against the release's `-SHA256SUMS.txt` file.
+
+The built-in update check looks for upstream releases. It does not offer them over a fork build.
+
+---
+
+*The rest of this file is the upstream CrossPoint README.*
+
 # CrossPoint Reader
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)
