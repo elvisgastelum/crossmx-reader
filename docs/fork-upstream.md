@@ -178,7 +178,7 @@ images; each takes a few minutes.
 
 ## Fork fixes to upstream code
 
-A few fixes change upstream code in place, with no crossmx flag and no hook,
+A few fixes and small additions change upstream code in place, with no crossmx flag and no hook,
 because the code lives in `lib/` and cannot see the fork flag. They are never
 sent upstream. `scripts/check_crossmx_hooks.sh` still passes; the fix adds no
 hook.
@@ -186,6 +186,7 @@ hook.
 | Fix | Where | Effect |
 | --- | --- | --- |
 | `trustedtime::syncNow()` false failure | `lib/TrustedTime/TrustedTime.cpp` | Returns true after a good SNTP sync. |
+| `HalClock::setUtc()` added | `lib/hal/HalClock.h`, `lib/hal/HalClock.cpp` | Writes the RTC chip with no blocking NTP wait. |
 
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
 The pinned framework returns `COMPLETED` once and then sets the status back to
@@ -200,3 +201,22 @@ line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
 
 Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
 `COMPLETED` once and then `RESET`.
+
+### `HalClock::setUtc()`
+
+`HalClock::syncFromNTP()` only writes the chip after a blocking SNTP wait of up
+to about 5 s. `setUtc(time_t)` writes a UTC epoch to the chip and nothing else,
+so a caller that already holds a trusted time can repair an unset chip without
+that wait. Unflagged and unused in `lib/` itself; it adds no crossmx hook.
+
+Caller contract:
+
+- Chip only: it returns false when no chip is present, the epoch is outside
+  2000-01-01 to 2099-12-31 UTC, or the write fails. Nothing is written for the
+  first two, and `HalClock` keeps its state in all three. It has no `time()`
+  fallback and does not move the system clock.
+- It never starts SNTP and never waits for Wi-Fi.
+- Call it from the main task: the write uses the I2C bus.
+- On success it drops the read cache, so the next read comes from the chip.
+
+Test: `test/reading_stats/halclock_set_utc/`.

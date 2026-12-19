@@ -55,4 +55,14 @@ class HalClock {
   // Debouncing (skip if already synced once) is enforced by the caller, not here,
   // so the HAL stays free of any app-layer settings dependency.
   bool syncFromNTP();
+
+  // Write `utc` to the RTC chip and nothing else. It never starts SNTP, never waits
+  // for WiFi and never reads time(), so it returns as soon as the chip write is done.
+  // Returns false when no chip is present, the epoch is outside the chip's 2000-2099
+  // calendar (nothing is written for these two), or the chip write fails; the read
+  // cache is left as it was in all three cases. It does not touch
+  // the system clock: a caller that also wants time() moved sets it itself. The write
+  // needs the I2C bus, so call it from the main task. It drops the read cache, so the
+  // next read comes from the chip.
+  bool setUtc(time_t utc);
 };
