@@ -15,6 +15,7 @@
 #include "RecentBooksStore.h"
 #include "RhythmModel.h"
 #include "fontIds.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMath.h"
@@ -146,7 +147,8 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
   }
   // Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and page text
   // on the heap: held through the clean refresh, freed before the page refresh.
-  // StatsSource::load adds about 1.3 KB, freed on return; it uses no network.
+  // localStats::load adds about 2 KB for the held sessions, and StatsSource::load
+  // about 1.3 KB, each freed on return; they use no network.
   struct Work {
     StatsCache::Summary summary;
     StatsSource::View view;
@@ -157,7 +159,7 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
     LOG_ERR("RSSLP", "OOM: sleep stats");
     return false;
   }
-  if (!StatsCache::load(work->summary)) {
+  if (!localStats::load(work->summary)) {
     LOG_ERR("RSSLP", "Stats cache load failed");
     return false;
   }

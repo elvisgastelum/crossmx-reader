@@ -14,6 +14,7 @@
 #include "RhythmModel.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsSource.h"
 #include "sync/ReadingSessionLog.h"
@@ -101,7 +102,7 @@ void RhythmActivity::load() {
     today = StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow());
     if (!summary || !source) {
       state = tr(STR_MEMORY_ERROR);
-    } else if (!StatsCache::load(*summary)) {
+    } else if (!localStats::load(*summary)) {
       state = tr(STR_FILE_OPEN_FAILED);
     } else if (summary->sessions == 0) {
       state = tr(STR_RS_NO_SESSIONS);

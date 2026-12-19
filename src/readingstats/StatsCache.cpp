@@ -621,6 +621,16 @@ UpdateResult update() {
   return rebuild ? UpdateResult::REBUILT : UpdateResult::UPDATED;
 }
 
+void addOverlay(Summary& summary, const int64_t start, const uint32_t seconds, const int16_t utcOffsetMinutes,
+                const bool pagesKnown, const uint16_t pages) {
+  SessionLogReader::Session session{};
+  session.start = start;
+  session.seconds = seconds;
+  session.utcOffsetMinutes = utcOffsetMinutes;
+  const int32_t day = start > 0 ? StatsMath::localDay(start, utcOffsetMinutes) : NO_DAY;
+  addSession(summary, session, day, pagesKnown, pages);
+}
+
 bool load(Summary& out) {
   resetSummary(out);
   HalFile file;

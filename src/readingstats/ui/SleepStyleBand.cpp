@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "fontIds.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/StatsMath.h"
 #include "readingstats/StatsSource.h"
 #include "sync/ReadingSessionLog.h"
@@ -112,8 +113,9 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const SleepBandImage i
   const bool tryImage = hasBook || image == SleepBandImage::Custom;
   {
     // Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and Full page
-    // figures: freed before the image decode needs the memory. StatsSource::load
-    // adds about 1.3 KB, freed on return; it uses no network.
+    // figures: freed before the image decode needs the memory. localStats::load adds
+    // about 2 KB for the held sessions, and StatsSource::load about 1.3 KB, each freed
+    // on return; they use no network.
     struct Work {
       StatsCache::Summary summary;
       StatsSource::View view;
@@ -124,7 +126,7 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const SleepBandImage i
       LOG_ERR("RSSLP", "OOM: sleep stats");
       return SleepBandResult::Failed;
     }
-    if (!StatsCache::load(work->summary)) {
+    if (!localStats::load(work->summary)) {
       LOG_ERR("RSSLP", "Stats cache load failed");
       return SleepBandResult::Failed;
     }

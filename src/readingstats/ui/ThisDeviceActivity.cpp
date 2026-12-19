@@ -7,6 +7,7 @@
 #include <Memory.h>
 
 #include "MappedInputManager.h"
+#include "readingstats/LocalStats.h"
 #include "sync/ReadingSessionLog.h"
 
 std::unique_ptr<Activity> ThisDeviceActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput) {
@@ -20,7 +21,7 @@ void ThisDeviceActivity::onEnter() {
   // Summary is about 4.5 KB: on the heap, freed before the screen shows.
   std::unique_ptr<StatsCache::Summary> summary;
   if (updated) summary = makeUniqueNoThrow<StatsCache::Summary>();
-  const bool loaded = summary && StatsCache::load(*summary);
+  const bool loaded = summary && localStats::load(*summary);
   {
     RenderLock lock;
     view.clear();

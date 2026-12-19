@@ -139,6 +139,12 @@ uint32_t tzRule();
 
 // Reads the header and day records. False when the file is missing or invalid.
 bool load(Summary& out);
+
+// Adds one session that is not in the log (a held session, see localStats) to a loaded Summary in RAM,
+// by the same rules as a log line. start 0 counts it as undated. Never write such a Summary back:
+// update() loads its own.
+void addOverlay(Summary& summary, int64_t start, uint32_t seconds, int16_t utcOffsetMinutes, bool pagesKnown,
+                uint16_t pages);
 // Book record at index (0 .. bookCount - 1).
 bool readBook(size_t index, Book& out);
 // Book whose doc id matches, in either hex case.

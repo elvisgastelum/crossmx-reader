@@ -14,6 +14,7 @@
 #include "activities/settings/KOReaderSettingsActivity.h"
 #include "components/CatalogScreens.h"
 #include "components/icons/listIcons.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/sync/StatsNetSession.h"
 #include "sync/ReadingSessionLog.h"
@@ -73,7 +74,7 @@ void AllDevicesActivity::load(const StatsPull::State shown) {
   if (StatsCache::update() != StatsCache::UpdateResult::FAILED) {
     auto local = makeUniqueNoThrow<StatsCache::Summary>();
     source = makeUniqueNoThrow<StatsSource::View>();
-    if (local && source && StatsCache::load(*local)) {
+    if (local && source && localStats::load(*local)) {
       data.hasThisDevice = true;
       data.thisDeviceSeconds = local->seconds > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(local->seconds);
       StatsSource::load(*local, today, *source);
