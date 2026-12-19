@@ -47,7 +47,7 @@ All files are under `/.crosspoint/` on the SD card.
 
 | File | Version constant | Version | If it is deleted or has another version |
 | --- | --- | --- | --- |
-| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:53`) | 1 | Rebuilt from the session log on the next stats screen or sleep. |
+| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 2 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
 | `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:79`) | 3 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); until Sync, Finished Books and Book Stats show this device only. |
