@@ -73,3 +73,51 @@ counters for tests of its readers.
 The main task reads `{generation, first step}` with `timeSource::snapshot()` and
 does its SD work only after it sees a new generation. The restore of the floor
 in `trustedtime::init()` calls `settimeofday()` itself and is not a step.
+
+## Held session store (IRS-7)
+
+`src/readingstats/held/HeldSessions.{h,cpp}` keeps the sessions that ended while
+the clock had no trusted date, in `/.crosspoint/reading_held_v1.bin`. It adds no
+hook: nothing in a non-fork file calls it yet (the reader flush is a later
+story). Each record carries what `ReaderActivity::flushReaderSession()` computes
+from the live reader (both document ids, title, path, progress, seconds, end,
+pages) plus the raw start, power-on span and step generation of
+`timeSource`, a provisional manual start with its offset generation, and the
+dated start once there is one.
+
+- **Format.** A 5-byte header (`RSHD`, version), then records framed as u16
+  length, payload, CRC-32. The version is also in the file name, so older or
+  flag-off firmware never opens it. A file with our magic and another version
+  byte is left byte for byte as it is and every call fails. A file with another
+  magic is moved to `reading_held_v1.bad` and the store starts over.
+- **Damage.** Reads step over a record that is not whole (bad CRC, or a length
+  that is out of range or reaches past the end) to the next whole one, found by
+  its length and CRC, so one bad length loses one record, not the rest. What
+  follows the last whole record is cut off by the next `append` and dropped by
+  the next rewrite; it holds nothing a CRC accepts.
+- **Changing records.** `applyManualOffset` and `commit` copy the file to a temp
+  file and move it over with `Storage.replaceFile`. Every record is old or new;
+  after a cut between the two moves only the `.bak` exists and every call takes
+  it back first. Nothing is replaced when no record changes.
+- **Commit.** One call takes at most `MAX_BATCH` (32) records: one rewrite stores
+  their dated starts, each record gets its `PageSidecar` line and then its log
+  line (each only if it is not there yet, found by its start and, in the log, its
+  document id), then one rewrite drops them. A record keeps the start it was
+  first dated with; a retry never asks the dating callback again. The log is read
+  once per batch with `SessionLogReader`, after its unfinished last line, if any,
+  is ended with a newline so a line written whole but for the newline is found.
+  When the log cannot be read to its end (`SessionLogReader::failed()`) the
+  batch stops, because a second line would count the session twice. A record
+  whose sidecar or log write fails stays held and the batch goes on with the
+  rest. It is the only use of the
+  sidecar and log for held sessions, so neither ever holds an undated session.
+- **Memory.** One record at a time, on the heap (about 1.3 KB per call plus 1.3 KB
+  for the batch); no vector. Run `commit` before TLS and the framebuffer loan.
+- **Overlay.** `forEach` and `findPages` give held sessions and their pages to
+  readers at read time. They are never written into `StatsCache`.
+- **Size.** The file has no cap. A reader that never connects to Wi-Fi holds one
+  record (about 100 to 600 bytes) per session until it does.
+
+Host tests: `test/reading_stats/held/` sweeps a power cut over every write,
+truncate, create, remove and rename of a manual-offset pass and of a commit, with
+and without a half-written last write.
