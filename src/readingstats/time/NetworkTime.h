@@ -1,0 +1,33 @@
+#pragma once
+
+#if CROSSMX_READING_STATS
+
+#include <cstdint>
+
+// Waits for the first SNTP step of this power-on, for the upload paths that must date held sessions
+// before they upload. The wait ends on the step generation that the sntp_sync_time override
+// (SntpStep.cpp) bumps from the SNTP task, read through timeSource::snapshot() under the same lock; it
+// never polls sntp_get_sync_status(), whose one-shot COMPLETED would be taken from lib/TrustedTime.
+//
+// Call it from the main task, outside any RenderLock or FrameBufferLoan: it blocks for up to WAIT_MS.
+namespace networkTime {
+
+constexpr uint32_t WAIT_MS = 10000;
+
+enum class Wait : uint8_t {
+  TRUSTED,    // this power-on already has a step: no wait, SNTP untouched
+  ARRIVED,    // a step came in during the wait
+  TIMED_OUT,  // none came in WAIT_MS
+};
+
+// True while this power-on has no step, so waitForStep() would wait.
+bool needed();
+
+// Returns at once when a step was seen this power-on. Otherwise it first restarts SNTP from here (an
+// earlier failed attempt in the same wake slows its retries, and trustedtime::startSync() returns early
+// while SNTP is already on), then waits for the generation to change.
+Wait waitForStep(uint32_t timeoutMs = WAIT_MS);
+
+}  // namespace networkTime
+
+#endif
