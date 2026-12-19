@@ -81,7 +81,7 @@ The Control Center is available on all touch devices. Devices with a frontlight 
 * **Quick toggle:** On devices with a frontlight, set **Settings → Controls → Power button → Double click** to **Frontlight** (the default on X4 Pro and EEGO A4), then double-click the **Power** button to turn the frontlight on or off instantly, without opening the panel.
 
 > [!NOTE]
-> Frontlight brightness and warmth are intentionally not listed in **[Display Settings](#361-display)** — the swipe panel is the only place to adjust them. The on/off state can also be toggled with the Power-button double-click above.
+> Frontlight brightness and warmth are intentionally not listed in **[Display Settings](#361-display)** — the swipe panel is the main place to adjust them. The on/off state can also be toggled with the Power-button double-click above. On touch devices with a frontlight you can also turn on **Edge light slides** in **Settings → Controls**: dragging up or down along the left edge changes brightness, and along the right edge changes warmth. See the [Controls guide](docs/controls.md#edge-light-slides).
 
 If the frontlight doesn't come back on after the device wakes from sleep, check **Restore Light on Wake** in **[Display Settings](#361-display)** (on by default). Turning it off is intentional if you'd rather have the light stay off on wake and switch it on yourself each time — but it's easy to forget you changed it.
 
@@ -324,6 +324,8 @@ Side buttons, and Taps and gestures where supported by the device. See the
 [Controls guide](docs/controls.md) for the menu hierarchy and X4 Pro double-click actions.
 
 - **Remap Front Buttons**: A menu for customising the function of each bottom edge button.
+
+- **Edge light slides** (touch devices with a frontlight): Off by default. When on, drag up or down inside the left edge band to change brightness, or inside the right edge band to change warmth (up is warmer; only on a light with warmth control). The light changes while you drag and is saved when you lift your finger. See the [Controls guide](docs/controls.md#edge-light-slides) for the details and the screens where it is off.
 
 - **Layout (reader only)**: Swap the order of the up and down side buttons from "Prev/Next" (default) to "Next/Prev". You can also disable them entirely. This change is only in effect when reading.
 
