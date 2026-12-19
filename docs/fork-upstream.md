@@ -175,3 +175,28 @@ scripts/upstream_merge_check.sh merge --only develop --skip-builds   # quick mer
 so the script warns when one exists. `merge` tests the committed `HEAD`;
 uncommitted changes are not included. A `board` run builds up to three firmware
 images; each takes a few minutes.
+
+## Fork fixes to upstream code
+
+A few fixes change upstream code in place, with no crossmx flag and no hook,
+because the code lives in `lib/` and cannot see the fork flag. They are never
+sent upstream. `scripts/check_crossmx_hooks.sh` still passes; the fix adds no
+hook.
+
+| Fix | Where | Effect |
+| --- | --- | --- |
+| `trustedtime::syncNow()` false failure | `lib/TrustedTime/TrustedTime.cpp` | Returns true after a good SNTP sync. |
+
+`syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
+The pinned framework returns `COMPLETED` once and then sets the status back to
+`RESET` (esp-idf v5.5.5, `components/lwip/apps/sntp/sntp.c:82-95`; the pinned
+platform is in `platformio.ini`), so the second read saw `RESET` and the call
+reported failure after a successful sync. It now reads the status once per
+loop pass and keeps that result.
+
+User-visible effect: the protected-book loan time sync in
+`src/activities/reader/EpubReaderActivity.cpp` (the `syncNow(5000)` call near
+line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
+
+Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
+`COMPLETED` once and then `RESET`.
