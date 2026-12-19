@@ -21,9 +21,26 @@
 #include "activities/RenderLock.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "readingstats/PageSidecar.h"
+#include "readingstats/session/SessionStamp.h"
 #endif
 #include "sync/ReadingSessionLog.h"
 #include "util/PluginEvents.h"
+
+namespace {
+// Stamps the render that just finished and hands the stamp to the session.
+void stampRender(ReaderSession& session, const int progressBp) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Chip date or raw clock, with the span and step generation: the flush holds what has no date yet.
+  const sessionStamp::Stamp stamp = sessionStamp::take();
+  session.setNextTag(stamp.tag);
+  session.onRenderComplete(millis(), stamp.epoch, stamp.fromChip, progressBp);
+#else
+  bool fromChip = false;
+  const int64_t epoch = readingSessionLog::clockNow(&fromChip);
+  session.onRenderComplete(millis(), epoch, fromChip, progressBp);
+#endif
+}
+}  // namespace
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
                                std::string bookPath, const bool allowFastInitialRefresh)
@@ -144,17 +161,37 @@ void ReaderActivity::flushReaderSession() {
     readerSession.reset();
     return;
   }
-#if CROSSMX_READING_STATS  // crossmx: reading-stats
-  PageSidecar::append(readerSession.startTime(), readerSession.forwardPages());
-#endif
-
   // The history uses the id progress sync uses, so the server files a session under the same book.
   // Plugins always receive the binary id; hash the file only when one of the two needs it.
   const bool subscribed = pluginevents::anySubscriber(pluginevents::Event::ReaderSession);
   const bool binaryMatch = KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::BINARY;
   const std::string document = (subscribed || binaryMatch) ? KOReaderDocumentId::calculate(bookPath) : std::string();
-  readingSessionLog::append(binaryMatch ? document : KOReaderDocumentId::calculateFromFilename(bookPath), bookPath,
-                            getBookTitle(), readerSession.startTime(), readerSession.startFromChip(),
+  const std::string logDocument = binaryMatch ? document : KOReaderDocumentId::calculateFromFilename(bookPath);
+  const std::string title = getBookTitle();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  {
+    // A session whose start was no date yet is held with its span and step generation until dating;
+    // only a start that was a date (chip, or a trusted span with no step since) appends now.
+    sessionStamp::Facts facts;
+    facts.start = readerSession.startTime();
+    facts.fromChip = readerSession.startFromChip();
+    facts.tag = readerSession.startTag();
+    facts.seconds = readerSession.durationSeconds();
+    facts.pages = readerSession.forwardPages();
+    facts.startBp = readerSession.startProgressBp();
+    facts.endBp = readerSession.endProgressBp();
+    facts.logDocument = &logDocument;
+    facts.pluginDocument = &document;
+    facts.title = &title;
+    facts.path = &bookPath;
+    if (sessionStamp::flushSession(facts) != sessionStamp::Disposition::APPEND) {
+      readerSession.reset();
+      return;
+    }
+  }
+  PageSidecar::append(readerSession.startTime(), readerSession.forwardPages());
+#endif
+  readingSessionLog::append(logDocument, bookPath, title, readerSession.startTime(), readerSession.startFromChip(),
                             readerSession.durationSeconds(), readerSession.startProgressBp(),
                             readerSession.endProgressBp());
 
@@ -283,16 +320,12 @@ void ReaderActivity::render(RenderLock&&) {
     renderer.displayBuffer();
     onEndOfBookRendered();
     markPageRendered();
-    bool fromChip = false;
-    const int64_t epoch = readingSessionLog::clockNow(&fromChip);
-    readerSession.onRenderComplete(millis(), epoch, fromChip, getProgressBasisPoints());
+    stampRender(readerSession, getProgressBasisPoints());
     return;
   }
 
   renderBook();
-  bool fromChip = false;
-  const int64_t epoch = readingSessionLog::clockNow(&fromChip);
-  readerSession.onRenderComplete(millis(), epoch, fromChip, getProgressBasisPoints());
+  stampRender(readerSession, getProgressBasisPoints());
 }
 
 bool ReaderActivity::handleForcedRefresh() {

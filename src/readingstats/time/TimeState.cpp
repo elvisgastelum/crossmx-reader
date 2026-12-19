@@ -16,6 +16,12 @@ namespace {
 constexpr int64_t MIN_PLAUSIBLE = 1735689600LL;
 constexpr int64_t MAX_PLAUSIBLE = 4102444800LL;
 
+bool chipPlausible() {
+  int64_t chip;
+  return chipEpoch(chip);
+}
+}  // namespace
+
 int64_t rawTime() {
 #if defined(CROSSMX_HOST_TEST)
   return fake::rawTime;
@@ -24,12 +30,12 @@ int64_t rawTime() {
 #endif
 }
 
-bool chipPlausible() {
+bool chipEpoch(int64_t& out) {
   time_t chip;
-  if (!halClock.utcNow(chip)) return false;
-  return chip >= MIN_PLAUSIBLE && chip < MAX_PLAUSIBLE;
+  if (!halClock.utcNow(chip) || chip < MIN_PLAUSIBLE || chip >= MAX_PLAUSIBLE) return false;
+  out = static_cast<int64_t>(chip);
+  return true;
 }
-}  // namespace
 
 Info classify(const Inputs& in) {
   if (in.sntpThisPowerOn || in.chipPlausible) return Info{State::Trusted, in.rawNow};

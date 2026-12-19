@@ -14,6 +14,7 @@ namespace {
 constexpr uint32_t RTC_MAGIC = 0x5453524D;  // "MRST"
 // Taken by the SNTP task (recordStep) and the main task (snapshot, begin); the copy inside is short.
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+bool stepInProgress = false;  // under `lock`
 
 // The next span id: a counter in NVS, so ids never repeat across power losses. Not called under the lock.
 uint32_t nextSpan() {
@@ -56,12 +57,20 @@ Snapshot snapshot() {
   copy.trusted = detail::rtc.trusted != 0;
   copy.hasStep = detail::rtc.hasStep != 0;
   copy.step = detail::rtc.step;
+  copy.stepping = stepInProgress;
   portEXIT_CRITICAL(&lock);
   return copy;
 }
 
+void beginStep() {
+  portENTER_CRITICAL(&lock);
+  stepInProgress = true;
+  portEXIT_CRITICAL(&lock);
+}
+
 void recordStep(const int64_t before, const int64_t after) {
   portENTER_CRITICAL(&lock);
+  stepInProgress = false;
   detail::rtc.trusted = 1;
   ++detail::rtc.generation;
   if (!detail::rtc.hasStep) {

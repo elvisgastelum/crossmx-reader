@@ -36,6 +36,12 @@ Info classify(const Inputs& in);
 // Reads the inputs from the clock, the chip, the floor and the SNTP record, then classifies them.
 Info now();
 
+// The clock chip's UTC epoch while it holds a plausible date. False without a chip or with an unset one.
+bool chipEpoch(int64_t& out);
+
+// time() as it is, a date or not: the system clock counts from the restored floor, or from 0 when never synced.
+int64_t rawTime();
+
 }  // namespace timeState
 
 #endif

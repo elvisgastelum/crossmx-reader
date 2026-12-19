@@ -24,6 +24,7 @@ struct Snapshot {
   uint32_t generation;  // counts every SNTP step since power-on; never restarts at 0 after deep sleep
   bool trusted;         // SNTP has set the clock since power-on
   bool hasStep;         // `step` holds the first step of this power-on
+  bool stepping;        // a step is under way: the clock may be set and the record not yet
   Step step;            // unchanged by a later step
 };
 
@@ -44,6 +45,11 @@ extern Record rtc;  // exposed so a host test can clear it like a power loss
 void begin();
 
 Snapshot snapshot();
+
+// From the SNTP step override only, before it sets the clock. Until recordStep() the snapshot says `stepping`,
+// so a reader that pairs time() with the record can tell a clock set but not yet recorded. Held in RAM: a
+// step cut short by a reset leaves nothing behind.
+void beginStep();
 
 // From the SNTP step override only, with the system time before and after the step.
 void recordStep(int64_t before, int64_t after);

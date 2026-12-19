@@ -23,10 +23,12 @@ inline void (*onRestart)() = nullptr;  // runs inside sntp_restart(): a step lan
 namespace fake_clock {
 inline int sets = 0;
 inline long lastSeconds = 0;
+inline void (*onSet)() = nullptr;  // runs inside settimeofday(): what a reader sees while the clock moves
 }  // namespace fake_clock
 inline int fake_settimeofday(const timeval* tv, const void*) {
   ++fake_clock::sets;
   fake_clock::lastSeconds = static_cast<long>(tv->tv_sec);
+  if (fake_clock::onSet) fake_clock::onSet();
   return 0;
 }
 #define settimeofday fake_settimeofday

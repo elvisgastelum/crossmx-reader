@@ -108,3 +108,25 @@ TEST_F(TimeStepTest, TheBootFloorRestoreIsNotAStep) {
   EXPECT_FALSE(snap.trusted);
   EXPECT_FALSE(snap.hasStep);
 }
+
+namespace {
+bool steppingWhenTheClockMoved = false;
+bool hasStepWhenTheClockMoved = true;
+void observeClockSet() {
+  const timeSource::Snapshot snap = timeSource::snapshot();
+  steppingWhenTheClockMoved = snap.stepping;
+  hasStepWhenTheClockMoved = snap.hasStep;
+}
+}  // namespace
+
+TEST_F(TimeStepTest, TheStepIsMarkedUnderWayBeforeTheClockMovesAndClearedWhenRecorded) {
+  EXPECT_FALSE(timeSource::snapshot().stepping);
+  fake_clock::onSet = observeClockSet;
+  sntpAnswer(NETWORK_TIME);
+  fake_clock::onSet = nullptr;
+
+  EXPECT_TRUE(steppingWhenTheClockMoved);
+  EXPECT_FALSE(hasStepWhenTheClockMoved);  // the record was not written yet: that is the window
+  EXPECT_FALSE(timeSource::snapshot().stepping);
+  EXPECT_TRUE(timeSource::snapshot().hasStep);
+}

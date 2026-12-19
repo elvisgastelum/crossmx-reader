@@ -16,6 +16,7 @@
 // The boot floor restore in trustedtime::init() calls settimeofday() itself and is not a step.
 void sntp_sync_time(struct timeval* tv) {
   const int64_t before = static_cast<int64_t>(time(nullptr));
+  timeSource::beginStep();  // readers see the clock may move before the record does
   settimeofday(tv, nullptr);
   sntp_set_sync_status(SNTP_SYNC_STATUS_COMPLETED);
   trustedtime::note();

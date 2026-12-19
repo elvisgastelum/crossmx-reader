@@ -38,6 +38,9 @@ void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t s
       if (duration == 0) {
         startEpoch = anchorEpoch;
         startChip = anchorChip;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+        startTagValue = anchorTag;
+#endif
         startProgress = anchorProgress;
         endProgress = anchorProgress;
       }
@@ -49,6 +52,9 @@ void ReaderSession::onRenderComplete(const uint32_t monotonicMs, const int64_t s
   anchorMs = monotonicMs;
   anchorEpoch = sessionEpoch;
   anchorChip = epochFromChip;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  anchorTag = nextTag;
+#endif
   anchorProgress = progress;
   hasAnchor = true;
   pendingForward = false;
@@ -68,5 +74,8 @@ void ReaderSession::reset() {
   pendingForward = false;
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   forwardPageCount = 0;
+  nextTag = {};
+  anchorTag = {};
+  startTagValue = {};
 #endif
 }
