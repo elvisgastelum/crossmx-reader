@@ -826,7 +826,7 @@ void setup() {
   // timestamps, loan-expiry checks).
   trustedtime::init();
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // After the floor restore, before SNTP can run: clears the SNTP step record on a power-on.
+  // After the floor restore, before SNTP can run: a power-on starts a new span and clears the SNTP step record.
   timeSource::begin();
 #endif
   bleturner::begin(pageturner::host, SETTINGS.ble);

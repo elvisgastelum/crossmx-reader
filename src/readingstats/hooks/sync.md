@@ -10,7 +10,7 @@ also downloads the stats (RST-44).
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 163 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
 | src/main.cpp | 62 | Includes the SNTP step record (IRS-6). |
-| src/main.cpp | 828 | Starts the SNTP step record at boot, after the floor restore: a power-on clears it, deep sleep keeps it (IRS-6). |
+| src/main.cpp | 828 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6). |
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
 (`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
@@ -55,6 +55,20 @@ lock. The boot call (`timeSource::begin()`, the second hook above) clears it onl
 when the magic word is missing, that is after a power loss; deep sleep and a
 software restart keep it. The reset reason is never read. Only the first step of
 a power-on is kept; a later step only raises the generation.
+
+The span id names one power-on. `timeSource::begin()` bumps a counter in NVS
+(namespace `rsspan`, key `span`) only when the magic word is missing, never
+because `time()` looks implausible: on a never-synced X4 every deep-sleep wake
+looks like a cold boot to `time()`, although the clock kept running. When NVS
+cannot be opened the span id is a random word, so two power-ons still differ.
+
+`timeState::now()` (`src/readingstats/time/TimeState.h`) is the only place later
+stories read the time state: trusted (SNTP since power-on, or a chip with a
+plausible date), estimated (the restored floor plus uptime) or never synced,
+with the raw `time()` as the known time (empty while never synced). The host
+stub `test/reading_stats/harness/TrustedTime.h` has `fake::now` (the floor),
+`fake::rawTime`, `fake::syncResult`, `fake::lastSyncTimeoutMs` and the call
+counters for tests of its readers.
 
 The main task reads `{generation, first step}` with `timeSource::snapshot()` and
 does its SD work only after it sees a new generation. The restore of the floor
