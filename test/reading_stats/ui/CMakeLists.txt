@@ -10,3 +10,16 @@ rs_add_test(ReadingStatsMenuLabelFitTest
           ${REPO_ROOT}/lib/Utf8/Utf8.cpp
   INCLUDES ${REPO_ROOT}/lib/EpdFont ${REPO_ROOT}/lib/Utf8)
 target_compile_definitions(ReadingStatsMenuLabelFitTest PRIVATE REPO_ROOT_DIR="${REPO_ROOT}")
+
+# The Clock screen model against the host stubs. ./clock_display/stubs shadows the harness HalClock (isAvailable()).
+rs_add_test(ClockSetModelTest
+  SOURCES ClockSetModelTest.cpp
+          ${REPO_ROOT}/src/readingstats/ui/ClockSetModel.cpp
+          ${REPO_ROOT}/src/readingstats/ClockDisplay.cpp
+          ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
+          ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
+  INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/../clock_display/stubs
+           ${CMAKE_CURRENT_SOURCE_DIR}/../trustedtime_sync/stubs
+           ${REPO_ROOT}/src/readingstats/time
+           ${REPO_ROOT}/src/readingstats/ui)

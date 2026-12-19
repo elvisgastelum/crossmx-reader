@@ -15,7 +15,11 @@
 #include "components/UITheme.h"
 #include "util/Timezones.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include <cstdio>
+
 #include "readingstats/ClockDisplay.h"
+#include "readingstats/ui/ClockSetActivity.h"
+#include "readingstats/ui/ClockSetModel.h"
 #endif
 
 namespace fui = freeink::ui;
@@ -27,12 +31,21 @@ enum MenuItem {
   ITEM_FORMAT,
   ITEM_SHOW_ON_HOME,
   ITEM_SYNC,
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  ITEM_SET_TIME,
+  ITEM_SET_DATE,
+#endif
 };
 
+// clang-format off
 const StrId menuNames[ClockSettingsActivity::ITEM_COUNT] = {
     StrId::STR_TIMEZONE,        StrId::STR_CLOCK_DST,      StrId::STR_CLOCK_FORMAT,
     StrId::STR_CLOCK_IN_HEADER, StrId::STR_CLOCK_SYNC_NOW,
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    StrId::STR_RS_CLOCK_SET_TIME, StrId::STR_RS_CLOCK_SET_DATE,
+#endif
 };
+// clang-format on
 
 const StrId dstNames[CrossPointSettings::CLOCK_DST_MODE_COUNT] = {StrId::STR_CLOCK_DST_AUTO, StrId::STR_STATE_ON,
                                                                   StrId::STR_STATE_OFF};
@@ -47,6 +60,9 @@ void ClockSettingsActivity::onEnter() {
     rowItems_[i].label = I18N.get(menuNames[i]);
     rowItems_[i].actionValue = static_cast<int16_t>(i);
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  refreshCheckNote();
+#endif
 }
 
 const char* ClockSettingsActivity::headerTitle() const { return tr(STR_CLOCK); }
@@ -74,11 +90,36 @@ void ClockSettingsActivity::activateIndex(const int index) {
       break;
     case ITEM_SYNC:
       if (auto activity = makeUniqueNoThrow<ClockSyncActivity>(renderer, mappedInput)) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+        // A sync may finish a manual-time check: the note then shows its result.
+        applied_ = {};
+        startActivityForResult(std::move(activity), [this](const ActivityResult&) {
+          refreshCheckNote();
+          requestUpdate();
+        });
+#else
         startActivityForResult(std::move(activity), nullptr);
+#endif
       } else {
         LOG_ERR("CLKSET", "OOM: ClockSyncActivity");
       }
       return;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    case ITEM_SET_TIME:
+    case ITEM_SET_DATE: {
+      applied_ = {};
+      const auto mode = index == ITEM_SET_TIME ? ClockSetActivity::Mode::TIME : ClockSetActivity::Mode::DATE;
+      if (auto activity = makeUniqueNoThrow<ClockSetActivity>(renderer, mappedInput, mode, &applied_)) {
+        startActivityForResult(std::move(activity), [this](const ActivityResult&) {
+          refreshCheckNote();
+          requestUpdate();
+        });
+      } else {
+        LOG_ERR("CLKSET", "OOM: ClockSetActivity");
+      }
+      return;
+    }
+#endif
     default:
       return;
   }
@@ -102,17 +143,27 @@ void ClockSettingsActivity::buildScreen(UiScreen& screen) {
   // The sync row's value is the current time itself: it confirms the sync,
   // previews format/zone changes, and reads "Not Set" until the first sync.
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Without a chip the row shows the time the clock shows (clockDisplay), or "Not Set" while never synced.
+  // The time the clock shows (clockDisplay, manual offset applied), or "Not Set".
   const bool timeShown =
-      halClock.isAvailable()
-          ? SETTINGS.clockHasBeenSynced && halClock.formatTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1)
-          : clockDisplay::formatTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1);
+      clockSet::syncRowTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1, SETTINGS.clockHasBeenSynced);
   rowItems_[ITEM_SYNC].value = timeShown ? syncTime_ : tr(STR_NOT_SET);
 #else
   rowItems_[ITEM_SYNC].value =
       SETTINGS.clockHasBeenSynced && halClock.formatTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1)
           ? syncTime_
           : tr(STR_NOT_SET);
+#endif
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (note_[0] != '\0') {
+    // A band of up to two lines under the list; the list takes the rest.
+    fui::TextAreaProps note;
+    note.text = note_;
+    note.showCaret = false;
+    note.style = screen.theme().smallText;
+    screen.textArea(note, static_cast<int16_t>(screen.target().lineHeight(note.style.font) * 2),
+                    fui::LayoutAnchor::Bottom);
+  }
 #endif
 
   fui::ListProps props;
@@ -126,3 +177,42 @@ void ClockSettingsActivity::buildScreen(UiScreen& screen) {
   syncListViewport(screen, props);
   screen.list(props);
 }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void ClockSettingsActivity::refreshCheckNote() {
+  manualClock::CheckResult result{};
+  const clockSet::CheckInfo check = clockSet::checkNote(manualClock::lastCheck(result), result);
+  note_[0] = '\0';
+  switch (applied_.note) {
+    case clockSet::SetNote::SET:
+      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_DONE));
+      return;
+    case clockSet::SetNote::DATED:
+      snprintf(note_, sizeof(note_), tr(STR_RS_CLOCK_SET_DATED), static_cast<unsigned>(applied_.dated));
+      return;
+    case clockSet::SetNote::REJECTED:
+      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_REJECTED));
+      return;
+    case clockSet::SetNote::FAILED:
+      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_FAILED));
+      return;
+    case clockSet::SetNote::HELD_FAILED:
+      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_HELD_FAILED));
+      return;
+    case clockSet::SetNote::NONE:
+      break;
+  }
+  if (check.note == clockSet::CheckNote::ACCEPTED) {
+    snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_CHECK_ACCEPTED));
+  } else if (check.note == clockSet::CheckNote::CORRECTED) {
+    char span[16];
+    if (check.hours > 0) {
+      snprintf(span, sizeof(span), tr(STR_RS_DURATION_HM), static_cast<unsigned>(check.hours),
+               static_cast<unsigned>(check.minutes));
+    } else {
+      snprintf(span, sizeof(span), tr(STR_RS_DURATION_M), static_cast<unsigned>(check.minutes));
+    }
+    snprintf(note_, sizeof(note_), tr(STR_RS_CLOCK_CHECK_CORRECTED), span);
+  }
+}
+#endif

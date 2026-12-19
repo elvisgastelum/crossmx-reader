@@ -16,8 +16,18 @@ settings file and the web settings page are not changed: they keep upstream
 | src/activities/settings/SettingsActivity.cpp | 207 | Lists the Clock entry on every board, not only boards with a clock chip (IRS-16). |
 | src/activities/settings/StatusBarSettingsActivity.cpp | 74 | Lists the clock entries on every board (IRS-16). |
 | src/SettingsList.h | 326 | Keeps the Clock, Clock format, Timezone, DST and Clock in header rows on boards without a clock chip (IRS-16). |
-| src/activities/settings/ClockSettingsActivity.cpp | 17 | Includes ClockDisplay for the time shown on the sync row (IRS-16). |
-| src/activities/settings/ClockSettingsActivity.cpp | 104 | Without a clock chip the sync row shows the time the clock shows (clockDisplay), or Not Set while never synced (IRS-16). |
+| src/activities/settings/ClockSettingsActivity.h | 3 | Includes the Clock screen model for the note members (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.h | 14 | Seven rows in flag-on builds: Set Time and Set Date follow Sync clock now (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.h | 33 | Holds the set result and the note line text, read on enter and when a set screen returns (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 17 | Includes ClockDisplay for the sync row, plus the Set Time / Set Date screen and its model (IRS-16, IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 34 | Adds the Set Time and Set Date row ids (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 44 | Adds the Set Time and Set Date row names (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 63 | Reads the note line when the screen opens (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 93 | Sync clock now refreshes the note line when it returns: a sync may finish a manual-time check (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 107 | Set Time and Set Date open the set screen; its result and the last check refresh the note line (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 145 | The sync row shows the time the clock shows (clockDisplay, manual offset applied), or Not Set (IRS-16, IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 157 | Draws the note line in a reserved band under the list (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.cpp | 181 | Formats the note line: the manual set result, else the last Wi-Fi check (IRS-20). |
 | src/activities/settings/ClockSyncActivity.cpp | 17 | Includes ClockDisplay, the dating entry and the plugin outbox for the no-chip sync (IRS-17). |
 | src/activities/settings/ClockSyncActivity.cpp | 72 | Without a clock chip, Sync clock now restarts SNTP and waits for a new answer (up to 10 s) to set the system clock, dates the held sessions, delivers their plugin events and shows the time from clockDisplay; the chip-only syncFromNTP would always fail (IRS-17). |
 
