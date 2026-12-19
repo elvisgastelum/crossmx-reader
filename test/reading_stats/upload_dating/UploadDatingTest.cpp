@@ -266,14 +266,46 @@ TEST_F(UploadDatingTest, TheTimedOutNoticeIsNotFollowedByReady) {
   EXPECT_EQ(notices.back(), dating::Notice::TIMED_OUT);
 }
 
-TEST_F(UploadDatingTest, APassThatHitsTheLimitCarriesOnAtOnceWithoutBackoff) {
-  const size_t total = dating::MAX_PASSES * heldSessions::MAX_BATCH + 1;
+TEST_F(UploadDatingTest, ABackgroundPassDatesOneBatchAndCarriesOnWithoutBackoff) {
+  const size_t total = 2 * heldSessions::MAX_BATCH + 5;
   for (size_t i = 0; i < total; ++i) hold(FLOOR + 100 + static_cast<int64_t>(i) * 100, span);
   timeSource::recordStep(FLOOR + 50, TRUE0 + 50);
   dating::pollBackground(1000);
-  EXPECT_EQ(heldSessions::count(), 1u);  // the pass limit left one
+  EXPECT_EQ(heldSessions::count(), total - heldSessions::MAX_BATCH);  // one batch per loop pass
 
-  dating::requestBackground();  // the generation is not handled yet either way; no 30 s wait
-  dating::pollBackground(1001);
+  dating::pollBackground(1001);  // the next loop carries on at once, no 30 s wait
+  EXPECT_EQ(heldSessions::count(), 5u);
+  dating::pollBackground(1002);
+  EXPECT_EQ(heldSessions::count(), 0u);
+  dating::pollBackground(1003);  // handled: nothing more to do
+  EXPECT_EQ(heldSessions::count(), 0u);
+}
+
+namespace {
+uint16_t announcedEvents = 0;
+void countAnnounced(const heldSessions::Held&, int64_t) { ++announcedEvents; }
+}  // namespace
+
+TEST_F(UploadDatingTest, TheEventBudgetIsOneForTheWholeBackgroundBacklog) {
+  announcedEvents = 0;
+  dating::setPublished(countAnnounced);
+  const size_t total = 4 * heldSessions::MAX_BATCH;
+  for (size_t i = 0; i < total; ++i) hold(FLOOR + 100 + static_cast<int64_t>(i) * 100, span);
+  timeSource::recordStep(FLOOR + 50, TRUE0 + 50);
+
+  EXPECT_EQ(dating::pollBackground(1000), dating::MAX_ANNOUNCED_PER_CALL);
+  EXPECT_EQ(dating::pollBackground(1001), 0u);  // the rest of the backlog queues no more events
+  dating::pollBackground(1002);
+  dating::pollBackground(1003);
+  EXPECT_EQ(heldSessions::count(), 0u);
+  EXPECT_EQ(announcedEvents, dating::MAX_ANNOUNCED_PER_CALL);
+  dating::setPublished(nullptr);
+}
+
+TEST_F(UploadDatingTest, TheSyncPathsStillDateTheWholeBacklogInOneCall) {
+  const size_t total = 3 * heldSessions::MAX_BATCH + 1;
+  for (size_t i = 0; i < total; ++i) hold(FLOOR + 100 + static_cast<int64_t>(i) * 100, span);
+  timeSource::recordStep(FLOOR + 50, TRUE0 + 50);
+  EXPECT_EQ(dating::dateBeforeUpload().result.published, total);
   EXPECT_EQ(heldSessions::count(), 0u);
 }

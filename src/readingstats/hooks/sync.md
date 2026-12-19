@@ -147,19 +147,21 @@ sends none of them; a later sync dates them.
 - Notice lines: `STR_RS_CLOCK_GETTING_TIME` before a wait, `STR_RS_CLOCK_TIME_TIMEOUT` after a timeout.
 - Background: `dating::pollBackground` in the main loop dates when a step arrived on any
   connection (the step generation changed since the last finished pass), and a Wi-Fi screen
-  join calls `dating::requestBackground`. A failed pass retries after 30 s. A boot in an
+  join calls `dating::requestBackground`. A pass dates one batch (`dating::BACKGROUND_PASSES`, 32 sessions) and
+  the next loop pass carries on at once, so a backlog never blocks the loop for long. A failed pass retries after 30 s. A boot in an
   already trusted span dates once, because no generation is handled yet.
 - Plugin events (IRS-11): `heldSessions::commit` calls the `dating::setPublished` hook once per
   session right after its log line (never for a line a cut call already wrote), which queues
   `reader.session` with the dated start and end (`sessionEvent::emitDated`, only when the binary
   document hash was stored, which needs a subscribed plugin or binary KOReader matching, and a
-  plugin subscribes). One dating call queues at most `dating::MAX_ANNOUNCED_PER_CALL` events (6):
+  plugin subscribes). One dating run (a sync-path call, or all the background passes of one backlog) queues at most
+  `dating::MAX_ANNOUNCED_PER_CALL` events (6):
   the outbox drops everything past 4 KB. Sync On Sleep and the background pass then
   call `pluginevents::drain(nullptr, ...)` when they queued something and Wi-Fi is up: no
   toasts. The other upload paths leave the event queued for the next drain. A session that was
   never held keeps emitting at the reader flush. Ordering is the outbox's: emission order.
 - Known limits: the wait blocks the loop task for up to 10 s, in the foreground paths only
-  while the screen shows the notice; the background pass runs one dating pass on the loop
+  while the screen shows the notice; the background pass runs one batch on the loop
   task, with the SD card and no screen. Its plugin event drain can block the loop up to 15 s
   (`SLEEP_DRAIN_LIMITS`) inside whatever activity is open while Wi-Fi is up.
 

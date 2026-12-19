@@ -127,9 +127,10 @@ bool dateOne(void* context, const Held& held, int64_t& out) {
 PublishedFn publishedHook = nullptr;
 
 uint16_t announcedThisCall = 0;
+uint16_t announceLimit = MAX_ANNOUNCED_PER_CALL;
 
 void announce(void*, const Held& held, const int64_t datedStart) {
-  if (!publishedHook || announcedThisCall >= MAX_ANNOUNCED_PER_CALL) return;
+  if (!publishedHook || announcedThisCall >= announceLimit) return;
   ++announcedThisCall;
   publishedHook(held, datedStart);
 }
@@ -161,9 +162,10 @@ Inputs inputsFrom(const timeSource::Snapshot& snapshot) {
   return Inputs{snapshot.hasStep, snapshot.span, snapshot.step.before, snapshot.step.after};
 }
 
-Result dateAndPublish(const Inputs& inputs) {
+Result dateAndPublish(const Inputs& inputs, const size_t maxPasses, const uint16_t announceBudget) {
   Result result;
   announcedThisCall = 0;
+  announceLimit = announceBudget;
   if (!inputs.hasStep) {
     result.waiting = true;
     result.held = heldSessions::count();
@@ -176,7 +178,7 @@ Result dateAndPublish(const Inputs& inputs) {
     return result;
   }
   size_t pass = 0;
-  for (; pass < MAX_PASSES; ++pass) {
+  for (; pass < maxPasses; ++pass) {
     if (!buildPlan(*plan, inputs)) {
       result.ok = false;
       break;
@@ -190,13 +192,15 @@ Result dateAndPublish(const Inputs& inputs) {
     // A full batch with nothing published cannot move on: stop instead of asking again.
     if (!commit.more || commit.published == 0) break;
   }
-  result.more = pass == MAX_PASSES;
+  result.more = pass == maxPasses;
   result.announced = announcedThisCall;
   result.held = heldSessions::count();
   return result;
 }
 
-Result dateAndPublish() { return dateAndPublish(inputsFrom(timeSource::snapshot())); }
+Result dateAndPublish(const size_t maxPasses, const uint16_t announceBudget) {
+  return dateAndPublish(inputsFrom(timeSource::snapshot()), maxPasses, announceBudget);
+}
 
 }  // namespace dating
 

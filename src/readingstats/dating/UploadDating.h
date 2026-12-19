@@ -51,6 +51,9 @@ void requestBackground();
 // requestBackground() asked and a step exists. At most one attempt per BACKGROUND_RETRY_MS after one that
 // did not finish. It does nothing while there is no step. `nowMs` is millis().
 constexpr uint32_t BACKGROUND_RETRY_MS = 30000;
+// One batch per loop pass: a pass reads the held file, the page sidecar and the session log several times, and the
+// loop task serves the screen and the web server. A backlog is worked off over the next loop passes.
+constexpr size_t BACKGROUND_PASSES = 1;
 // Returns how many plugin events it queued, so the caller can deliver them.
 uint16_t pollBackground(uint32_t nowMs);
 

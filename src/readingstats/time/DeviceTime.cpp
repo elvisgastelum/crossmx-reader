@@ -7,9 +7,8 @@
 
 namespace deviceTime {
 
-bool rawInTrustedSpan(int64_t& out) {
-  if (!timeSource::snapshot().trusted) return false;
-  out = timeState::rawTime();
+bool forSystemClockBatch(int64_t& out) {
+  out = timeSource::snapshot().trusted ? timeState::rawTime() : 0;
   return true;
 }
 

@@ -60,13 +60,20 @@ Known limits:
 
 `readingSessionLog::upload` ends each batch with `device_time`, the clock the batch's
 starts came from, read as it is sent. Before: a batch without `clk` sent
-`trustedtime::trustedNow()`, the floor-clamped clock. Now, in a span where SNTP has
-set the clock (`timeSource::snapshot().trusted`, via `deviceTime::rawInTrustedSpan` in
-`src/readingstats/time/DeviceTime.{h,cpp}`, registered at boot with
-`readingSessionLog::setRawDeviceTime`), it sends raw `time()` (no floor, no manual offset). Held sessions are dated before they are logged, so the server must not
-move them again by the amount the floor sits ahead of real time. Chip batches
-(`clk=1`) and spans without an SNTP step are unchanged: `trustedNow()`, and no
-`device_time` while it is 0.
+`trustedtime::trustedNow()`, the floor-clamped clock. Now every such line is network time
+already (stamped from raw `time()` after an SNTP step, or dated from the step before it
+was logged), so `deviceTime::forSystemClockBatch` (`src/readingstats/time/DeviceTime.{h,cpp}`,
+registered at boot with `readingSessionLog::setRawDeviceTime`) decides:
+
+- In a span where SNTP has set the clock (`timeSource::snapshot().trusted`): raw `time()`,
+  with no floor and no manual offset. The floor can sit ahead of real time, and the server
+  would move the dated batch back again by that amount.
+- Before a step this power-on: no `device_time` at all. The floor or an estimated clock
+  is not something the dated sessions can be compared with. (An older server, or this
+  firmware without the flag, treats a missing field as "no reading", as it does for a clock
+  that was never set.)
+
+Chip batches (`clk=1`) are unchanged: the chip reading, and none while it is unreadable.
 
 ## What counts
 

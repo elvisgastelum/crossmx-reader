@@ -37,7 +37,7 @@ class UploadDeviceTime : public ::testing::Test {
     fake::now = FLOOR_AHEAD;
     timeSource::detail::rtc = timeSource::Record{};
     timeSource::begin();
-    readingSessionLog::setRawDeviceTime(deviceTime::rawInTrustedSpan);
+    readingSessionLog::setRawDeviceTime(deviceTime::forSystemClockBatch);
   }
 
   static void stepClock() { timeSource::recordStep(RAW - 50, RAW); }
@@ -70,10 +70,10 @@ TEST_F(UploadDeviceTime, TrustedSpanSendsRawTimeEvenWhenTheClockStepsBack) {
   EXPECT_EQ(body["device_time"].as<int64_t>(), RAW - 120);
 }
 
-TEST_F(UploadDeviceTime, WithoutAStepThisPowerOnItStaysTheTrustedClock) {
+TEST_F(UploadDeviceTime, WithoutAStepThisPowerOnTheBatchSendsNoDeviceTime) {
   ASSERT_FALSE(timeSource::snapshot().trusted);
-  const JsonDocument body = upload(false);
-  EXPECT_EQ(body["device_time"].as<int64_t>(), FLOOR_AHEAD);
+  const JsonDocument body = upload(false);  // the floor is not a clock the dated sessions can be compared with
+  EXPECT_FALSE(body["device_time"].is<int64_t>());
 }
 
 TEST_F(UploadDeviceTime, WithoutTheHookItAlwaysStaysTheTrustedClock) {
@@ -83,7 +83,7 @@ TEST_F(UploadDeviceTime, WithoutTheHookItAlwaysStaysTheTrustedClock) {
   EXPECT_EQ(body["device_time"].as<int64_t>(), FLOOR_AHEAD);
 }
 
-TEST_F(UploadDeviceTime, WithoutAStepAndNoFloorItSendsNone) {
+TEST_F(UploadDeviceTime, WithoutAStepAndNoFloorTheBatchSendsNoDeviceTime) {
   fake::now = 0;
   const JsonDocument body = upload(false);
   EXPECT_FALSE(body["device_time"].is<int64_t>());

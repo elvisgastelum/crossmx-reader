@@ -125,8 +125,8 @@ the queued events are delivered at once, without toasts. A device with a clock
 chip, or a session read after the device already had a date, queues the event
 at the end of the reading turn as before. A session that was held is announced
 at most once: a power cut in the moment between its history line and its
-event loses the event, and never delivers it twice. One dating run queues at
-most 6 events, because the outbox drops everything once it passes 4 KB: after a
+event loses the event, and never delivers it twice. One dating run (the sync paths, or the
+background passes of one backlog) queues at most 6 events, because the outbox drops everything once it passes 4 KB: after a
 long offline stretch the oldest 6 held sessions get their event and the rest are
 dated and logged without one. No event is queued for a session whose content
 hash was not stored when it was read (that needs a subscribed plugin, or binary

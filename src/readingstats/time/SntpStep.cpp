@@ -19,8 +19,9 @@ void sntp_sync_time(struct timeval* tv) {
   timeSource::beginStep();  // readers see the clock may move before the record does
   settimeofday(tv, nullptr);
   sntp_set_sync_status(SNTP_SYNC_STATUS_COMPLETED);
-  trustedtime::note();
   timeSource::recordStep(before, static_cast<int64_t>(tv->tv_sec));
+  // After the record, so the NVS write of the floor (it can erase a page) is not part of the window readers wait out.
+  trustedtime::note();
 }
 
 #endif

@@ -66,7 +66,7 @@ struct Result {
   bool more = false;       // the pass limit was reached with sessions left to date
 };
 
-// One call queues at most this many plugin events: the plugin outbox holds about 4 KB and drops everything once
+// One dating run queues at most this many plugin events: the plugin outbox holds about 4 KB and drops everything once
 // it is over that, so a backlog announced in one go would erase its own first events and the other queued ones.
 // The sessions past the limit are still dated and logged, just without an event.
 constexpr uint16_t MAX_ANNOUNCED_PER_CALL = 6;
@@ -79,11 +79,13 @@ Inputs inputsFrom(const timeSource::Snapshot& snapshot);
 using PublishedFn = void (*)(const heldSessions::Held& held, int64_t datedStart);
 void setPublished(PublishedFn published);
 
-// The testable form.
-Result dateAndPublish(const Inputs& inputs);
+// The testable form. At most `maxPasses` batches of heldSessions::MAX_BATCH; `more` says some were left.
+// `announceBudget` is how many plugin events this call may still queue (see MAX_ANNOUNCED_PER_CALL).
+Result dateAndPublish(const Inputs& inputs, size_t maxPasses = MAX_PASSES,
+                      uint16_t announceBudget = MAX_ANNOUNCED_PER_CALL);
 
 // The entry sync paths call: reads the span, generation and first step from timeSource.
-Result dateAndPublish();
+Result dateAndPublish(size_t maxPasses = MAX_PASSES, uint16_t announceBudget = MAX_ANNOUNCED_PER_CALL);
 
 }  // namespace dating
 

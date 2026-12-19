@@ -12,6 +12,7 @@ bool backgroundRequested = false;
 uint32_t handledGeneration = UINT32_MAX;  // the step generation the background pass last finished for
 bool retryArmed = false;
 uint32_t retryAt = 0;
+uint16_t announcedInRun = 0;  // plugin events queued by the background passes of the backlog being worked off
 
 void tell(const NoticeFn notice, void* const context, const Notice what) {
   if (notice != nullptr) notice(context, what);
@@ -47,8 +48,12 @@ uint16_t pollBackground(const uint32_t nowMs) {
   if (!backgroundRequested && snapshot.generation == handledGeneration) return 0;
   if (retryArmed && static_cast<int32_t>(nowMs - retryAt) < 0) return 0;
 
-  const Result result = dateAndPublish();
+  // One budget for the whole backlog: its passes run on separate loop turns, and an outbox over 4 KB is dropped.
+  const uint16_t budget = announcedInRun < MAX_ANNOUNCED_PER_CALL ? MAX_ANNOUNCED_PER_CALL - announcedInRun : 0;
+  const Result result = dateAndPublish(BACKGROUND_PASSES, budget);
+  announcedInRun = static_cast<uint16_t>(announcedInRun + result.announced);
   if (result.ok && !result.waiting && !result.more) {
+    announcedInRun = 0;
     backgroundRequested = false;
     handledGeneration = snapshot.generation;
     retryArmed = false;
@@ -66,6 +71,7 @@ void resetBackground() {
   handledGeneration = UINT32_MAX;
   retryArmed = false;
   retryAt = 0;
+  announcedInRun = 0;
 }
 }  // namespace detail
 
