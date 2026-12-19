@@ -48,7 +48,7 @@ constexpr size_t MAX_BOOK_BATCHES = 3;
 // request that failed, or TRANSIENT for a local failure (cache, state file or
 // memory). UNSUPPORTED skips that endpoint only. today: StatsMath::today().
 StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client, int32_t today);
-// Same, with today from the board clock.
+// Same, with today from the time state (trusted or estimated; NO_DAY while never synced).
 StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client);
 
 // The sync hook: runs after readingSessionLog::upload once the extensions probe
