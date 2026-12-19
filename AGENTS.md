@@ -70,3 +70,16 @@ technical terms when clearest. Code comments must be short and useful after merg
 For every logical change that can affect shipped firmware or its build—including C/C++, build configuration, partitions, code-generation sources, translations, and release scripts—the main agent must complete [firmware-handoff](.agents/skills/firmware-handoff/SKILL.md) before declaring the work ready or making an approved local commit. That skill owns the required checks, four independent reviews, bounded follow-up, and explicit human acceptance of behavior, architecture, and maintenance ownership.
 
 Read-only inquiries, audits, and reviewers do not run implementation handoff. Pure tests, diagnostics, documentation, and host-only Python scripts use a lighter review unless they alter firmware output or its build. Hardware testing remains the human's responsibility and is required before a PR is opened.
+
+<!-- crossmx: fork-policy (keep this block at the end of the file) -->
+## Fork policy: elvisgastelum/crossmx-reader
+
+This block applies to work in this fork. It overrides the "Human ownership" limits above, `.agents/rules/git-workflow.md` and firmware-handoff step 5 for fork branches. Work sent to upstream crosspoint-reader keeps every rule above.
+
+- All fork changes stay on `elvisgastelum/crossmx-reader`. Never push to, open pull requests or issues on, or comment on upstream `crosspoint-reader/crosspoint-reader`. Every `gh` call passes `--repo elvisgastelum/crossmx-reader`. The `upstream` remote is fetch-only.
+- The owner gives standing approval: agents may commit, push branches to `origin`, open pull requests and write their descriptions (what changed, why, how it was verified; no AI attribution).
+- Agents may merge pull requests into fork branches other than `develop` once checks and reviews pass. A pull request into `develop` merges only after the owner confirms the hardware pass in the chat. Merge with merge commits; no squash, rebase or force-push.
+- Agents may run a planned epic end to end under these rules. The owner stays in control through the stop-and-ask rules, the hardware gate and the merge into `develop`.
+- firmware-handoff steps 1 to 4 are unchanged. For step 5, the agent writes the handoff into the pull request description and does not wait: old and new behavior, state ownership, the trade-off, checks, remaining risks and hardware steps. The owner accepts the design and its maintenance by merging the pull request into `develop`.
+- Hardware testing stays with the owner. It is required before a pull request into `develop` merges, not before pull requests into feature or epic branches.
+- Branches for Kaneo tickets are named `<IDENTIFIER>/<short-description>`, for example `RST-5/host-test-harness`. Branches that open a pull request into `develop` use `<type>/<short-description>`.

@@ -10,6 +10,9 @@
 #include "ReadingSessionLog.h"
 #include "SyncRequest.h"
 #include "clippings/ClippingSync.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/sync/StatsNetSession.h"
+#endif
 
 namespace {
 std::string documentIdFor(const std::string& bookPath, const DocumentMatchMethod method) {
@@ -39,6 +42,9 @@ bool syncExtensions(const std::string& bookPath, const std::string& documentHash
   if (offered) {
     if (!bookmarkSync::run(sync, bookPath, documentHash)) LOG_ERR("SYNC", "Bookmark sync failed");
     if (!readingSessionLog::upload(sync)) LOG_ERR("SYNC", "Reading session upload failed");
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    StatsNetSession::afterSessions(sync);
+#endif
     LOG_INF("SYNC", "Bookmarks and reading sessions done");
   }
   return clippingsSynced;

@@ -26,6 +26,9 @@
 #include "components/icons/search32.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/HeaderDate.h"
+#endif
 
 namespace fui = freeink::ui;
 
@@ -1004,6 +1007,9 @@ void LibraryListActivity::buildHeader(UiScreen& screen) {
                                                          frameRect.width, static_cast<int16_t>(metrics.headerHeight)},
                                                header);
   fui::header(screen.frame(), band, header);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  HeaderDate::draw(screen.frame().target(), band, header.status);
+#endif
 }
 
 void LibraryListActivity::buildScreen(UiScreen& screen) {

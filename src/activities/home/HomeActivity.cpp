@@ -27,6 +27,9 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/ui/HomeMenuPage.h"
+#endif
 
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
@@ -36,6 +39,11 @@ int HomeActivity::getMenuItemCount() const {
   if (slotItem() != HomeMenuItem::NONE) {
     count++;
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (readingStatsRow()) {
+    count++;
+  }
+#endif
   return count;
 }
 
@@ -299,7 +307,13 @@ void HomeActivity::onEnter() {
   }
 
   const auto base = static_cast<int>(recentBooks.size());
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  selectorIndex = initialMenuItem == HomeMenuItem::NONE
+                      ? 0
+                      : base + menuItemToIndex(initialMenuItem, slotItem(), readingStatsRow());
+#else
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
+#endif
 
   // Trigger first update
   requestUpdate();
@@ -361,7 +375,14 @@ void HomeActivity::loop() {
       return;
     }
     const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    switch (indexToMenuItem(menuIndex, slotItem(), readingStatsRow())) {
+      case HomeMenuItem::READING_STATS:
+        onReadingStatsOpen();
+        break;
+#else
     switch (indexToMenuItem(menuIndex, slotItem())) {
+#endif
       case HomeMenuItem::FILE_BROWSER:
         onFileBrowserOpen();
         break;
@@ -490,11 +511,23 @@ void HomeActivity::loop() {
   // Row height from the theme, not the metrics table: RoundedRaff draws
   // font-derived rows and the touch grid must match the visuals exactly.
   const int menuRowHeight = GUI.getMenuRowHeight(renderer);
-  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, renderedMenuCount,
-                                              0, INT32_MAX, menuRowHeight);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Touch only the rows of the menu page on screen, as render() draws it.
+  const int selectedRow =
+      metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
+  const auto menuPage =
+      HomeMenuPaging::pageFor(metrics, renderer.getScreenHeight(), menuRowHeight, renderedMenuCount, selectedRow);
+  const int touchRows = menuPage.count;
+  const int touchFirst = menuPage.first;
+#else
+  const int touchRows = renderedMenuCount;
+  const int touchFirst = 0;
+#endif
+  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, touchRows, 0,
+                                              INT32_MAX, menuRowHeight);
   if (menuTouch != MappedInputManager::RowTouch::None) {
     const int touchedIndex =
-        metrics.homeContinueReadingInMenu ? menuRow : menuRow + static_cast<int>(recentBooks.size());
+        touchFirst + (metrics.homeContinueReadingInMenu ? menuRow : menuRow + static_cast<int>(recentBooks.size()));
     if (menuTouch != MappedInputManager::RowTouch::Down) {  // no touch-down highlight, as above
       selectorIndex = touchedIndex;
       haptic_feedback::touchAction();
@@ -592,21 +625,43 @@ void HomeActivity::render(RenderLock&&) {
     menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Before File Transfer and Settings, matching indexToMenuItem.
+  if (readingStatsRow()) {
+    menuItems.insert(menuItems.end() - 2, tr(STR_RS_HOME_ENTRY));
+    menuIcons.insert(menuIcons.end() - 2, ReadingStats);
+  }
+#endif
+
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
     // Insert Continue Reading at the top if enabled in theme
     menuItems.insert(menuItems.begin(), tr(STR_CONTINUE_READING));
     menuIcons.insert(menuIcons.begin(), Book);
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Draw one page of the menu so no row runs under the button hints. The page
+  // height counts the cover tile, which fixes the upstream RoundedRaff height.
+  const int selectedRow =
+      metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
+  const auto menuPage = HomeMenuPaging::pageFor(metrics, pageHeight, GUI.getMenuRowHeight(renderer),
+                                                static_cast<int>(menuItems.size()), selectedRow);
+  const Rect menuRect{content.x, menuPage.top, content.width, menuPage.height};
+  const int menuFirst = menuPage.first;
+  const int menuRows = menuPage.count;
+#else
+  const Rect menuRect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
+                      content.width,
+                      pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
+                                    metrics.homeMenuTopOffset + metrics.buttonHintsHeight)};
+  const int selectedRow = metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size();
+  const int menuFirst = 0;
+  const int menuRows = static_cast<int>(menuItems.size());
+#endif
   GUI.drawButtonMenu(
-      renderer,
-      Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset, content.width,
-           pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
-                         metrics.homeMenuTopOffset + metrics.buttonHintsHeight)},
-      static_cast<int>(menuItems.size()),
-      metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size(),
-      [&menuItems](int index) { return std::string(menuItems[index]); },
-      [&menuIcons](int index) { return menuIcons[index]; });
+      renderer, menuRect, menuRows, selectedRow - menuFirst,
+      [&menuItems, menuFirst](int index) { return std::string(menuItems[menuFirst + index]); },
+      [&menuIcons, menuFirst](int index) { return menuIcons[menuFirst + index]; });
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),
                                             tr(STR_DIR_DOWN));
@@ -635,3 +690,7 @@ void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
 
 void HomeActivity::onPluginsOpen() { activityManager.goToPlugins(); }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void HomeActivity::onReadingStatsOpen() { activityManager.goToReadingStats(); }
+#endif

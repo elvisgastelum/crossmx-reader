@@ -32,6 +32,12 @@
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/SleepStats.h"
+#include "readingstats/ui/SleepStyleBand.h"
+#include "readingstats/ui/SleepStyleFull.h"
+#endif
+
 namespace {
 // Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
 // 0xFC partials), matching the clean pass before absolute gray below.
@@ -792,6 +798,39 @@ void SleepActivity::onEnter() {
   // Resume keeps its frame, so it never measures.
   if (gpio.isUsbConnected()) display.refreshVcom();
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // A stats style (Display > Sleep Screen) replaces the modes below; Off, or a
+  // page that cannot be drawn, keeps them.
+  const auto statsStyle = readingstats::SleepStats::load();
+  switch (statsStyle) {
+    case readingstats::SleepStats::Style::Full:
+      if (readingstats::drawSleepStyleFull(renderer, [this] { renderBlankSleepScreen(); })) {
+        return renderer.displayBuffer(kSleepClean);
+      }
+      break;
+    case readingstats::SleepStats::Style::CoverBand:
+    case readingstats::SleepStats::Style::CustomBand: {
+      const bool cover = statsStyle == readingstats::SleepStats::Style::CoverBand;
+      const auto band = readingstats::drawSleepStyleBand(
+          renderer, cover ? readingstats::SleepBandImage::Cover : readingstats::SleepBandImage::Custom,
+          APP_STATE.openEpubPath,
+          [this, cover] {
+            if (cover) {
+              renderCoverSleepScreen();
+            } else {
+              renderCustomSleepScreen();
+            }
+          },
+          [this] { renderBlankSleepScreen(); });
+      if (band == readingstats::SleepBandResult::Shown) return;
+      if (band == readingstats::SleepBandResult::Drawn) return renderer.displayBuffer(kSleepClean);
+      break;
+    }
+    default:
+      break;
+  }
+#endif
+
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
       return renderBlankSleepScreen();
@@ -872,6 +911,10 @@ void SleepActivity::renderCustomSleepScreen() const {
     if (renderCustomSleepBmp(selectedPath)) return;
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Custom + band: without an image only clean to white; the band page follows.
+  if (readingstats::sleepBandActive()) return renderBlankSleepScreen();
+#endif
   renderDefaultSleepScreen();
 }
 
@@ -933,6 +976,11 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
     renderer.invertScreen();
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Band styles: the band goes into the frame before any refresh.
+  readingstats::drawSleepBand(renderer);
+#endif
+
   // Cover + Transparent: the B/W cover is the overlay's background; the overlay renderers redraw its gray planes.
   if (overlayCover == &bitmap) {
     if (hasGreyscale && renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported()) {
@@ -986,6 +1034,10 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
         ready = false;
         break;
       }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+      // Band styles: no gray in the band.
+      readingstats::drawSleepBandPlane(renderer, absolute);
+#endif
       if (plane == GfxRenderer::GRAYSCALE_LSB)
         renderer.copyGrayscaleLsbBuffers();
       else
@@ -1115,6 +1167,10 @@ void SleepActivity::renderCoverSleepScreen() const {
       renderNoCoverSleepScreen = &SleepActivity::renderDefaultSleepScreen;
       break;
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Cover + band: without a cover only clean to white; the band page follows.
+  if (readingstats::sleepBandActive()) renderNoCoverSleepScreen = &SleepActivity::renderBlankSleepScreen;
+#endif
 
   if (APP_STATE.openEpubPath.empty()) {
     return (this->*renderNoCoverSleepScreen)();

@@ -19,6 +19,9 @@
 #include "SdCardFontSystem.h"
 #include "XtcReaderActivity.h"
 #include "activities/RenderLock.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/PageSidecar.h"
+#endif
 #include "sync/ReadingSessionLog.h"
 #include "util/PluginEvents.h"
 
@@ -141,6 +144,9 @@ void ReaderActivity::flushReaderSession() {
     readerSession.reset();
     return;
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  PageSidecar::append(readerSession.startTime(), readerSession.forwardPages());
+#endif
 
   // The history uses the id progress sync uses, so the server files a session under the same book.
   // Plugins always receive the binary id; hash the file only when one of the two needs it.

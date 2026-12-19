@@ -1,0 +1,31 @@
+# Home hooks
+
+Reading Statistics row on Home, and its menu (RST-16). Cover Grid shows the
+same entry as a tab; see [cover_grid.md](cover_grid.md).
+
+| File | Line | Why |
+| --- | --- | --- |
+| src/activities/ActivityManager.h | 21 | Adds the `HomeMenuItem::READING_STATS` value. |
+| src/activities/ActivityManager.h | 107 | Declares `goToReadingStats()`. |
+| src/activities/ActivityManager.cpp | 38 | Includes the Reading Statistics menu activity. |
+| src/activities/ActivityManager.cpp | 330 | Opens the Reading Statistics menu from Home. |
+| src/activities/home/HomeActivity.h | 29 | Shows the row in every Home layout; Cover Grid shows it as a tab (RST-20). |
+| src/activities/home/HomeActivity.h | 52 | Lets the host test call the private index tables. |
+| src/activities/home/HomeActivity.h | 57 | Adds the row flag to `menuItemToIndex`. |
+| src/activities/home/HomeActivity.h | 70 | Maps `READING_STATS` to its index after the optional slot. |
+| src/activities/home/HomeActivity.h | 83 | Adds the row flag to `indexToMenuItem`. |
+| src/activities/home/HomeActivity.h | 92 | Maps the index after the optional slot to `READING_STATS`. |
+| src/activities/home/HomeActivity.h | 106 | Declares `onReadingStatsOpen()`. |
+| src/activities/home/HomeActivity.cpp | 42 | Counts the row in `getMenuItemCount`. |
+| src/activities/home/HomeActivity.cpp | 310 | Passes the row flag when Home selects its initial row. |
+| src/activities/home/HomeActivity.cpp | 378 | Passes the row flag and opens the menu on Confirm. |
+| src/activities/home/HomeActivity.cpp | 628 | Adds the row label and icon before File Transfer. |
+| src/activities/home/HomeActivity.cpp | 694 | Defines `onReadingStatsOpen()`. |
+
+## Order
+
+File Browser, Library, the optional Plugins/OPDS slot, Reading Statistics,
+File Transfer, Settings. Placing the row after the slot keeps the slot at
+index 2. Cover Grid uses the same order for its tabs (see
+[cover_grid.md](cover_grid.md)). `test/reading_stats/home/` pins the order
+with the flag on and off.
