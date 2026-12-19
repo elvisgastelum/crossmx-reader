@@ -2,10 +2,9 @@
 
 #include "HeaderDate.h"
 
-#include <HalClock.h>
-
 #include <ctime>
 
+#include "ClockDisplay.h"
 #include "CrossPointSettings.h"
 #include "DateFormat.h"
 
@@ -14,10 +13,10 @@ namespace fui = freeink::ui;
 namespace HeaderDate {
 
 void draw(fui::DrawTarget& target, const fui::Rect& band, const fui::HeaderStatusProps& status) {
-  if (!shouldShow(SETTINGS.clockShowInHeader, halClock.isAvailable(), status.clockText != nullptr)) return;
+  if (!shouldShow(SETTINGS.clockShowInHeader, clockDisplay::shown(), status.clockText != nullptr)) return;
 
   struct tm tm{};
-  if (!halClock.localTime(tm)) return;
+  if (!clockDisplay::localTime(tm)) return;
   char date[48];
   if (!DateFormat::formatLongDate(date, sizeof(date), static_cast<uint16_t>(tm.tm_year + 1900),
                                   static_cast<uint8_t>(tm.tm_mon + 1), static_cast<uint8_t>(tm.tm_mday))) {

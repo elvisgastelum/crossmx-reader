@@ -27,6 +27,7 @@
 #include "components/icons/headerIcons.h"
 #include "fontIds.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/ClockDisplay.h"
 #include "readingstats/HeaderDate.h"
 #endif
 
@@ -400,8 +401,12 @@ void BaseTheme::applyHeaderStatus(const GfxRenderer& renderer, freeink::ui::Head
 
   // The user's setting alone controls the clock; themes cannot hide or center it.
   static char clockText[10];
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (SETTINGS.clockShowInHeader && clockDisplay::formatTime(clockText, sizeof(clockText), SETTINGS.clockFormat == 1)) {
+#else
   if (SETTINGS.clockShowInHeader && halClock.isAvailable() &&
       halClock.formatTime(clockText, sizeof(clockText), SETTINGS.clockFormat == 1)) {
+#endif
     status.clockText = clockText;
   }
 }
@@ -876,7 +881,11 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
                                    &orientedMarginLeft);
   const auto sb = SETTINGS.statusBarSpec();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  const bool showStatusBarTextLane = sb.textLaneVisible(clockDisplay::shown());
+#else
   const bool showStatusBarTextLane = sb.textLaneVisible(halClock.isAvailable());
+#endif
 
   // Draw Progress Text
   const auto screenHeight = renderer.getScreenHeight();
@@ -979,9 +988,15 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
   }
 
   // Draw Clock (any board whose RTC probe succeeded)
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (sb.showsClock()) {
+    char timeBuf[9];
+    if (clockDisplay::formatTime(timeBuf, sizeof(timeBuf), sb.clock12h)) {
+#else
   if (sb.showsClock() && halClock.isAvailable()) {
     char timeBuf[9];
     if (halClock.formatTime(timeBuf, sizeof(timeBuf), sb.clock12h)) {
+#endif
       int clockTextWidth = renderer.getTextWidth(SMALL_FONT_ID, timeBuf);
       int clockX = 0;
       // Position to the left or right of the progress text (with a small gap)

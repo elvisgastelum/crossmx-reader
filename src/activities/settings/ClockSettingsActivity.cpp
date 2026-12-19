@@ -14,6 +14,9 @@
 #include "TimezonePickerActivity.h"
 #include "components/UITheme.h"
 #include "util/Timezones.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/ClockDisplay.h"
+#endif
 
 namespace fui = freeink::ui;
 
@@ -70,6 +73,10 @@ void ClockSettingsActivity::activateIndex(const int index) {
       SETTINGS.clockShowInHeader = (SETTINGS.clockShowInHeader + 1) % 2;
       break;
     case ITEM_SYNC:
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+      // Without a chip there is nothing to write: network time sets the clock on each Wi-Fi connection.
+      if (!halClock.isAvailable()) return;
+#endif
       if (auto activity = makeUniqueNoThrow<ClockSyncActivity>(renderer, mappedInput)) {
         startActivityForResult(std::move(activity), nullptr);
       } else {
@@ -98,10 +105,19 @@ void ClockSettingsActivity::buildScreen(UiScreen& screen) {
   GUI.setCheckboxRow(rowItems_[ITEM_SHOW_ON_HOME], SETTINGS.clockShowInHeader);
   // The sync row's value is the current time itself: it confirms the sync,
   // previews format/zone changes, and reads "Not Set" until the first sync.
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Without a chip the row shows the time the clock shows (clockDisplay), or "Not Set" while never synced.
+  const bool timeShown =
+      halClock.isAvailable()
+          ? SETTINGS.clockHasBeenSynced && halClock.formatTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1)
+          : clockDisplay::formatTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1);
+  rowItems_[ITEM_SYNC].value = timeShown ? syncTime_ : tr(STR_NOT_SET);
+#else
   rowItems_[ITEM_SYNC].value =
       SETTINGS.clockHasBeenSynced && halClock.formatTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1)
           ? syncTime_
           : tr(STR_NOT_SET);
+#endif
 
   fui::ListProps props;
   props.items = rowItems_;

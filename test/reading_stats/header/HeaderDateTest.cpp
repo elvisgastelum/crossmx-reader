@@ -10,6 +10,7 @@
 #include "Utf8.h"
 #include "builtinFonts/ubuntu_12_regular.h"
 #include "builtinFonts/ubuntu_8_regular.h"
+#include "readingstats/ClockDisplay.h"
 #include "readingstats/HeaderDate.h"
 
 namespace {
@@ -28,6 +29,19 @@ TEST(HeaderDateShowTest, OnlyShownWhenClockSettingBoardClockAndClockTextAllHold)
         << "clockShowInHeader=" << clockShowInHeader << " clockAvailable=" << clockAvailable
         << " clockDrawn=" << clockDrawn;
   }
+}
+
+// The "clock shown" input of shouldShow is the ClockDisplay predicate.
+TEST(HeaderDateShowTest, DateFollowsTheClockDisplayPredicate) {
+  using timeState::State;
+  const auto date = [](bool chip, State state) {
+    return shouldShow(true, clockDisplay::shouldShow(chip, state), true);
+  };
+  EXPECT_TRUE(date(false, State::Trusted));
+  EXPECT_TRUE(date(false, State::Estimated));
+  EXPECT_FALSE(date(false, State::NeverSynced));
+  EXPECT_TRUE(date(true, State::NeverSynced));  // chip boards unchanged
+  EXPECT_FALSE(shouldShow(false, clockDisplay::shouldShow(false, State::Trusted), true));
 }
 
 TEST(HeaderDateShowTest, HiddenWhenClockSettingIsOff) { EXPECT_FALSE(shouldShow(false, true, true)); }

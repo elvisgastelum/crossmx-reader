@@ -10,9 +10,23 @@ settings file and the web settings page are not changed: they keep upstream
 | --- | --- | --- |
 | src/activities/settings/SettingsActivity.cpp | 44 | Includes the sleep-stats style and its option mapping. |
 | src/activities/settings/SettingsActivity.cpp | 51 | Checks the mapping against SLEEP_SCREEN_MODE and holds the stored style for the row. |
-| src/activities/settings/SettingsActivity.cpp | 246 | Reads the stored stats style when the screen opens. |
-| src/activities/settings/SettingsActivity.cpp | 327 | Sleep Screen opens the popup with the upstream modes and the three stats options. |
-| src/activities/settings/SettingsActivity.cpp | 708 | Sleep Screen shows the chosen stats option as its value. |
+| src/activities/settings/SettingsActivity.cpp | 251 | Reads the stored stats style when the screen opens. |
+| src/activities/settings/SettingsActivity.cpp | 332 | Sleep Screen opens the popup with the upstream modes and the three stats options. |
+| src/activities/settings/SettingsActivity.cpp | 713 | Sleep Screen shows the chosen stats option as its value. |
+| src/activities/settings/SettingsActivity.cpp | 207 | Lists the Clock entry on every board, not only boards with a clock chip (IRS-16). |
+| src/activities/settings/StatusBarSettingsActivity.cpp | 74 | Lists the clock entries on every board (IRS-16). |
+| src/SettingsList.h | 326 | Keeps the Clock, Clock format, Timezone, DST and Clock in header rows on boards without a clock chip (IRS-16). |
+| src/activities/settings/ClockSettingsActivity.cpp | 17 | Includes ClockDisplay for the time shown on the sync row (IRS-16). |
+| src/activities/settings/ClockSettingsActivity.cpp | 76 | Without a clock chip the sync row does nothing: network time sets the clock on each Wi-Fi connection, and the chip-only sync would always fail and restart (IRS-16). |
+| src/activities/settings/ClockSettingsActivity.cpp | 108 | Without a clock chip the sync row shows the time the clock shows (clockDisplay), or Not Set while never synced (IRS-16). |
+
+## Clock rows without a chip
+
+Boards without a clock chip keep the Clock settings entry, the Clock rows and
+the clock position entry in the status bar settings (IRS-16), so local days
+split at local midnight. The "clock has been synced" flag row stays chip-only.
+Whether the clock shows is decided by `clockDisplay::shown()` (see
+`header.md`).
 
 ## Mapping
 
