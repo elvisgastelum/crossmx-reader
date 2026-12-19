@@ -59,6 +59,9 @@
 #include "fontIds.h"
 #include "network/CrossPointWebServer.h"
 #include "platform/UsbSerialJtagHandoff.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/time/TimeSource.h"
+#endif
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -822,6 +825,10 @@ void setup() {
   // Restore the monotonic clock floor before anything reads time() (event
   // timestamps, loan-expiry checks).
   trustedtime::init();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // After the floor restore, before SNTP can run: clears the SNTP step record on a power-on.
+  timeSource::begin();
+#endif
   bleturner::begin(pageturner::host, SETTINGS.ble);
 
   switch (wakeupReason) {

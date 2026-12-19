@@ -9,6 +9,8 @@ also downloads the stats (RST-44).
 | src/sync/SyncEngine.cpp | 45 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 163 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/main.cpp | 62 | Includes the SNTP step record (IRS-6). |
+| src/main.cpp | 828 | Starts the SNTP step record at boot, after the floor restore: a power-on clears it, deep sleep keeps it (IRS-6). |
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
 (`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
@@ -34,3 +36,26 @@ version keeps it and only its acknowledgements start over, and a file too
 short to hold it turns the upload off, because a new `counter_id` would make
 the server count this device's history twice. This is the one exception to
 the version rule in [../README.md](../README.md#state-files).
+
+## SNTP step record (IRS-6)
+
+`src/readingstats/time/SntpStep.cpp` defines `sntp_sync_time()`, which replaces
+the weak function of the pinned esp-idf (v5.5.5,
+`components/lwip/apps/sntp/sntp.c:40-63`; `sntp_sync_time` is a weak symbol in the
+prebuilt `liblwip.a`). lwIP calls it from its own task for every SNTP answer.
+The override does what the default does in immediate mode: it sets the clock,
+marks the sync `COMPLETED` and writes the time floor with `trustedtime::note()`,
+because the registered sync callback is bypassed. It also records the step in
+`src/readingstats/time/TimeSource.cpp`: the system time before and after, and a
+generation counter that grows with every step. A flag-off build has no override
+and links the weak default.
+
+The record lives in `RTC_NOINIT` memory beside a magic word, under a `portMUX`
+lock. The boot call (`timeSource::begin()`, the second hook above) clears it only
+when the magic word is missing, that is after a power loss; deep sleep and a
+software restart keep it. The reset reason is never read. Only the first step of
+a power-on is kept; a later step only raises the generation.
+
+The main task reads `{generation, first step}` with `timeSource::snapshot()` and
+does its SD work only after it sees a new generation. The restore of the floor
+in `trustedtime::init()` calls `settimeofday()` itself and is not a step.

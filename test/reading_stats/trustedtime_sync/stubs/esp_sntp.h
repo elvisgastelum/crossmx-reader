@@ -14,6 +14,23 @@ inline unsigned long completeAt = ~0UL;
 inline int reads = 0;
 }  // namespace fake_sntp
 
+// Host settimeofday: records the call instead of moving the clock of whatever machine runs the test
+// (the macro comes after <sys/time.h>, which Arduino.h includes).
+namespace fake_clock {
+inline int sets = 0;
+inline long lastSeconds = 0;
+}  // namespace fake_clock
+inline int fake_settimeofday(const timeval* tv, const void*) {
+  ++fake_clock::sets;
+  fake_clock::lastSeconds = static_cast<long>(tv->tv_sec);
+  return 0;
+}
+#define settimeofday fake_settimeofday
+
+inline void sntp_set_sync_status(int status) { fake_sntp::status = status; }
+// The weak function of the pinned framework, replaced by src/readingstats/time/SntpStep.cpp when linked.
+void sntp_sync_time(struct timeval* tv);
+
 inline bool esp_sntp_enabled() { return false; }
 inline void sntp_set_time_sync_notification_cb(void (*)(timeval*)) {}
 inline int sntp_get_sync_status() {
