@@ -10,10 +10,13 @@ also downloads the stats (RST-44).
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
-| src/main.cpp | 62 | Includes the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25). |
-| src/main.cpp | 547 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11). |
-| src/main.cpp | 839 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
-| src/main.cpp | 1345 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17). |
+| src/main.cpp | 62 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25). |
+| src/main.cpp | 533 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
+| src/main.cpp | 554 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
+| src/main.cpp | 654 | Clears the dated-session count before Sync On Sleep (IRS-15). |
+| src/main.cpp | 666 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
+| src/main.cpp | 861 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1367 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17). |
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9). |
 | src/activities/network/WifiSelectionActivity.cpp | 553 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
 

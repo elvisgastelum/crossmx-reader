@@ -407,3 +407,26 @@ TEST_F(SleepStatsTest, SpanishAndEnglishSleepScreenChoicesFit) {
 }
 
 }  // namespace
+
+// Sync On Sleep dated sessions after the sleep screen was drawn: the stats page is drawn again only then.
+TEST(SleepStatsRedraw, DatedSessionsRedrawEveryStatsStyle) {
+  for (const Style style : {Style::Full, Style::CoverBand, Style::CustomBand}) {
+    EXPECT_TRUE(SleepStats::redrawAfterDating(3, false, SleepStats::kUpstreamDark, style));
+  }
+}
+
+TEST(SleepStatsRedraw, NothingDatedIsNeverRedrawn) {
+  EXPECT_FALSE(SleepStats::redrawAfterDating(0, false, SleepStats::kUpstreamDark, Style::Full));
+}
+
+TEST(SleepStatsRedraw, SleepWithoutAStatsPageIsNeverRedrawn) {
+  EXPECT_FALSE(SleepStats::redrawAfterDating(3, false, SleepStats::kUpstreamCover, Style::Off));
+}
+
+TEST(SleepStatsRedraw, QuickResumeIsNeverRedrawn) {
+  // Quick Resume chosen as the mode, or after a timeout, keeps its frame and shows no stats.
+  EXPECT_FALSE(SleepStats::redrawAfterDating(3, true, SleepStats::kUpstreamDark, Style::Full));
+  for (uint8_t mode = SleepStats::kFirstModeWithoutStats; mode < SleepStats::kUpstreamModeCount; ++mode) {
+    EXPECT_FALSE(SleepStats::redrawAfterDating(3, false, mode, Style::Full)) << int(mode);
+  }
+}

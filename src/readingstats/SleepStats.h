@@ -89,6 +89,14 @@ constexpr Style styleForSleepImage(const uint8_t sleepScreen, const Style style)
   return optionFor(sleepScreen, style) >= kStatsOption ? Style::CustomBand : Style::Off;
 }
 
+// Sync On Sleep dates held sessions after the sleep screen is drawn, and its framebuffer loans hand back a
+// white buffer. Redraw the stats page once, after the last loan, only when dating moved sessions into the
+// log and a stats page is what this sleep shows: never for Quick Resume or the modes that hide stats.
+constexpr bool redrawAfterDating(const uint16_t published, const bool quickResume, const uint8_t sleepScreen,
+                                 const Style style) {
+  return published > 0 && !quickResume && style != Style::Off && sleepScreen < kFirstModeWithoutStats;
+}
+
 // Call before "Set as sleep screen" sets Custom, whenever upstream sets it.
 // Saves styleForSleepImage() when it differs from the stored style.
 void keepStatsWithSleepImage(uint8_t sleepScreen);

@@ -60,6 +60,8 @@
 #include "network/CrossPointWebServer.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "activities/boot_sleep/SleepActivity.h"
+#include "readingstats/SleepStats.h"
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/session/SessionEvent.h"
 #include "readingstats/time/ChipRepair.h"
@@ -528,6 +530,11 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
   if (joinWifiForSleep(true)) pluginevents::drain(&renderer, 4, SLEEP_DRAIN_LIMITS);
 }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+// Sessions that Sync On Sleep moved from held into the log this sleep: the stats sleep page is drawn again.
+static uint16_t sleepDatedSessions = 0;
+#endif
+
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
 // screen is up, so the reader's memory is free and nothing is drawn afterwards.
 static void syncBookOnSleep(const bool allowNetwork) {
@@ -548,7 +555,9 @@ static void syncBookOnSleep(const bool allowNetwork) {
   // Network time (up to 10 s), then date and append the held sessions, before TLS and the loan. The plugin
   // events of the sessions just dated are delivered now, while Wi-Fi is up and without toasts: the drain of
   // this sleep ran before their dating.
-  if (dating::dateBeforeUpload().result.announced > 0) pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
+  const dating::Result dated = dating::dateBeforeUpload().result;
+  sleepDatedSessions = dated.published;
+  if (dated.announced > 0) pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
 #endif
   {
     RenderLock lock;
@@ -642,6 +651,9 @@ void enterDeepSleep(bool fromTimeout = false) {
     Storage.remove(SLEEP_FRAME_FILE);
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  sleepDatedSessions = 0;
+#endif
   syncBookOnSleep(bluetoothStopped);
 
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.
@@ -650,6 +662,16 @@ void enterDeepSleep(bool fromTimeout = false) {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
   }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // After every loan of the sleep sync (each hands back a white buffer), so the whole page is drawn again,
+  // and after the Wi-Fi teardown, so the page and cover buffers do not compete with the Wi-Fi heap.
+  if (readingstats::SleepStats::redrawAfterDating(sleepDatedSessions, isQuickResumeSleep, SETTINGS.sleepScreen,
+                                                  readingstats::SleepStats::load())) {
+    RenderLock lock;
+    SleepActivity(renderer, mappedInputManager, fromTimeout).redrawStatsSleepScreen();
+  }
+#endif
 
 #if FREEINK_DEVICE_PICCO
   const bool wakeOnHeldButton = holdSleepWhileUsbPowered();
