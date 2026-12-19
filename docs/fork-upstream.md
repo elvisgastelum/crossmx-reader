@@ -19,11 +19,54 @@ git remote set-url --push upstream no-push
 
 With the push URL set to `no-push`, a mistaken `git push upstream` fails.
 
-## Which upstream ref the fork follows
+## Branches
 
-Fork `develop` merges each upstream release tag. A manual run of the fork
-checks with `upstream_merge` also test-merges upstream `develop`, as an early
-warning before the next release.
+| Branch | Purpose |
+| --- | --- |
+| `develop` | Read-only mirror of upstream `develop`. It only takes upstream changes; no fork work lands here. It stays the GitHub default branch. |
+| `crossmx-development` | All fork work. Feature and fix branches merge here, and upstream is merged in from `develop`. |
+| `crossmx-releases` | Release branch. `crossmx-development` merges into it when a release is cut. |
+
+Fork branches use the `crossmx-*` prefix. Kaneo ticket branches use
+`<IDENTIFIER>/<short-description>`, for example `RST-5/host-test-harness`.
+
+To follow upstream:
+
+1. Fast-forward `develop` to upstream `develop`.
+2. Merge `develop` into `crossmx-development` with a merge commit, then run the
+   fork checks below on `crossmx-development`.
+
+A manual run of the fork checks with `upstream_merge` test-merges the latest
+upstream release tag and upstream `develop` first, as an early warning.
+
+### Merged branches are deleted
+
+Once a pull request merges, its head branch is deleted. The repository setting
+"Automatically delete head branches" does this on GitHub; delete the local
+branch too. Only `develop`, `crossmx-development` and `crossmx-releases` stay
+long-lived.
+
+## Releases
+
+Releases are cut from `crossmx-releases` and built locally, not by
+`Compile Release`, which is disabled on the fork.
+
+- `crossmx-vX.Y.Z`: a stable release. `X.Y.Z` is the upstream version it is
+  based on (`[crosspoint] version` in `platformio.ini`).
+- `crossmx-dev-<hash>`: a development build, marked as a prerelease. `<hash>`
+  is the first 5 characters of the release commit.
+
+Set the version for a build in an uncommitted `platformio.local.ini`:
+
+```ini
+[crosspoint]
+version = crossmx-dev-02aea
+```
+
+Build `gh_release` (X4 and X3) and `x4pro-gh_release` (X4 Pro). Attach
+`<tag>-x3-x4.bin`, `<tag>-x4pro.bin` and `<tag>-SHA256SUMS.txt` to the release.
+A `crossmx-*` version does not parse as `X.Y.Z`, so the device never offers an
+upstream update over a fork build (`src/network/OtaVersion.h`).
 
 ## Fork checks
 
@@ -40,13 +83,14 @@ With `CI (build)` off, its `clang-format` and `cppcheck` jobs run nowhere on the
 fork. Run them locally before a pull request (`bin/clang-format-fix`,
 `pio check`), or turn the workflow back on:
 `gh workflow enable "CI (build)" --repo elvisgastelum/crossmx-reader`.
-The release workflows were already manual or release-triggered and stay on.
+`Compile Release` (`release.yml`) is disabled too: fork releases are built
+locally (see Releases). `Compile Release Candidate` stays manual.
 
 The fork-owned workflow `.github/workflows/upstream-check.yml` (`Fork checks`)
 runs only on `workflow_dispatch`. Its logic lives in
 `scripts/upstream_merge_check.sh`, so every check also runs locally. Run it:
 
-- after merging upstream into a fork branch by hand, to check that everything
+- after merging `develop` into `crossmx-development`, to check that everything
   still works;
 - before cutting a release candidate with `Compile Release Candidate`
   (`release_candidate.yml`) for a hardware test.
@@ -74,9 +118,9 @@ With the `upstream_merge` input set:
   check it opens an issue titled "Upstream merge check failed" on this fork, or
   comments on the open one. This job has `issues: write`; no job can push.
 
-`workflow_dispatch` appears in the Actions tab and in `gh workflow run` only
-once the workflow file is on the default branch (`develop`). Until then, run
-the same checks locally (below).
+The workflow file lives on `crossmx-development`, not on `develop`, so the
+Actions tab may not list it. Start it with `gh workflow run ... --ref <branch>`
+as above, or run the same checks locally (below).
 
 ### Size check rule
 
