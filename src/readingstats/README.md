@@ -73,7 +73,7 @@ again through the version byte rule above.
 generator keeps a key when its name appears anywhere under `src/` or `lib/`,
 and that scan ignores `#if`. This cost is accepted. The flag-off size check
 allows it: the flag-off `firmware.bin` may be larger than upstream by the
-recorded string bytes plus 512 B, that is 11,862 + 512 = 12,374 B. The figures
+recorded string bytes plus 512 B, that is 13,628 + 512 = 14,140 B. The figures
 are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 [docs/fork-upstream.md](../../docs/fork-upstream.md#size-check-rule).
 

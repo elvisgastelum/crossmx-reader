@@ -122,7 +122,23 @@ FROZEN_KEYS = (
     "STR_RS_DATE_LONG",
     "STR_RS_DURATION_HM",
     "STR_RS_DURATION_M",
-    "STR_RS_DAYS",)
+    "STR_RS_DAYS",
+    "STR_RS_CLOCK_GETTING_TIME",
+    "STR_RS_CLOCK_TIME_TIMEOUT",
+    "STR_RS_ESTIMATED_NOTE",
+    "STR_RS_NEVER_SYNCED_NOTE",
+    "STR_RS_CLOCK_CHECK_ACCEPTED",
+    "STR_RS_CLOCK_CHECK_CORRECTED",
+    "STR_RS_CLOCK_SET_TIME",
+    "STR_RS_CLOCK_SET_DATE",
+    "STR_RS_CLOCK_HOUR",
+    "STR_RS_CLOCK_MINUTE",
+    "STR_RS_CLOCK_DAY",
+    "STR_RS_CLOCK_MONTH",
+    "STR_RS_CLOCK_YEAR",
+    "STR_RS_CLOCK_AM",
+    "STR_RS_CLOCK_PM",
+    "STR_RS_CLOCK_INVALID_DATE",)
 
 # printf conversions (%% included) and named {tokens} substituted by the caller.
 PLACEHOLDER_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d+)?(?:hh|h|ll|l|z)?[diouxXcs])|\{[a-z]+\}")
