@@ -78,8 +78,10 @@ This block applies to work in this fork. It overrides the "Human ownership" limi
 
 - All fork changes stay on `elvisgastelum/crossmx-reader`. Never push to, open pull requests or issues on, or comment on upstream `crosspoint-reader/crosspoint-reader`. Every `gh` call passes `--repo elvisgastelum/crossmx-reader`. The `upstream` remote is fetch-only.
 - The owner gives standing approval: agents may commit, push branches to `origin`, open pull requests and write their descriptions (what changed, why, how it was verified; no AI attribution).
-- Agents may merge pull requests into fork branches other than `develop` once checks and reviews pass. A pull request into `develop` merges only after the owner confirms the hardware pass in the chat. Merge with merge commits; no squash, rebase or force-push.
-- Agents may run a planned epic end to end under these rules. The owner stays in control through the stop-and-ask rules, the hardware gate and the merge into `develop`.
-- firmware-handoff steps 1 to 4 are unchanged. For step 5, the agent writes the handoff into the pull request description and does not wait: old and new behavior, state ownership, the trade-off, checks, remaining risks and hardware steps. The owner accepts the design and its maintenance by merging the pull request into `develop`.
-- Hardware testing stays with the owner. It is required before a pull request into `develop` merges, not before pull requests into feature or epic branches.
-- Branches for Kaneo tickets are named `<IDENTIFIER>/<short-description>`, for example `RST-5/host-test-harness`. Branches that open a pull request into `develop` use `<type>/<short-description>`.
+- Branches: `develop` is a read-only mirror of upstream `develop` and takes no fork work. Fork work merges into `crossmx-development`; releases come from `crossmx-releases`. See [docs/fork-upstream.md](docs/fork-upstream.md).
+- Agents may merge pull requests into `crossmx-development` and feature or epic branches once checks and reviews pass. A stable `crossmx-vX.Y.Z` release is cut only after the owner confirms the hardware pass in the chat. Merge with merge commits; no squash, rebase or force-push.
+- Delete a branch once its pull request merges, on the remote and locally. Only `develop`, `crossmx-development` and `crossmx-releases` stay.
+- Agents may run a planned epic end to end under these rules. The owner stays in control through the stop-and-ask rules and the hardware gate before a stable release.
+- firmware-handoff steps 1 to 4 are unchanged. For step 5, the agent writes the handoff into the pull request description and does not wait: old and new behavior, state ownership, the trade-off, checks, remaining risks and hardware steps. The owner accepts the design and its maintenance by approving the stable release.
+- Hardware testing stays with the owner. It is required before a stable release, not before pull requests into `crossmx-development`, feature or epic branches.
+- Branches for Kaneo tickets are named `<IDENTIFIER>/<short-description>`, for example `RST-5/host-test-harness`. Other fork branches use `crossmx-<short-description>`.
