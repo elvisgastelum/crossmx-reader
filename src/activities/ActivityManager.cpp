@@ -5,6 +5,7 @@
 #include <FontCacheManager.h>
 #include <FsHelpers.h>
 #include <HalDisplay.h>
+#include <HalFrontlight.h>
 #include <HalPowerManager.h>
 #include <Memory.h>
 #include <VectorFontSupport.h>
@@ -13,6 +14,7 @@
 
 #include "Activity.h"
 #include "CrossPointSettings.h"
+#include "EdgeLightSlide.h"
 #include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
@@ -119,6 +121,12 @@ void ActivityManager::loop() {
   }
 #endif
 #if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+  // Before any early return, so the light follows every frame and the lift
+  // always saves, even when a suppressed button release ends this loop. No
+  // save while USB Drive has handed the SD card to the host.
+  updateEdgeLightSlide(mappedInput.edgeSlideEdge(), mappedInput.edgeSlideDeltaPercent(),
+                       mappedInput.wasEdgeSlideLifted(),
+                       !currentActivity || !currentActivity->requiresExclusiveStorageLoop());
   updateEdgeSlideEnabled();
 #endif
   if (mappedInput.consumeSuppressedRelease()) return;
@@ -275,9 +283,10 @@ void ActivityManager::loop() {
 #if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
 // The tracker only claims new slides while this is on. Screens that read the
 // live finger position (selection handles, keyboard keys) keep their drags,
-// and the control center has its own light sliders.
+// and the control center has its own light sliders. No slide starts while the
+// light is off.
 void ActivityManager::updateEdgeSlideEnabled() const {
-  bool enabled = SETTINGS.edgeLightSlides != 0 && mappedInput.hasTouch() && currentActivity &&
+  bool enabled = SETTINGS.edgeLightSlides != 0 && mappedInput.hasTouch() && Frontlight.isOn() && currentActivity &&
                  !currentActivity->requiresExclusiveStorageLoop();
   if (enabled) {
     const std::string& screen = currentActivity->name;
@@ -289,10 +298,8 @@ void ActivityManager::updateEdgeSlideEnabled() const {
 // True while a slide is claimed, including its lift frame: the activity gets
 // no input from that contact, so a slide is never also a tap, swipe or turn.
 bool ActivityManager::routeEdgeSlide() {
-  if (mappedInput.edgeSlideEdge() == EdgeSlideEdge::None) return false;
-  // Applying the slide goes here: edgeSlideEdge() picks the light,
-  // edgeSlideDeltaPercent() sets it live, wasEdgeSlideLifted() saves it once.
-  return true;
+  // The light itself is applied by updateEdgeLightSlide() at the top of loop().
+  return mappedInput.edgeSlideEdge() != EdgeSlideEdge::None;
 }
 #endif
 
