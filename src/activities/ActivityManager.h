@@ -86,6 +86,12 @@ class ActivityManager {
   // The screen visit whose frame the render task painted last.
   std::atomic<uint32_t> paintedVisit{0};
 
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+  // Edge light slides are routed here, before activities see input.
+  void updateEdgeSlideEnabled() const;
+  bool routeEdgeSlide();
+#endif
+
  public:
   explicit ActivityManager(GfxRenderer& renderer, MappedInputManager& mappedInput);
   ~ActivityManager();

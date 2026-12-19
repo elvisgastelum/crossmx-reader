@@ -118,6 +118,9 @@ void ActivityManager::loop() {
     }
   }
 #endif
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+  updateEdgeSlideEnabled();
+#endif
   if (mappedInput.consumeSuppressedRelease()) return;
 
   if (currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
@@ -133,6 +136,14 @@ void ActivityManager::loop() {
 
   // Radio shutdown can defer a screen change after the outgoing activity has released its resources.
   if (currentActivity && pendingAction == PendingAction::None) {
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+    if (routeEdgeSlide()) {
+      if (requestedUpdate.exchange(false) && renderTaskHandle) {
+        xTaskNotify(renderTaskHandle, 1, eIncrement);
+      }
+      return;
+    }
+#endif
     if (!currentActivity->isHomeActivity() && mappedInput.wasHomeGesture()) {
       if (currentActivity->handleHomeGesture()) {
         return;
@@ -260,6 +271,30 @@ void ActivityManager::loop() {
     }
   }
 }
+
+#if FREEINK_CAP_TOUCH && FREEINK_CAP_FRONTLIGHT
+// The tracker only claims new slides while this is on. Screens that read the
+// live finger position (selection handles, keyboard keys) keep their drags,
+// and the control center has its own light sliders.
+void ActivityManager::updateEdgeSlideEnabled() const {
+  bool enabled = SETTINGS.edgeLightSlides != 0 && mappedInput.hasTouch() && currentActivity &&
+                 !currentActivity->requiresExclusiveStorageLoop();
+  if (enabled) {
+    const std::string& screen = currentActivity->name;
+    enabled = screen != "FrontlightPanel" && screen != "ClipSelection" && screen != "KeyboardEntry";
+  }
+  mappedInput.setEdgeSlideEnabled(enabled);
+}
+
+// True while a slide is claimed, including its lift frame: the activity gets
+// no input from that contact, so a slide is never also a tap, swipe or turn.
+bool ActivityManager::routeEdgeSlide() {
+  if (mappedInput.edgeSlideEdge() == EdgeSlideEdge::None) return false;
+  // Applying the slide goes here: edgeSlideEdge() picks the light,
+  // edgeSlideDeltaPercent() sets it live, wasEdgeSlideLifted() saves it once.
+  return true;
+}
+#endif
 
 void ActivityManager::exitActivity(const RenderLock& lock) {
   // Note: lock must be held by the caller
