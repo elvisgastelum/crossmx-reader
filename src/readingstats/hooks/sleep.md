@@ -54,8 +54,12 @@ these hooks add it:
 Custom + band needs no book: without one the band shows today and the streak,
 with no book percent. Without an open book Cover + band does not try the cover:
 the screen is cleaned to white and the band says `STR_RS_SLEEP_NO_BOOK`.
-Without a clock the band hides today and the streak and shows only the book
-percent; with no figure at all it shows `STR_SLEEPING`. The transparent Sleep
+Today and the streak need a known time, on every board: trusted, or estimated
+from the restored last-known time (IRS-14). While the time is estimated, the
+Full page and the band add one line, `STR_RS_ESTIMATED_NOTE`. Never synced,
+they hide today and the streak, show only the book percent and add
+`STR_RS_NEVER_SYNCED_NOTE`; with no figure at all the band shows
+`STR_SLEEPING`. The transparent Sleep
 Screen modes return before the hook, so the band never meets the overlay gray
 passes. The band covers the bottom of the image: the image keeps upstream's
 placement.

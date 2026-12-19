@@ -2,18 +2,17 @@
 #include "SleepStyleBand.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <Logging.h>
 #include <Memory.h>
 
 #include <memory>
 #include <vector>
 
+#include "DateNote.h"
 #include "fontIds.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/StatsMath.h"
 #include "readingstats/StatsSource.h"
-#include "sync/ReadingSessionLog.h"
 #include "util/BookProgress.h"
 
 namespace readingstats {
@@ -84,14 +83,20 @@ void drawBand(const GfxRenderer& renderer, const SleepBand& band) {
     return;
   }
   const int dateHeight = band.dateLine[0] != '\0' ? renderer.getLineHeight(UI_10_FONT_ID) + kDateGap : 0;
+  const int noteHeight = band.note != nullptr ? renderer.getLineHeight(SMALL_FONT_ID) + kDateGap : 0;
   const int cellsHeight =
       renderer.getLineHeight(NOTOSANS_18_FONT_ID) + kLabelGap + renderer.getLineHeight(SMALL_FONT_ID);
-  int y = areaTop + (areaHeight - dateHeight - cellsHeight) / 2;
+  int y = areaTop + (areaHeight - dateHeight - cellsHeight - noteHeight) / 2;
   if (dateHeight > 0) {
     renderer.drawCenteredText(UI_10_FONT_ID, y, band.dateLine);
     y += dateHeight;
   }
   drawCells(renderer, band, margin, y);
+  if (band.note != nullptr) {
+    y += cellsHeight + kDateGap;
+    const std::string note = renderer.truncatedText(SMALL_FONT_ID, band.note, width - 2 * margin);
+    renderer.drawCenteredText(SMALL_FONT_ID, y, note.c_str());
+  }
 }
 
 }  // namespace
@@ -131,11 +136,11 @@ SleepBandResult drawSleepStyleBand(GfxRenderer& renderer, const SleepBandImage i
       return SleepBandResult::Failed;
     }
     const int progress = hasBook ? loadBookProgress(bookPath) : -1;
-    const bool hasClock = halClock.isAvailable();
-    const int32_t today = StatsMath::today(hasClock, readingSessionLog::clockNow());
+    const localStats::Today now = localStats::today();
+    const int32_t today = now.day;
     StatsSource::load(work->summary, today, work->view);
-    fillSleepBand(work->summary, hasClock, today, tryImage, progress, work->page, *band,
-                  work->view.hasDays ? &work->view.days : nullptr);
+    fillSleepBand(work->summary, datesKnown(now.state), today, tryImage, progress, work->page, *band,
+                  work->view.hasDays ? &work->view.days : nullptr, dateNote(now.state));
   }
 
   if (tryImage) {

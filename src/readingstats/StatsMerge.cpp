@@ -127,9 +127,9 @@ bool forEachCountedRow(const OtherDevices& devices, Visit visit) {
 }
 
 // "date · N days" without the reading time; each part only when known.
-void detailWithoutTime(const StatsCache::Book& book, const bool hasClockChip, char* out, const size_t size) {
+void detailWithoutTime(const StatsCache::Book& book, const bool datesKnown, char* out, const size_t size) {
   out[0] = '\0';
-  if (!hasClockChip) return;
+  if (!datesKnown) return;
   char date[rsf::kValueBytes];
   const bool dated = rsf::formatDay(date, sizeof(date), book.finishDay);
   const uint32_t days = rsf::daysToFinish(book.firstDay, book.finishDay);
@@ -315,13 +315,13 @@ void serverOnlyBook(const ServerBook& server, MergedBook& out) {
   out.showSessions = server.hasRows;
 }
 
-void makeListRow(const MergedBook& book, const uint32_t index, const bool hasClockChip, rsf::ListRow& out) {
-  rsf::makeListRow(book.book, index, hasClockChip, out);
-  if (!book.showTime) detailWithoutTime(book.book, hasClockChip, out.detail, sizeof(out.detail));
+void makeListRow(const MergedBook& book, const uint32_t index, const bool datesKnown, rsf::ListRow& out) {
+  rsf::makeListRow(book.book, index, datesKnown, out);
+  if (!book.showTime) detailWithoutTime(book.book, datesKnown, out.detail, sizeof(out.detail));
 }
 
-void buildBookStats(const MergedBook& book, const bool hasClockChip, rsf::BookStatsRows& out) {
-  rsf::buildBookStats(book.book, hasClockChip, out);
+void buildBookStats(const MergedBook& book, const bool datesKnown, rsf::BookStatsRows& out) {
+  rsf::buildBookStats(book.book, datesKnown, out);
   // Row labels are the tr() pointers buildBookStats stores, so they compare by address.
   const char* readingTime = tr(STR_RS_READING_TIME);
   const char* sessions = tr(STR_RS_SESSIONS);

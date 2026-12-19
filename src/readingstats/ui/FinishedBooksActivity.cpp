@@ -2,7 +2,6 @@
 #include "FinishedBooksActivity.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -12,8 +11,10 @@
 #include <utility>
 
 #include "BookStatsActivity.h"
+#include "DateNote.h"
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMerge.h"
 
@@ -32,7 +33,7 @@ struct BuildState {
   uint32_t finished;
   uint32_t thisYear;
   int currentYear;
-  bool hasClockChip;
+  bool datesKnown;
   uint32_t index;
   StatsMerge::ServerBooks* server;  // nullptr: this device only
 };
@@ -54,7 +55,7 @@ void addRow(BuildState& s, const StatsMerge::MergedBook& book, const uint32_t in
   s.finished++;
   if (s.currentYear > 0 && rsf::yearOfDay(book.book.finishDay) == s.currentYear) s.thisYear++;
   rsf::ListRow row;
-  StatsMerge::makeListRow(book, index, s.hasClockChip, row);
+  StatsMerge::makeListRow(book, index, s.datesKnown, row);
   s.count = rsf::insertNewestFirst(s.rows, s.count, s.capacity, row);
 }
 
@@ -76,13 +77,6 @@ void addServerOnlyRows(BuildState& s) {
     StatsMerge::serverOnlyBook(entry, merged);
     addRow(s, merged, StatsMerge::SERVER_ROW | static_cast<uint32_t>(i));
   }
-}
-
-// Local calendar year, or 0 without a set clock.
-int currentYear() {
-  tm local{};
-  if (!halClock.isAvailable() || !halClock.localTime(local) || local.tm_year < 100) return 0;
-  return local.tm_year + 1900;
 }
 
 }  // namespace
@@ -148,7 +142,11 @@ void FinishedBooksActivity::loadRows() {
       LOG_INF("RSFIN", "Low memory: newest %u of %u finished rows", static_cast<unsigned>(capacity),
               static_cast<unsigned>(wanted));
     }
-    BuildState state{built.get(), capacity, 0, 0, 0, currentYear(), halClock.isAvailable(), 0, server.get()};
+    // Local calendar year of today (0 while never synced) and whether book dates are known.
+    const localStats::Today today = localStats::today();
+    BuildState state{
+        built.get(), capacity,    0, 0, 0, rsf::yearOfDay(today.day), readingstats::datesKnown(today.state),
+        0,           server.get()};
     if (!built) {
       LOG_ERR("RSFIN", "OOM: %u finished rows", static_cast<unsigned>(capacity));
       message = tr(STR_MEMORY_ERROR);

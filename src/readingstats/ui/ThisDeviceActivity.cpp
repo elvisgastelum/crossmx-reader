@@ -2,13 +2,11 @@
 #include "ThisDeviceActivity.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <I18n.h>
 #include <Memory.h>
 
 #include "MappedInputManager.h"
 #include "readingstats/LocalStats.h"
-#include "sync/ReadingSessionLog.h"
 
 std::unique_ptr<Activity> ThisDeviceActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput) {
   return makeUniqueNoThrow<ThisDeviceActivity>(renderer, mappedInput);
@@ -30,8 +28,8 @@ void ThisDeviceActivity::onEnter() {
     } else if (!loaded) {
       view.setStateMessage(tr(STR_FILE_OPEN_FAILED));
     } else {
-      readingstats::fillThisDevice(view, *summary, halClock.isAvailable(),
-                                   StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow()), content);
+      const localStats::Today today = localStats::today();
+      readingstats::fillThisDevice(view, *summary, today.state, today.day, content);
     }
   }
   requestUpdate();

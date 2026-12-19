@@ -177,4 +177,13 @@ TEST_F(LocalStatsTest, TodayAfterNetworkTimeIsTrustedWithoutAChip) {
   EXPECT_EQ(TODAY, today.day);
 }
 
+TEST_F(LocalStatsTest, ChipBoardTodayFollowsTheChipNotTheSystemClock) {
+  fake::chipNow = at(TODAY, 9);
+  fake::now = at(TODAY - 3, 9);
+  fake::rawTime = at(TODAY - 3, 9);
+  const localStats::Today today = localStats::today();
+  EXPECT_EQ(timeState::State::Trusted, today.state);
+  EXPECT_EQ(TODAY, today.day);
+}
+
 }  // namespace

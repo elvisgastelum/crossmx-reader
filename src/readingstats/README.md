@@ -111,8 +111,13 @@ real `/stats/books` page sizes.
 The final pull request into `develop` copies this list. Run it on the X4
 (`default`) and the X4 Pro (`x4pro`). The X3 shares the `default` image but is
 untested; it has a DS3231 clock chip. The X4 Pro has a clock chip (BM8563);
-the X4 has none, so the X4 never shows Reading Rhythm, the Today figures, the
-header clock or the date, also after Wi-Fi has set the time. Steps that need a sync account use a test account,
+the X4 has none. On the X4 the day figures (Today, the 7-day average, the streak,
+the charts, the heat map, Reading Rhythm, book dates and the sleep-screen stats)
+follow the time state: after Wi-Fi has set the time they show as on the X4 Pro;
+while the date is only estimated from the restored last-known time they show with
+the note "Estimated until Wi-Fi sync"; a reader who never synced sees the
+"first network or manual time" note instead of day figures, with the totals still
+counted. The header clock and date are not part of this list. Steps that need a sync account use a test account,
 never a real one.
 
 1. **Home row.** Home > "Reading Statistics" ("Estadísticas de lectura"),
@@ -129,16 +134,17 @@ never a real one.
    opens; tabs keep their order. Failure signs: five tabs, a tap one tab off,
    a blank or wrong icon.
 4. **Menu.** Expected rows: This Device, All Devices, Reading Rhythm, Finished
-   Books. The X4 always hides Reading Rhythm and shows three rows. Failure
-   signs: Rhythm shown with no clock, a row cut off in Spanish.
+   Books, on every board, the X4 included. Failure signs: Rhythm missing on
+   the X4, a row cut off in Spanish.
 5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
    close it. Expected: This Device shows Sessions +1 and Pages Turned +20.
    Open and close a book within 10 s: no new session. Failure signs: back turns
    counted, fast taps counted twice, a session from a short open.
 6. **This Device.** Expected: Today, 7-Day Avg, streak, a "Last 7 Days" chart
-   and the totals. On the X4 (no clock chip): the Today rows and the chart are
-   hidden, and the "Clock not set" note shows when sessions were logged without
-   a date. On the X4 Pro the note shows only while the chip has no date yet. With no sessions:
+   and the totals. On the X4 after a Wi-Fi sync: the same rows. On the X4 with only
+   an estimated date: the same rows and the note "Estimated until Wi-Fi sync".
+   Never synced: the Today rows and the chart are hidden, the never-synced
+   note shows, and the totals stay. With no sessions:
    "No reading sessions yet. Open a book to start." Failure signs: a wrong
    weekday under a bar, Today not updating after step 5.
 7. **All Devices.** Without a sync account: "Sync is not set up…", and the
@@ -152,7 +158,7 @@ never a real one.
    time summed; "--" when there is none). Wi-Fi is off again afterwards. With
    Wi-Fi out of range: "Sync failed. Showing saved data…". Failure signs: a hang
    or blank screen after Sync, Wi-Fi left on, no way back from the settings screen.
-8. **Reading Rhythm** (X4 Pro only). Expected: a reader
+8. **Reading Rhythm.** Expected: a reader
    type with a percentage, Time of Day rows, a Day of Week chart and a last page
    with a 12-week calendar and the streak. With a test account where another
    device has read, press Sync on All Devices first: the top line says "All
@@ -179,7 +185,8 @@ never a real one.
     and the current book. On the X4 Pro, a "Last 12 Weeks" heat map follows the
     book, with 4 shades by minutes per day: an outline for no reading, light
     under 15 min, medium for 15 to 44 min, black for 45 min or more. It is
-    hidden while the clock has no date, so the X4 never shows it. After a Sync
+    hidden while the time is never synced; an estimated date shows it with the
+    estimate note under the stats. After a Sync
     on All Devices, all sleep styles show this device's figures plus the other
     devices'; without one, this device's only (the page has no scope line).
     Then Cover + Statistics: the book cover with a white

@@ -8,25 +8,18 @@ using readingstats::MenuRow;
 using readingstats::menuRowAt;
 using readingstats::menuRowCount;
 
-TEST(ReadingStatsMenuRows, WithClockListsAllRowsInOrder) {
-  ASSERT_EQ(menuRowCount(true), 4);
-  EXPECT_EQ(menuRowAt(0, true), MenuRow::ThisDevice);
-  EXPECT_EQ(menuRowAt(1, true), MenuRow::AllDevices);
-  EXPECT_EQ(menuRowAt(2, true), MenuRow::Rhythm);
-  EXPECT_EQ(menuRowAt(3, true), MenuRow::FinishedBooks);
-}
-
-TEST(ReadingStatsMenuRows, WithoutClockHidesRhythmAndKeepsOrder) {
-  ASSERT_EQ(menuRowCount(false), 3);
-  EXPECT_EQ(menuRowAt(0, false), MenuRow::ThisDevice);
-  EXPECT_EQ(menuRowAt(1, false), MenuRow::AllDevices);
-  EXPECT_EQ(menuRowAt(2, false), MenuRow::FinishedBooks);
+// Rhythm shows on every board: never synced, it explains what it is waiting for.
+TEST(ReadingStatsMenuRows, ListsAllRowsInOrderOnEveryBoard) {
+  ASSERT_EQ(menuRowCount(), 4);
+  EXPECT_EQ(menuRowAt(0), MenuRow::ThisDevice);
+  EXPECT_EQ(menuRowAt(1), MenuRow::AllDevices);
+  EXPECT_EQ(menuRowAt(2), MenuRow::Rhythm);
+  EXPECT_EQ(menuRowAt(3), MenuRow::FinishedBooks);
 }
 
 TEST(ReadingStatsMenuRows, PositionsOutsideTheListMapToCount) {
-  EXPECT_EQ(menuRowAt(-1, true), MenuRow::Count);
-  EXPECT_EQ(menuRowAt(4, true), MenuRow::Count);
-  EXPECT_EQ(menuRowAt(3, false), MenuRow::Count);
+  EXPECT_EQ(menuRowAt(-1), MenuRow::Count);
+  EXPECT_EQ(menuRowAt(4), MenuRow::Count);
 }
 
 }  // namespace

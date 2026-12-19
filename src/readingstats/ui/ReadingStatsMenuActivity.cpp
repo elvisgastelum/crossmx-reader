@@ -2,7 +2,6 @@
 #include "ReadingStatsMenuActivity.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <I18n.h>
 #include <Logging.h>
 
@@ -19,10 +18,10 @@
 namespace fui = freeink::ui;
 
 ReadingStatsMenuActivity::MenuRow ReadingStatsMenuActivity::rowAt(const int position) {
-  return readingstats::menuRowAt(position, halClock.isAvailable());
+  return readingstats::menuRowAt(position);
 }
 
-int ReadingStatsMenuActivity::listCount() const { return readingstats::menuRowCount(halClock.isAvailable()); }
+int ReadingStatsMenuActivity::listCount() const { return readingstats::menuRowCount(); }
 
 void ReadingStatsMenuActivity::activateIndex(const int index) {
   const MenuRow row = rowAt(index);

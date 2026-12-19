@@ -16,7 +16,7 @@ class ReadingStatsMenuActivity final : public UiListActivity {
 
   freeink::ui::ListItem rows[static_cast<int>(MenuRow::Count)]{};
 
-  // The row at a list position; Rhythm is left out without a clock chip.
+  // The row at a list position; every row on every board.
   static MenuRow rowAt(int position);
 
   int listCount() const override;

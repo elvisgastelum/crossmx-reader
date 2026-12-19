@@ -16,6 +16,7 @@
 #include "builtinFonts/ubuntu_12_bold.h"
 #include "builtinFonts/ubuntu_12_regular.h"
 #include "builtinFonts/ubuntu_8_regular.h"
+#include "readingstats/ui/DateNote.h"
 
 // The stored stats style, the Display > Sleep Screen option mapping, and which
 // figures the Full sleep page shows per clock and book case, through
@@ -49,10 +50,10 @@ std::unique_ptr<StatsCache::Summary> sampleSummary() {
   return s;
 }
 
-FullPage fill(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today, const char* title,
-              const int progress) {
+FullPage fill(const StatsCache::Summary& summary, const bool datesKnown, const int32_t today, const char* title,
+              const int progress, const char* note = nullptr) {
   auto page = std::make_unique<FullPage>();
-  SleepStats::fillFullPage(summary, hasClockChip, today, title, progress, *page);
+  SleepStats::fillFullPage(summary, datesKnown, today, title, progress, *page, note);
   return *page;
 }
 
@@ -263,6 +264,38 @@ TEST_F(SleepStatsTest, WithoutAClockChipOnlyTheFinishedCountAndBookAppear) {
   EXPECT_EQ((std::vector<std::string>{"Books Finished"}), boxLabels(page));
   EXPECT_STREQ("7", page.boxes[0].value);
   EXPECT_TRUE(page.hasBook);
+}
+
+// The Full page by time state: trusted and estimated show the same dated figures (an estimate adds its note),
+// never synced hides them with the never-synced note, and the finished count and book stay.
+TEST_F(SleepStatsTest, FullPageFollowsTheTimeState) {
+  using timeState::State;
+  const auto summary = sampleSummary();
+  for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
+    const bool known = readingstats::datesKnown(state);
+    const FullPage page = fill(*summary, known, known ? kToday : StatsMath::NO_DAY, "The Quiet Harbor", 64,
+                               readingstats::dateNote(state));
+    EXPECT_EQ(known, page.dated) << static_cast<int>(state);
+    EXPECT_EQ(known ? 3 : 1, page.boxCount) << static_cast<int>(state);
+    EXPECT_STREQ(known ? "42m" : "", page.todayValue) << static_cast<int>(state);
+    EXPECT_TRUE(page.hasBook);
+    switch (state) {
+      case State::Trusted:
+        EXPECT_EQ(nullptr, page.note);
+        break;
+      case State::Estimated:
+        EXPECT_STREQ("Estimated until Wi-Fi sync", page.note);
+        break;
+      case State::NeverSynced:
+        EXPECT_STREQ(tr(STR_RS_NEVER_SYNCED_NOTE), page.note);
+        break;
+    }
+  }
+}
+
+TEST_F(SleepStatsTest, NoteIsEmptyUnlessGiven) {
+  const auto summary = sampleSummary();
+  EXPECT_EQ(nullptr, fill(*summary, true, kToday, "Book", 10).note);
 }
 
 TEST_F(SleepStatsTest, AClockWithoutADateHidesTheDatedFigures) {

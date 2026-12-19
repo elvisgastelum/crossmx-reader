@@ -12,7 +12,8 @@
 // Time of Day and Day of Week are PagedStatsView pages. The Last 12 Weeks grid
 // does not fit PagedStatsView or BarChart, so this activity draws it on the last
 // page; a placeholder item taller than any page reserves that page in the view.
-// Needs a clock chip: without one the screen shows only the clock note.
+// Needs a known time (trusted or estimated): never synced, the screen shows only
+// the never-synced note. While the time is estimated, a note says so.
 // With the summary in the server cache it shows this device plus every other
 // device (StatsSource); a line at the top states the scope.
 class RhythmActivity final : public Activity {
@@ -32,7 +33,7 @@ class RhythmActivity final : public Activity {
   void load();
   // Builds the content from screen days and their bucket shares. Call under RenderLock.
   void build(const StatsMath::ScreenDays& days, int32_t today,
-             const uint8_t (&shares)[readingstats::RhythmModel::kBuckets]);
+             const uint8_t (&shares)[readingstats::RhythmModel::kBuckets], const char* dateNote);
   void renderGridPage();
 
   readingstats::PagedStatsView view;

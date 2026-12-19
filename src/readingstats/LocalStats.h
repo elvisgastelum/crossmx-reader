@@ -52,7 +52,8 @@ struct Today {
 };
 
 // Today from the time state, on any board: trusted, or estimated from the restored last-known time
-// plus uptime. Never synced: no day, so no day figures; totals still count every session.
+// plus uptime. A chip with a date gives the chip's day. Never synced: no day, so no day figures;
+// totals still count every session.
 Today today();
 
 }  // namespace localStats

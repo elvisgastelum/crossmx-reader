@@ -46,7 +46,10 @@ Today today() {
   const timeState::Info info = timeState::now();
   Today out;
   out.state = info.state;
-  if (info.state != timeState::State::NeverSynced) out.day = StatsMath::today(info.knownNow);
+  if (info.state == timeState::State::NeverSynced) return out;
+  // A chip with a date keeps its day, as the chip boards had it: time() can differ from it.
+  int64_t chip = 0;
+  out.day = StatsMath::today(timeState::chipEpoch(chip) ? chip : info.knownNow);
   return out;
 }
 
