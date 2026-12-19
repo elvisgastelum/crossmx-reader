@@ -30,9 +30,10 @@ void begin(const EdgeSlideEdge edge) {
   slide = Slide{};
   slide.edge = edge;
   const bool warmth = edge == EdgeSlideEdge::Right;
-  // The enable gate already blocks these; this covers a claim made on the
-  // frame the light changed. Without a warmth channel the right edge does
-  // nothing here.
+  // The enable gate blocks a light that is off, and
+  // MappedInputManager::edgeSlideAvailable() never claims the right edge
+  // without a warmth channel; this covers a claim made on the frame either
+  // changed.
   slide.inert = !Frontlight.isOn() || (warmth && !Frontlight.hasColorTemperature());
   slide.start = warmth ? Frontlight.warmth() : Frontlight.brightness();
   slide.applied = slide.start;

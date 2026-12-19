@@ -83,8 +83,8 @@ button remapping and relevant orientations. Verify these changed paths:
 | Touch | Physical-button guards leave independent touch usable |
 | Edge slide (touch + frontlight, setting on) | A vertical drag from a side band reaches no activity while claimed or on lift: no tap, page turn, long press, list scroll or Back |
 | Edge slide not claimed | A tap, horizontal swipe or long press in the band, and a drag that turns horizontal first, behave as before |
-| Edge slide inert | Setting off, no touch, light off, control center, clip selection, keyboard (side key columns included) and exclusive-storage screens get every contact as before |
-| Edge slide over a right-edge scrollbar | With the setting on, a vertical drag starting in the band is claimed as a slide: the list may follow the finger until the claim, then gets nothing; setting off scrolls as before |
+| Edge slide inert | Setting off, no touch, light off, control center, clip selection, keyboard (side key columns included) and exclusive-storage screens get every contact as before; a light without warmth control never claims the right band, so its drags behave as before |
+| Edge slide over a right-edge scrollbar | With the setting on and a light with warmth control, a vertical drag starting in the band is claimed as a slide: the list may follow the finger until the claim, then gets nothing; setting off scrolls as before |
 
 ### Activity Lifecycle and Memory Management
 
