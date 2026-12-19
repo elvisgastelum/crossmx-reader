@@ -21,7 +21,8 @@ void stepIn(const unsigned long ms) {
 }
 
 void sntpTask(const unsigned long ticks) {
-  if (stepArmed && ticks - stepBase >= stepDelay && !timeSource::snapshot().hasStep) {
+  if (stepArmed && ticks - stepBase >= stepDelay) {
+    stepArmed = false;  // one answer per stepIn()
     timeSource::recordStep(1760000000, TRUE_TIME);
   }
 }
@@ -139,4 +140,32 @@ TEST_F(NetworkTimeTest, AStepAfterAMillisWraparoundStillEndsTheWait) {
   fake_arduino::ticks = ~0UL - 2000;
   stepIn(5000);  // lands after the clock has wrapped
   EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
+}
+
+TEST_F(NetworkTimeTest, ANewStepIsAskedForEvenInATrustedSpan) {
+  timeSource::recordStep(1760000000, TRUE_TIME);  // weeks ago, before a long deep sleep
+  fake_sntp::enabled = true;
+  const uint32_t generation = timeSource::snapshot().generation;
+  const unsigned long began = fake_arduino::ticks;
+  stepIn(2000);
+
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(fake_sntp::restarts, 1);
+  EXPECT_GE(fake_arduino::ticks, began + 2000);
+  EXPECT_EQ(timeSource::snapshot().generation, generation + 1);
+}
+
+TEST_F(NetworkTimeTest, ANewStepThatNeverComesTimesOutInATrustedSpan) {
+  timeSource::recordStep(1760000000, TRUE_TIME);
+  fake_sntp::enabled = true;
+  const unsigned long began = fake_arduino::ticks;
+
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_GE(fake_arduino::ticks, began + networkTime::WAIT_MS);
+}
+
+TEST_F(NetworkTimeTest, ANewStepStartsSntpThatIsOff) {
+  stepIn(500);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(fake::startSyncCalls, 1);
 }

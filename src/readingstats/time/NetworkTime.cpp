@@ -12,14 +12,9 @@ namespace networkTime {
 
 namespace {
 constexpr unsigned long POLL_MS = 50;
-}
 
-bool needed() { return !timeSource::snapshot().hasStep; }
-
-Wait waitForStep(const uint32_t timeoutMs) {
-  const timeSource::Snapshot start = timeSource::snapshot();
-  if (start.hasStep) return Wait::TRUSTED;
-
+// Restarts SNTP, then waits for the generation to move past `start`.
+Wait restartAndWait(const timeSource::Snapshot& start, const uint32_t timeoutMs) {
   // sntp_restart() does nothing while SNTP is off, and startSync() does nothing while it is on.
   if (esp_sntp_enabled()) {
     esp_sntp_restart();
@@ -31,10 +26,21 @@ Wait waitForStep(const uint32_t timeoutMs) {
   while (true) {
     delay(POLL_MS);
     const timeSource::Snapshot now = timeSource::snapshot();
-    if (now.hasStep || now.generation != start.generation) return Wait::ARRIVED;
+    if (now.generation != start.generation || (now.hasStep && !start.hasStep)) return Wait::ARRIVED;
     if (millis() - began >= timeoutMs) return Wait::TIMED_OUT;
   }
 }
+}  // namespace
+
+bool needed() { return !timeSource::snapshot().hasStep; }
+
+Wait waitForStep(const uint32_t timeoutMs) {
+  const timeSource::Snapshot start = timeSource::snapshot();
+  if (start.hasStep) return Wait::TRUSTED;
+  return restartAndWait(start, timeoutMs);
+}
+
+Wait waitForNewStep(const uint32_t timeoutMs) { return restartAndWait(timeSource::snapshot(), timeoutMs); }
 
 }  // namespace networkTime
 

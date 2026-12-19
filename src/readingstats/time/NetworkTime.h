@@ -28,6 +28,11 @@ bool needed();
 // while SNTP is already on), then waits for the generation to change.
 Wait waitForStep(uint32_t timeoutMs = WAIT_MS);
 
+// Sync clock now on a board without a chip: always asks the network again. It restarts SNTP the same way and
+// waits for the next step even when this power-on already has one, since the clock drifts across weeks of
+// deep sleep. Returns ARRIVED or TIMED_OUT, never TRUSTED.
+Wait waitForNewStep(uint32_t timeoutMs = WAIT_MS);
+
 }  // namespace networkTime
 
 #endif

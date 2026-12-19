@@ -17,8 +17,9 @@ settings file and the web settings page are not changed: they keep upstream
 | src/activities/settings/StatusBarSettingsActivity.cpp | 74 | Lists the clock entries on every board (IRS-16). |
 | src/SettingsList.h | 326 | Keeps the Clock, Clock format, Timezone, DST and Clock in header rows on boards without a clock chip (IRS-16). |
 | src/activities/settings/ClockSettingsActivity.cpp | 17 | Includes ClockDisplay for the time shown on the sync row (IRS-16). |
-| src/activities/settings/ClockSettingsActivity.cpp | 76 | Without a clock chip the sync row does nothing: network time sets the clock on each Wi-Fi connection, and the chip-only sync would always fail and restart (IRS-16). |
-| src/activities/settings/ClockSettingsActivity.cpp | 108 | Without a clock chip the sync row shows the time the clock shows (clockDisplay), or Not Set while never synced (IRS-16). |
+| src/activities/settings/ClockSettingsActivity.cpp | 104 | Without a clock chip the sync row shows the time the clock shows (clockDisplay), or Not Set while never synced (IRS-16). |
+| src/activities/settings/ClockSyncActivity.cpp | 17 | Includes ClockDisplay, the dating entry and the plugin outbox for the no-chip sync (IRS-17). |
+| src/activities/settings/ClockSyncActivity.cpp | 72 | Without a clock chip, Sync clock now restarts SNTP and waits for a new answer (up to 10 s) to set the system clock, dates the held sessions, delivers their plugin events and shows the time from clockDisplay; the chip-only syncFromNTP would always fail (IRS-17). |
 
 ## Clock rows without a chip
 

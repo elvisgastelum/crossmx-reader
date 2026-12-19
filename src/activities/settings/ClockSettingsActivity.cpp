@@ -73,10 +73,6 @@ void ClockSettingsActivity::activateIndex(const int index) {
       SETTINGS.clockShowInHeader = (SETTINGS.clockShowInHeader + 1) % 2;
       break;
     case ITEM_SYNC:
-#if CROSSMX_READING_STATS  // crossmx: reading-stats
-      // Without a chip there is nothing to write: network time sets the clock on each Wi-Fi connection.
-      if (!halClock.isAvailable()) return;
-#endif
       if (auto activity = makeUniqueNoThrow<ClockSyncActivity>(renderer, mappedInput)) {
         startActivityForResult(std::move(activity), nullptr);
       } else {

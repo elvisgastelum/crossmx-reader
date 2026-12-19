@@ -14,6 +14,11 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/ClockDisplay.h"
+#include "readingstats/dating/UploadDating.h"
+#include "util/PluginEvents.h"
+#endif
 
 void ClockSyncActivity::onEnter() {
   Activity::onEnter();
@@ -63,6 +68,26 @@ void ClockSyncActivity::runSync() {
     requestUpdate();
     return;
   }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Without a chip, syncFromNTP() always fails: a fresh SNTP answer sets the system clock instead, then the
+  // sessions held for a date are dated. clockHasBeenSynced only gates the chip sync, so it stays as is.
+  if (!halClock.isAvailable()) {
+    if (networkTime::waitForNewStep() == networkTime::Wait::TIMED_OUT) {
+      state = FAILED;
+      requestUpdate();
+      return;
+    }
+    if (dating::dateAndPublish().announced > 0) pluginevents::drain(&renderer);
+    char buf[9];
+    if (clockDisplay::formatTime(buf, sizeof(buf), SETTINGS.clockFormat == 1)) {
+      snprintf(syncedTime, sizeof(syncedTime), "%s", buf);
+    }
+    state = SUCCESS;
+    requestUpdate();
+    return;
+  }
+#endif
 
   const bool ok = halClock.syncFromNTP();
   if (!ok) {
