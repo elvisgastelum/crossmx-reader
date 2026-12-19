@@ -1,0 +1,77 @@
+#pragma once
+
+#if CROSSMX_READING_STATS
+
+#include <cstddef>
+#include <cstdint>
+
+#include "readingstats/time/TimeSource.h"
+
+// The one entry that dates held reading sessions and publishes them: it gives each held session its
+// network-time start, appends its page count to the sidecar and its line to the session log (through
+// heldSessions::commit), and only then returns, so the caller can upload what the log now holds. The
+// session log is only ever appended to.
+//
+// Dating follows the power-on span a session was stamped in. A held session carries its raw system-clock
+// start, the span id and the SNTP step generation at that start (timeSource):
+//
+//  - Generation above 0: stamped after a step, so the raw stamp is network time already. Dated as it is.
+//  - Generation 0 in the current span: stamped before the first step of this power-on. Dated by the step,
+//    raw + (after - before). A session that began before the step and ended after it is still in this
+//    group: its generation was read at its start. A second step in the same span changes nothing: only the
+//    first step is kept, and a started session is never shifted twice.
+//  - Generation 0 in an earlier span (a power loss since): the step of that power-on was lost with the
+//    RTC memory, so the span is counted back from the latest sync. Earlier spans, ordered by span id,
+//    are laid end to end, the newest ending where the current span's first session starts (or at the
+//    step, when it is earlier); inside a span the raw gaps between sessions are kept. A span counts
+//    back from its end, so what is published first (the oldest) never moves what is left. A span
+//    that also holds sessions stamped after a step of its own power-on ends no later than the first of
+//    those, which are already in network time.
+//
+// Span ids are read as growing. When NVS fails the id is random (timeSource), and then two spans may swap
+// places or share an id: the dates of those sessions are approximate.
+//
+// Every start is forced unique, +1 s while it matches a start dated in the same batch or already in the
+// page sidecar. Manual clock settings (manualStart) are not read here.
+//
+// Without a step in this power-on (never synced, or the network time did not arrive) nothing is dated
+// and nothing is published: `waiting` is set and the sessions stay held.
+//
+// Idempotent: a session keeps the start it was first dated with (heldSessions stores it before any line
+// is written), a second call dates and appends nothing it already did, and a cut in the middle is carried
+// on by the next call. The step and generation come from timeSource (RTC memory), never from RAM.
+//
+// Run it before TLS starts and before the framebuffer loan: it needs the heap and the SD card only.
+namespace dating {
+
+// Spans counted back at once. More are folded into the oldest, which then lays out as one span.
+constexpr size_t MAX_SLOTS = 32;
+// Batches one call publishes (heldSessions::MAX_BATCH sessions each) before it says `more`.
+constexpr size_t MAX_PASSES = 128;
+
+struct Inputs {
+  bool hasStep;        // this power-on has a first SNTP step
+  uint32_t span;       // the current power-on span
+  int64_t stepBefore;  // system time just before the first step
+  int64_t stepAfter;   // network time the first step set
+};
+
+struct Result {
+  uint16_t published = 0;  // sessions moved to the sidecar and the log
+  size_t held = 0;         // sessions still held afterwards
+  bool ok = true;          // false when a step failed; what is left is safe to retry
+  bool waiting = false;    // no step yet: nothing could be dated
+  bool more = false;       // the pass limit was reached with sessions left to date
+};
+
+Inputs inputsFrom(const timeSource::Snapshot& snapshot);
+
+// The testable form.
+Result dateAndPublish(const Inputs& inputs);
+
+// The entry sync paths call: reads the span, generation and first step from timeSource.
+Result dateAndPublish();
+
+}  // namespace dating
+
+#endif

@@ -121,3 +121,53 @@ dated start once there is one.
 Host tests: `test/reading_stats/held/` sweeps a power cut over every write,
 truncate, create, remove and rename of a manual-offset pass and of a commit, with
 and without a half-written last write.
+
+## Dating entry (IRS-8)
+
+`dating::dateAndPublish()` (`src/readingstats/dating/Dating.{h,cpp}`) is the one
+entry that dates held sessions and publishes them: it reads the span, generation
+and first SNTP step from `timeSource` (RTC memory, never RAM), then calls
+`heldSessions::commit` until nothing dateable is left. When it returns, the
+sidecar and the log hold every session that could be dated, and the caller
+uploads. `dating::dateAndPublish(const Inputs&)` is the same with the inputs
+given, for host tests. It adds no hook yet: the upload paths call it from IRS-9
+and the reader flush holds sessions from IRS-10, and each adds its own rows to
+the table above. `device_time` in the upload body is not touched here (IRS-25).
+
+How a held session gets its start (`raw` is its stored system-clock start):
+
+- Generation above 0, any span: `raw`. It was stamped after a step, so it is
+  network time already.
+- Generation 0, current span: `raw + (after - before)` of this power-on's first
+  step. This includes a session that began before the step and ended after it.
+  A second step changes nothing: only the first is kept.
+- Generation 0, earlier span: counted back. The step of that power-on died with
+  the RTC memory. Earlier spans, in span-id order, are laid end to end, the
+  newest ending at the earlier of the step time and the current span's first
+  session; inside a span the raw gaps are kept. A session starts at `end of its
+  span - (latest raw end of the span - raw)`. Spans beyond 32 are folded into the
+  oldest. A span that also holds sessions stamped after a step of its own
+  power-on ends no later than the first of those, which are in network time.
+
+Starts are made unique by adding 1 s while one matches another start of the same
+batch or one already in the sidecar. `manualStart` is not read. With no step in
+this power-on (never synced, or the network time did not arrive) nothing is
+dated, `Result::waiting` is set and the sessions stay held.
+
+Counting back from the end of a span keeps a retry stable: the oldest sessions
+are published first, and a span's placement depends only on newer spans, so a cut
+between two batches never moves what is left (`ASpanSplitAcrossTwoBatches...`
+pins it, with a cut at every mutation and a deep-sleep wake plus a second step
+before the retry). Known limits:
+
+- After a power loss the time the device sat off is not known, so an earlier
+  span's dates are approximate (accepted in the epic).
+- Span ids are read as growing. When NVS fails `timeSource` falls back to a random
+  span id, and an NVS erase restarts the counter, so two spans may swap places or
+  share an id: their dates are approximate.
+- Uniqueness is checked against the sidecar and the same batch. A start dated by
+  a different step that equals one still held, dated but not yet published, in a
+  later batch is not seen.
+- A held session is placed by its span, so the held file must list a span's
+  sessions together, oldest first (the reader flush appends them as they end).
+- `PageSidecar::find` reads the whole sidecar, once per uniqueness probe.

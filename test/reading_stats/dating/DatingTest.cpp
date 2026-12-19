@@ -1,0 +1,401 @@
+#include <Arduino.h>
+#include <HalStorage.h>
+#include <Preferences.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "Dating.h"
+#include "PageSidecar.h"
+#include "SessionLogReader.h"
+#include "readingstats/held/HeldSessions.h"
+#include "readingstats/time/TimeSource.h"
+
+using heldSessions::Held;
+
+namespace {
+
+constexpr int64_t FLOOR = 1760000000;  // where the raw clock starts after a power-on with a restored floor
+constexpr int64_t TRUE0 = 1780000000;  // network time the step lands on
+constexpr int64_t DELTA = TRUE0 - FLOOR;
+
+Held make(const int64_t raw, const uint32_t span, const uint32_t generation = 0, const uint32_t seconds = 60,
+          const uint16_t pages = 5) {
+  Held held;
+  held.rawStart = raw;
+  held.span = span;
+  held.generation = generation;
+  held.rawEnd = raw + seconds;
+  held.seconds = seconds;
+  held.pages = pages;
+  held.startBp = 10;
+  held.endBp = 20;
+  char hex[33];
+  snprintf(hex, sizeof(hex), "%016llx%016llx", static_cast<unsigned long long>(span),
+           static_cast<unsigned long long>(raw));
+  heldSessions::docFromHex(hex, held.logDoc);
+  snprintf(held.title, sizeof(held.title), "Book %u", span);
+  snprintf(held.path, sizeof(held.path), "/books/%u.epub", span);
+  return held;
+}
+
+void hold(const Held& held) { ASSERT_EQ(heldSessions::append(held), heldSessions::Added::ADDED); }
+
+// A power loss: the RTC record is gone and the next span id comes from the NVS counter.
+uint32_t powerOn() {
+  timeSource::detail::rtc = timeSource::Record{};
+  timeSource::begin();
+  return timeSource::snapshot().span;
+}
+
+std::vector<int64_t> loggedStarts() {
+  std::vector<int64_t> out;
+  SessionLogReader reader;
+  EXPECT_TRUE(reader.open(0));
+  SessionLogReader::Session session;
+  while (reader.next(session)) {
+    EXPECT_FALSE(session.fromChip);  // held sessions never carry clk
+    out.push_back(session.start);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+size_t sidecarRecords() {
+  const size_t bytes = fake::contents(PageSidecar::PATH).size();
+  return bytes == 0 ? 0 : (bytes - 1) / PageSidecar::RECORD_SIZE;
+}
+
+class DatingTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    fake::reset();
+    fake::resetCut();
+    fake_nvs::storedSpan = 0;
+    span = powerOn();
+  }
+  uint32_t span = 0;
+};
+
+}  // namespace
+
+TEST_F(DatingTest, ANormalSleepShiftsEverySessionByTheStep) {
+  hold(make(FLOOR + 100, span));
+  hold(make(FLOOR + 300, span, 0, 120, 9));
+  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
+
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_FALSE(result.waiting);
+  EXPECT_EQ(result.published, 2u);
+  EXPECT_EQ(result.held, 0u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, FLOOR + 300 + DELTA}));
+  uint16_t pages = 0;
+  ASSERT_TRUE(PageSidecar::find(FLOOR + 300 + DELTA, pages));
+  EXPECT_EQ(pages, 9);
+}
+
+TEST_F(DatingTest, DaysAwakeKeepTheGapsBetweenSessions) {
+  const int64_t day = 86400;
+  hold(make(FLOOR + 100, span));
+  hold(make(FLOOR + 2 * day, span));
+  hold(make(FLOOR + 3 * day + 5000, span));
+  timeSource::recordStep(FLOOR + 4 * day, TRUE0 + 4 * day + 1234);  // the raw clock drifted 1234 s
+
+  EXPECT_EQ(dating::dateAndPublish().published, 3u);
+  const int64_t delta = DELTA + 1234;
+  EXPECT_EQ(loggedStarts(),
+            (std::vector<int64_t>{FLOOR + 100 + delta, FLOOR + 2 * day + delta, FLOOR + 3 * day + 5000 + delta}));
+}
+
+TEST_F(DatingTest, OnePowerLossCountsTheEarlierSpanBackFromTheCurrentOne) {
+  const uint32_t before = span;
+  span = powerOn();
+  ASSERT_NE(span, before);
+  hold(make(FLOOR + 100, before));
+  hold(make(FLOOR + 300, before));
+  hold(make(FLOOR + 50, span));
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 3u);
+  // The current span's first session starts at TRUE0 + 50. The earlier span (raw 100..360, 260 s) ends there.
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{TRUE0 + 50 - 260, TRUE0 + 50 - 60, TRUE0 + 50}));
+}
+
+TEST_F(DatingTest, TwoPowerLossesLayTheSpansEndToEndInSpanOrder) {
+  const uint32_t first = span;
+  const uint32_t second = powerOn();
+  span = powerOn();
+  ASSERT_LT(first, second);
+  ASSERT_LT(second, span);
+  // The file holds them oldest first; each span's raw clock started over from the same floor.
+  hold(make(FLOOR + 100, first));
+  hold(make(FLOOR + 100, second));
+  hold(make(FLOOR + 50, span));
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 3u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{TRUE0 - 70, TRUE0 - 10, TRUE0 + 50}));
+}
+
+TEST_F(DatingTest, TheAnchorIsTheStepWhenTheCurrentSpanHoldsNothingEarlier) {
+  const uint32_t before = span;
+  span = powerOn();
+  hold(make(FLOOR + 100, before));  // 60 s long
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{TRUE0 + 200 - 60}));
+}
+
+TEST_F(DatingTest, DeepSleepKeepsTheSpanAndAPowerLossStartsANewOne) {
+  const uint32_t awake = timeSource::snapshot().span;
+  timeSource::begin();  // a deep-sleep wake: the RTC record survives
+  EXPECT_EQ(timeSource::snapshot().span, awake);
+  hold(make(FLOOR + 100, awake));  // stamped before any step
+
+  const uint32_t afterLoss = powerOn();
+  EXPECT_NE(afterLoss, awake);
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 1u);
+  // The span of the lost power-on is counted back, not shifted by the new power-on's step.
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{TRUE0 + 200 - 60}));
+}
+
+TEST_F(DatingTest, NeverSyncedDatesAndPublishesNothing) {
+  hold(make(100, span));  // raw time near 0: never synced
+  hold(make(400, span));
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_TRUE(result.waiting);
+  EXPECT_EQ(result.published, 0u);
+  EXPECT_EQ(result.held, 2u);
+  EXPECT_FALSE(Storage.exists(PageSidecar::PATH));
+  EXPECT_FALSE(Storage.exists("/.crosspoint/reading_sessions.jsonl"));
+}
+
+TEST_F(DatingTest, ASyncThatTimedOutLeavesTheSessionsHeldUntilTheStepArrives) {
+  hold(make(FLOOR + 100, span));
+  EXPECT_TRUE(dating::dateAndPublish().waiting);  // no answer within the wait
+  EXPECT_EQ(heldSessions::count(), 1u);
+  EXPECT_FALSE(Storage.exists("/.crosspoint/reading_sessions.jsonl"));
+
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);  // it arrives later
+  const auto result = dating::dateAndPublish();
+  EXPECT_FALSE(result.waiting);
+  EXPECT_EQ(result.published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA}));
+}
+
+TEST_F(DatingTest, ASessionOpenWhenTheStepLandsIsShiftedNotAppendedRaw) {
+  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
+  // Started at raw FLOOR + 450 (generation 0), flushed after the step.
+  hold(make(FLOOR + 450, span, 0, 100));
+  // Started after the step: its raw stamp is network time.
+  hold(make(TRUE0 + 600, span, 1));
+
+  EXPECT_EQ(dating::dateAndPublish().published, 2u);
+  const auto starts = loggedStarts();
+  EXPECT_EQ(starts, (std::vector<int64_t>{TRUE0 + 450, TRUE0 + 600}));
+  EXPECT_EQ(std::count(starts.begin(), starts.end(), FLOOR + 450), 0);
+}
+
+TEST_F(DatingTest, ASessionStampedAfterAStepInAnEarlierSpanKeepsItsRawStart) {
+  const uint32_t before = span;
+  span = powerOn();
+  hold(make(TRUE0 - 1000, before, 1));
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+  EXPECT_EQ(dating::dateAndPublish().published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{TRUE0 - 1000}));
+}
+
+TEST_F(DatingTest, ARepeatedCallChangesNothing) {
+  hold(make(FLOOR + 100, span));
+  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
+  ASSERT_EQ(dating::dateAndPublish().published, 1u);
+  const std::string log = fake::contents("/.crosspoint/reading_sessions.jsonl");
+  const std::string sidecar = fake::contents(PageSidecar::PATH);
+
+  const auto again = dating::dateAndPublish();
+  EXPECT_TRUE(again.ok);
+  EXPECT_EQ(again.published, 0u);
+  EXPECT_EQ(fake::contents("/.crosspoint/reading_sessions.jsonl"), log);
+  EXPECT_EQ(fake::contents(PageSidecar::PATH), sidecar);
+}
+
+TEST_F(DatingTest, ASecondStepInTheSameSpanShiftsNoSessionTwice) {
+  hold(make(FLOOR + 100, span));
+  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
+  ASSERT_EQ(dating::dateAndPublish().published, 1u);
+  const std::string log = fake::contents("/.crosspoint/reading_sessions.jsonl");
+
+  timeSource::recordStep(TRUE0 + 900, TRUE0 + 950);  // a second step: drift
+  ASSERT_EQ(timeSource::snapshot().generation, 2u);
+  EXPECT_EQ(timeSource::snapshot().step.before, FLOOR + 500);  // the first step is kept
+  hold(make(TRUE0 + 1000, span, 2));
+  EXPECT_EQ(dating::dateAndPublish().published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, TRUE0 + 1000}));
+  EXPECT_EQ(fake::contents("/.crosspoint/reading_sessions.jsonl").compare(0, log.size(), log), 0);  // only appended
+}
+
+TEST_F(DatingTest, TheManualStartIsNotUsed) {
+  Held held = make(FLOOR + 100, span);
+  held.manualStart = FLOOR + 100 + 7777;
+  held.manualGeneration = 3;
+  hold(held);
+  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
+  EXPECT_EQ(dating::dateAndPublish().published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA}));
+}
+
+TEST_F(DatingTest, AStartIsMadeUniqueByOneSecond) {
+  const uint32_t before = span;
+  span = powerOn();
+  // The earlier span ends exactly where the current span's first session starts, with a zero-length session.
+  hold(make(FLOOR + 100, before, 0, 0));
+  hold(make(FLOOR + 50, span));
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+  EXPECT_EQ(dating::dateAndPublish().published, 2u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{TRUE0 + 50, TRUE0 + 51}));
+}
+
+TEST_F(DatingTest, AStartAlreadyInTheSidecarIsAvoided) {
+  ASSERT_TRUE(PageSidecar::append(FLOOR + 100 + DELTA, 3));
+  hold(make(FLOOR + 100, span, 0, 60, 8));
+  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
+  EXPECT_EQ(dating::dateAndPublish().published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA + 1}));
+  uint16_t pages = 0;
+  ASSERT_TRUE(PageSidecar::find(FLOOR + 100 + DELTA + 1, pages));
+  EXPECT_EQ(pages, 8);
+}
+
+TEST_F(DatingTest, ManyEarlierSpansAreFoldedAndStillAllPublishedWithUniqueStarts) {
+  std::vector<uint32_t> earlier;
+  for (int i = 0; i < 40; ++i) {
+    earlier.push_back(span);
+    span = powerOn();
+  }
+  for (const uint32_t id : earlier) hold(make(FLOOR + 100, id));
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 40u);
+  EXPECT_EQ(result.held, 0u);
+  const auto starts = loggedStarts();
+  ASSERT_EQ(starts.size(), 40u);
+  EXPECT_EQ(std::set<int64_t>(starts.begin(), starts.end()).size(), 40u);
+  EXPECT_LE(starts.back(), TRUE0 + 200);
+}
+
+TEST_F(DatingTest, MoreThanOneBatchIsPublishedInOneCall) {
+  for (int i = 0; i < 70; ++i) hold(make(FLOOR + 100 + i * 100, span));
+  timeSource::recordStep(FLOOR + 10000, TRUE0 + 10000);
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 70u);
+  EXPECT_EQ(result.held, 0u);
+  EXPECT_FALSE(result.more);
+  EXPECT_EQ(sidecarRecords(), 70u);
+}
+
+TEST_F(DatingTest, AnEarlierSpanThatAlsoHoldsNetworkTimeSessionsEndsBeforeThem) {
+  const uint32_t before = span;
+  span = powerOn();
+  hold(make(FLOOR + 100, before));      // stamped before its power-on's step: raw, counted back
+  hold(make(TRUE0 - 5000, before, 1));  // stamped after that step: network time
+  hold(make(FLOOR + 50, span));
+  timeSource::recordStep(FLOOR + 200, TRUE0 + 200);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 3u);
+  // The counted-back session ends at the network-time one instead of at the current span.
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{TRUE0 - 5000 - 60, TRUE0 - 5000, TRUE0 + 50}));
+}
+
+namespace {
+
+// Runs `setup` (which holds the sessions and records the step), a clean dating run, then the same run cut at
+// every mutation, with a deep-sleep wake and a second step before the retry. Every run must end with the
+// starts of the clean one.
+template <class Setup>
+void expectEveryCutToMatchACleanRun(Setup setup, const std::vector<int64_t>& expected) {
+  setup();
+  ASSERT_EQ(dating::dateAndPublish().published, expected.size());
+  ASSERT_EQ(loggedStarts(), expected);
+  const int total = fake::mutations;
+
+  for (const bool half : {false, true}) {
+    for (int cut = 0; cut <= total; ++cut) {
+      setup();
+      fake::cutAfter = cut;
+      fake::cutHalf = half;
+      dating::dateAndPublish();
+      fake::resetCut();                                    // the restart
+      timeSource::begin();                                 // a deep-sleep wake keeps the span
+      timeSource::recordStep(TRUE0 + 6000, TRUE0 + 6100);  // a second step before the retry
+
+      const auto result = dating::dateAndPublish();
+      const std::string where = "cut " + std::to_string(cut) + (half ? " half" : "");
+      ASSERT_TRUE(result.ok) << where;
+      EXPECT_EQ(result.held, 0u) << where;
+      EXPECT_EQ(loggedStarts(), expected) << where;
+      EXPECT_EQ(sidecarRecords(), expected.size()) << where;
+    }
+  }
+}
+
+}  // namespace
+
+TEST_F(DatingTest, AnyCutLeavesEveryStartWhereACleanRunPutsIt) {
+  // Three spans, 40 sessions: two batches.
+  auto setup = [&] {
+    fake::reset();
+    fake::resetCut();
+    fake_nvs::storedSpan = 0;
+    const uint32_t first = powerOn();
+    const uint32_t second = powerOn();
+    const uint32_t third = powerOn();
+    for (int i = 0; i < 12; ++i) hold(make(FLOOR + 100 + i * 200, first));
+    for (int i = 0; i < 12; ++i) hold(make(FLOOR + 100 + i * 200, second));
+    for (int i = 0; i < 16; ++i) hold(make(FLOOR + 50 + i * 200, third));
+    timeSource::recordStep(FLOOR + 5000, TRUE0 + 5000);
+    fake::resetCut();
+  };
+  setup();
+  ASSERT_EQ(dating::dateAndPublish().published, 40u);
+  const std::vector<int64_t> expected = loggedStarts();
+  ASSERT_EQ(std::set<int64_t>(expected.begin(), expected.end()).size(), 40u);
+  expectEveryCutToMatchACleanRun(setup, expected);
+}
+
+TEST_F(DatingTest, ASpanSplitAcrossTwoBatchesIsNotMovedByTheFirstBatchBeingPublished) {
+  // One earlier span of 40 sessions (a batch holds 32), then the current span. The second batch must land
+  // exactly where a single pass would put it: counted back from the end of the span, not from what is left.
+  const int64_t anchor = TRUE0 + 50;
+  const int64_t maxEnd = FLOOR + 100 + 39 * 200 + 60;
+  std::vector<int64_t> expected;
+  for (int i = 0; i < 40; ++i) expected.push_back(anchor - (maxEnd - (FLOOR + 100 + i * 200)));
+  expected.push_back(TRUE0 + 50);
+  expected.push_back(TRUE0 + 250);
+  std::sort(expected.begin(), expected.end());
+
+  auto setup = [&] {
+    fake::reset();
+    fake::resetCut();
+    fake_nvs::storedSpan = 0;
+    const uint32_t earlier = powerOn();
+    const uint32_t current = powerOn();
+    for (int i = 0; i < 40; ++i) hold(make(FLOOR + 100 + i * 200, earlier));
+    hold(make(FLOOR + 50, current));
+    hold(make(FLOOR + 250, current));
+    timeSource::recordStep(FLOOR + 5000, TRUE0 + 5000);
+    fake::resetCut();
+  };
+  expectEveryCutToMatchACleanRun(setup, expected);
+}
