@@ -33,7 +33,10 @@
 // places or share an id: the dates of those sessions are approximate.
 //
 // Every start is forced unique, +1 s while it matches a start dated in the same batch or already in the
-// page sidecar. Manual clock settings (manualStart) are not read here.
+// page sidecar.
+//
+// A held session with a manual start (a manual clock setting, see applyManual) is not dated here: it stays held
+// with that start until a later change commits it.
 //
 // Without a step in this power-on (never synced, or the network time did not arrive) nothing is dated
 // and nothing is published: `waiting` is set and the sessions stay held.
@@ -83,6 +86,12 @@ void setPublished(PublishedFn published);
 // `announceBudget` is how many plugin events this call may still queue (see MAX_ANNOUNCED_PER_CALL).
 Result dateAndPublish(const Inputs& inputs, size_t maxPasses = MAX_PASSES,
                       uint16_t announceBudget = MAX_ANNOUNCED_PER_CALL);
+
+// Gives every held record that is not dated its provisional manual start, counted like a step at `manualAsStep`
+// (hasStep true, stepBefore the raw time now, stepAfter the manual time now), and the offset generation. Records
+// of an earlier span that already have a manual start keep it; current-span records are dated again. Nothing is
+// published. Heap: one Plan, freed on return. False when it could not.
+bool applyManual(const Inputs& manualAsStep, uint32_t offsetGeneration);
 
 // The entry sync paths call: reads the span, generation and first step from timeSource.
 Result dateAndPublish(size_t maxPasses = MAX_PASSES, uint16_t announceBudget = MAX_ANNOUNCED_PER_CALL);

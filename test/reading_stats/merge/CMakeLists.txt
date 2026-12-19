@@ -20,6 +20,7 @@ rs_add_test(ReadingStatsMergeTest
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
           ${REPO_ROOT}/src/sync/SyncRequest.cpp
           ${REPO_ROOT}/src/sync/ReadingSessionLog.cpp
           ${REPO_ROOT}/lib/Utf8/Utf8.cpp
@@ -52,6 +53,7 @@ rs_add_test(ReadingStatsSourceTest
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
           ${REPO_ROOT}/src/sync/SyncRequest.cpp
           ${REPO_ROOT}/src/sync/ReadingSessionLog.cpp
           ${REPO_ROOT}/lib/Utf8/Utf8.cpp

@@ -474,11 +474,12 @@ StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClien
 
 namespace {
 // Today from the time state: trusted or estimated, so an estimated day is sent too. NO_DAY while never synced.
-// A chip with a date keeps its day, as before: time() can differ from it.
+// A manual time sets the day. Otherwise a chip with a date keeps its day, as before: time() can differ from it.
 int32_t todayNow() {
+  const timeState::Info info = timeState::now();
   int64_t chip = 0;
-  if (timeState::chipEpoch(chip)) return StatsMath::today(chip);
-  return StatsMath::today(timeState::now().knownNow);
+  if (!info.manual && timeState::chipEpoch(chip)) return StatsMath::today(chip);
+  return StatsMath::today(info.knownNow);
 }
 }  // namespace
 

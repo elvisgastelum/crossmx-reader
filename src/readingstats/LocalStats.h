@@ -31,7 +31,8 @@ Clock clockNow();
 //  - otherwise its raw start when that reads a date: the clock counted from the floor restored at
 //    boot, so it can be off by the days the device sat powered off. A raw start before 2000 (never
 //    synced) is no date.
-// A record that already has its dated start gives that start.
+// A record that already has its dated start gives that start; one with a manual start (a manual clock setting)
+// gives that, ahead of the rules above.
 int64_t estimatedStart(const heldSessions::Held& held, const Clock& clock);
 
 // Adds the held sessions to a loaded Summary in RAM, with their pages. Skips records that already have

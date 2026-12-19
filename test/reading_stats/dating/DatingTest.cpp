@@ -244,14 +244,28 @@ TEST_F(DatingTest, ASecondStepInTheSameSpanShiftsNoSessionTwice) {
   EXPECT_EQ(fake::contents("/.crosspoint/reading_sessions.jsonl").compare(0, log.size(), log), 0);  // only appended
 }
 
-TEST_F(DatingTest, TheManualStartIsNotUsed) {
+TEST_F(DatingTest, ARecordWithAManualStartStaysHeldAndKeepsIt) {
   Held held = make(FLOOR + 100, span);
   held.manualStart = FLOOR + 100 + 7777;
   held.manualGeneration = 3;
   hold(held);
   timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
-  EXPECT_EQ(dating::dateAndPublish().published, 1u);
-  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA}));
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 0u);
+  EXPECT_EQ(result.held, 1u);
+  EXPECT_TRUE(loggedStarts().empty());
+  size_t seen = 0;
+  heldSessions::forEach(
+      [](void* context, const Held& record) {
+        ++*static_cast<size_t*>(context);
+        EXPECT_EQ(record.manualStart, FLOOR + 100 + 7777);
+        EXPECT_EQ(record.manualGeneration, 3u);
+        EXPECT_EQ(record.datedStart, 0);
+        return true;
+      },
+      &seen);
+  EXPECT_EQ(seen, 1u);
 }
 
 TEST_F(DatingTest, AStartIsMadeUniqueByOneSecond) {

@@ -9,6 +9,7 @@ rs_add_test(ReadingStatsLocalTest
           ${REPO_ROOT}/src/readingstats/held/HeldSessions.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
           ${REPO_ROOT}/src/readingstats/SessionLogReader.cpp
           ${REPO_ROOT}/src/sync/ReadingSessionLog.cpp

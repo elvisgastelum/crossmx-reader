@@ -6,6 +6,8 @@
 
 #include <cstdio>
 
+#include "time/ManualClock.h"
+
 namespace clockDisplay {
 
 bool shown() {
@@ -14,8 +16,18 @@ bool shown() {
   return shouldShow(false, timeState::now().state);
 }
 
+namespace {
+// The manual time as local time, on a chip board with an offset in effect.
+bool manualLocalTime(struct tm& out) {
+  int64_t manual = 0;
+  if (!manualClock::now(manual)) return false;
+  const time_t known = static_cast<time_t>(manual);
+  return localtime_r(&known, &out) != nullptr;
+}
+}  // namespace
+
 bool localTime(struct tm& out) {
-  if (halClock.isAvailable()) return halClock.localTime(out);
+  if (halClock.isAvailable()) return manualLocalTime(out) || halClock.localTime(out);
   const timeState::Info info = timeState::now();
   if (!shouldShow(false, info.state)) return false;
   const time_t known = static_cast<time_t>(info.knownNow);
@@ -23,10 +35,11 @@ bool localTime(struct tm& out) {
 }
 
 bool formatTime(char* buf, size_t bufSize, bool use12Hour) {
-  if (halClock.isAvailable()) return halClock.formatTime(buf, bufSize, use12Hour);
-  if (bufSize < (use12Hour ? 9u : 6u)) return false;
   struct tm local;
-  if (!localTime(local)) return false;
+  const bool chip = halClock.isAvailable();
+  if (chip && !manualLocalTime(local)) return halClock.formatTime(buf, bufSize, use12Hour);
+  if (bufSize < (use12Hour ? 9u : 6u)) return false;
+  if (!chip && !localTime(local)) return false;
   if (use12Hour) {
     int hour12 = local.tm_hour % 12;
     if (hour12 == 0) hour12 = 12;

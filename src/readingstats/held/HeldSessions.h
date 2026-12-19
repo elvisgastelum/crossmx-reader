@@ -95,6 +95,10 @@ bool applyManualOffset(int64_t offsetSeconds, uint32_t generation);
 // leave the record held. A start outside 2000-01-01..UINT32_MAX is treated as false.
 using DateFn = bool (*)(void* context, const Held& held, int64_t& datedStart);
 
+// Sets manualStart and manualGeneration from `start` on every record that is not dated, in one rewrite. A
+// record `start` declines keeps what it has. False when it could not; the records are then all as before.
+bool applyManualStarts(DateFn start, void* context, uint32_t generation);
+
 struct Commit {
   uint16_t published = 0;  // records moved to the sidecar and the log, and cleared from the file
   bool more = false;       // the batch was full: call again

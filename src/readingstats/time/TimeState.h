@@ -13,6 +13,8 @@
 //  - Estimated: no network time and no chip date yet, but the floor restored at boot gives time() a last-known
 //    time plus uptime. Dates from it can be off by the days the device sat powered off or drifted.
 //  - Never synced: no floor and no SNTP. time() counts from near 0 and is not a date.
+// A manual clock setting (manualClock) is a known time too: it makes the state Estimated, or Trusted when a chip
+// holds a date, and knownNow is the manual time, not raw time(). Network time wins over it: a step voids it.
 namespace timeState {
 
 enum class State : uint8_t { Trusted, Estimated, NeverSynced };
@@ -20,7 +22,9 @@ enum class State : uint8_t { Trusted, Estimated, NeverSynced };
 struct Info {
   State state;
   // Raw time(), not trustedtime::trustedNow(): the floor would hide a step back. 0 while never synced.
+  // The manual time instead while `manual`.
   int64_t knownNow;
+  bool manual = false;  // knownNow comes from a manual clock setting
 };
 
 // What the state depends on, so the rules can be tested without a clock.
@@ -29,6 +33,8 @@ struct Inputs {
   bool chipPlausible;    // the clock chip holds a date inside the supported window
   bool floorKnown;       // trustedtime::trustedNow() != 0
   int64_t rawNow;        // time()
+  bool manualActive;     // a manual clock offset is in effect
+  int64_t manualNow;     // the manual UTC now, when manualActive
 };
 
 Info classify(const Inputs& in);

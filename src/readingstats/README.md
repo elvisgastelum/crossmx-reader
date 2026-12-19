@@ -61,6 +61,28 @@ copy while `Storage.replaceFile` swaps them, and the readers use it after a
 power cut. `reading_sessions.jsonl` is upstream's session log, the source of
 every figure. It has no fork version byte, and the feature never rewrites it.
 
+## Manual clock (IRS-18)
+
+A board without a network time can have its clock set by hand (`manualClock::set`). It keeps
+an offset over `time()`: `time()` never moves and the trustedtime floor is never touched, so
+`trustedNow()` and content protection do not change.
+
+- **Where it lives.** In RTC memory (`timeSource::ManualRecord`) on the X4 and on a chip board
+  whose chip has no reading; lost on a power loss. On a chip board whose chip has a reading it
+  is stored in NVS (namespace `rsmanual`, key `rec`) relative to the chip, with the chip reading
+  at the set. The generation counter is NVS `rsmanual`/`gen`.
+- **When it is void.** After any SNTP step (it is tied to the step generation, under the step
+  lock); on a power loss for the RTC copy; when the chip reads earlier than at the set for the
+  NVS copy. A read only reports a void NVS record; `manualClock::poll()` (main loop, main
+  task) removes the key, on its first call and after each step generation change. A power cut
+  between a step and the next poll could keep a chip-board record (a tiny window). The NVS
+  offset stays valid across a power loss only until SNTP sets the clock.
+- **Held sessions.** A set writes `manualStart` and the offset generation into every held record
+  that is not dated, counted like a step at the manual time (`dating::applyManual`). A held
+  append while an offset is active writes it too. The sessions stay held; network time does
+  not re-date a record that has a `manualStart`. Committing them is a later change.
+- **Files.** Fork code only: no non-fork file is touched.
+
 ## Rollback
 
 Turning the flag off removes the feature from the firmware. It does not undo

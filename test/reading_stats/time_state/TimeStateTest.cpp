@@ -134,7 +134,7 @@ TEST_F(TimeStateTest, ThePowerLossReturnsTheStateToWhatTheFloorAllows) {
 TEST_F(TimeStateTest, ClassifyCoversEveryInputCombination) {
   using timeState::State;
   for (int bits = 0; bits < 8; ++bits) {
-    const timeState::Inputs in{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, 1234};
+    const timeState::Inputs in{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, 1234, false, 0};
     const timeState::Info info = timeState::classify(in);
     if (in.sntpThisPowerOn || in.chipPlausible) {
       EXPECT_EQ(info.state, State::Trusted) << bits;
@@ -147,4 +147,28 @@ TEST_F(TimeStateTest, ClassifyCoversEveryInputCombination) {
       EXPECT_EQ(info.knownNow, 0) << bits;
     }
   }
+}
+
+TEST_F(TimeStateTest, ClassifyReadsTheManualTimeWhenNoNetworkTimeHasSetTheClock) {
+  using timeState::State;
+  constexpr int64_t MANUAL = 1800003600;
+  for (int bits = 0; bits < 8; ++bits) {
+    const timeState::Inputs in{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, 1234, true, MANUAL};
+    const timeState::Info info = timeState::classify(in);
+    if (in.sntpThisPowerOn) {
+      EXPECT_EQ(info.state, State::Trusted) << bits;
+      EXPECT_EQ(info.knownNow, 1234) << bits;
+      EXPECT_FALSE(info.manual) << bits;
+    } else {
+      EXPECT_EQ(info.state, in.chipPlausible ? State::Trusted : State::Estimated) << bits;
+      EXPECT_EQ(info.knownNow, MANUAL) << bits;
+      EXPECT_TRUE(info.manual) << bits;
+    }
+  }
+}
+
+TEST_F(TimeStateTest, ClassifyWithoutAManualTimeIsNotManual) {
+  const timeState::Info info = timeState::classify(timeState::Inputs{false, false, true, 1234, false, 99});
+  EXPECT_FALSE(info.manual);
+  EXPECT_EQ(info.knownNow, 1234);
 }

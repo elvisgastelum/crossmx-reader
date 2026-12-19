@@ -7,6 +7,7 @@
 
 #include <ctime>
 
+#include "ManualClock.h"
 #include "TimeSource.h"
 
 namespace timeState {
@@ -38,13 +39,22 @@ bool chipEpoch(int64_t& out) {
 }
 
 Info classify(const Inputs& in) {
-  if (in.sntpThisPowerOn || in.chipPlausible) return Info{State::Trusted, in.rawNow};
+  if (in.sntpThisPowerOn) return Info{State::Trusted, in.rawNow};
+  if (in.manualActive) return Info{in.chipPlausible ? State::Trusted : State::Estimated, in.manualNow, true};
+  if (in.chipPlausible) return Info{State::Trusted, in.rawNow};
   if (in.floorKnown) return Info{State::Estimated, in.rawNow};
   return Info{State::NeverSynced, 0};
 }
 
 Info now() {
-  const Inputs in{timeSource::snapshot().trusted, chipPlausible(), trustedtime::trustedNow() != 0, rawTime()};
+  int64_t manualNow = 0;
+  const bool manualActive = manualClock::now(manualNow);
+  const Inputs in{timeSource::snapshot().trusted,
+                  chipPlausible(),
+                  trustedtime::trustedNow() != 0,
+                  rawTime(),
+                  manualActive,
+                  manualNow};
   return classify(in);
 }
 

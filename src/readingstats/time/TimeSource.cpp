@@ -11,28 +11,30 @@
 namespace timeSource {
 
 namespace {
-constexpr uint32_t RTC_MAGIC = 0x5453524D;  // "MRST"
+constexpr uint32_t RTC_MAGIC = 0x5453524D;     // "MRST"
+constexpr uint32_t MANUAL_MAGIC = 0x4C4E414D;  // "MANL"
 // Taken by the SNTP task (recordStep) and the main task (snapshot, begin); the copy inside is short.
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 bool stepInProgress = false;  // under `lock`
 
-// The next span id: a counter in NVS, so ids never repeat across power losses. Not called under the lock.
-uint32_t nextSpan() {
+// The next id of an NVS counter, so ids never repeat across power losses. Not called under the lock.
+uint32_t nextId(const char* space, const char* key) {
   Preferences prefs;
-  if (prefs.begin("rsspan", /*readOnly=*/false)) {
-    const uint32_t span = prefs.getUInt("span", 0) + 1;
-    const bool stored = prefs.putUInt("span", span) != 0;
+  if (prefs.begin(space, /*readOnly=*/false)) {
+    const uint32_t id = prefs.getUInt(key, 0) + 1;
+    const bool stored = prefs.putUInt(key, id) != 0;
     prefs.end();
-    if (stored) return span;
+    if (stored) return id;
   }
-  // NVS cannot be opened or written: a random id keeps two power-ons apart better than a repeated one.
-  LOG_ERR("TSRC", "Span counter unavailable, using a random span id");
+  // NVS cannot be opened or written: a random id keeps two of them apart better than a repeated one.
+  LOG_ERR("TSRC", "Counter %s unavailable, using a random id", key);
   return esp_random();
 }
 }  // namespace
 
 namespace detail {
 RTC_NOINIT_ATTR Record rtc;
+RTC_NOINIT_ATTR ManualRecord manual;
 }  // namespace detail
 
 void begin() {
@@ -41,11 +43,13 @@ void begin() {
   portEXIT_CRITICAL(&lock);
   if (!powerOn) return;
 
-  const uint32_t span = nextSpan();  // NVS I/O, outside the lock; nothing writes the record before begin() returns
+  const uint32_t span =
+      nextId("rsspan", "span");  // NVS I/O, outside the lock; nothing writes the record before begin() returns
   portENTER_CRITICAL(&lock);
   detail::rtc = Record{};
   detail::rtc.magic = RTC_MAGIC;
   detail::rtc.span = span;
+  detail::manual = ManualRecord{};
   portEXIT_CRITICAL(&lock);
 }
 
@@ -77,6 +81,34 @@ void recordStep(const int64_t before, const int64_t after) {
     detail::rtc.step = Step{before, after};
     detail::rtc.hasStep = 1;
   }
+  portEXIT_CRITICAL(&lock);
+}
+
+uint32_t nextManualGeneration() { return nextId("rsmanual", "gen"); }
+
+bool setManual(const int64_t offset, const uint32_t offsetGeneration, const uint32_t stepGeneration) {
+  portENTER_CRITICAL(&lock);
+  const bool ok = !stepInProgress && detail::rtc.trusted == 0 && detail::rtc.generation == stepGeneration;
+  if (ok) {
+    detail::manual = ManualRecord{MANUAL_MAGIC, detail::rtc.span, stepGeneration, offsetGeneration, offset};
+  }
+  portEXIT_CRITICAL(&lock);
+  return ok;
+}
+
+bool manual(Manual& out) {
+  portENTER_CRITICAL(&lock);
+  const ManualRecord& m = detail::manual;
+  const bool ok = m.magic == MANUAL_MAGIC && m.span == detail::rtc.span && m.stepGeneration == detail::rtc.generation &&
+                  !stepInProgress;
+  if (ok) out = Manual{m.offset, m.offsetGeneration};
+  portEXIT_CRITICAL(&lock);
+  return ok;
+}
+
+void clearManual() {
+  portENTER_CRITICAL(&lock);
+  detail::manual = ManualRecord{};
   portEXIT_CRITICAL(&lock);
 }
 

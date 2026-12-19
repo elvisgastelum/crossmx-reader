@@ -10,6 +10,7 @@
 
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/held/HeldSessions.h"
+#include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "readingstats/time/TimeState.h"
 
@@ -104,6 +105,12 @@ Disposition flushSession(const Facts& facts) {
   held.endBp = facts.endBp;
   if (facts.pluginDocument != nullptr && heldSessions::docFromHex(facts.pluginDocument->c_str(), held.pluginDoc)) {
     held.hasPluginDoc = true;
+  }
+  int64_t offset = 0;
+  uint32_t offsetGeneration = 0;
+  if (held.generation == 0 && held.span == now.span && manualClock::rawOffset(offset, offsetGeneration)) {
+    held.manualStart = std::max<int64_t>(held.rawStart + offset, 0);
+    held.manualGeneration = offsetGeneration;
   }
   copyText(held.title, sizeof(held.title), facts.title);
   copyPath(held.path, sizeof(held.path), facts.path);

@@ -581,6 +581,18 @@ bool applyManualOffset(const int64_t offsetSeconds, const uint32_t generation) {
   });
 }
 
+bool applyManualStarts(const DateFn start, void* const context, const uint32_t generation) {
+  return rewrite([&](Held& held) {
+    int64_t chosen = 0;
+    if (held.datedStart != 0 || !start(context, held, chosen)) return Edit::KEEP;
+    const int64_t manual = chosen > 0 ? chosen : 0;
+    if (held.manualStart == manual && held.manualGeneration == generation) return Edit::KEEP;
+    held.manualStart = manual;
+    held.manualGeneration = generation;
+    return Edit::CHANGED;
+  });
+}
+
 Commit commit(const DateFn date, void* context, const PublishedFn published, void* const publishedContext) {
   Commit result;
   auto batch = makeUniqueNoThrow<Entry[]>(MAX_BATCH);

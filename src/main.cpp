@@ -66,6 +66,7 @@
 #include "readingstats/session/SessionEvent.h"
 #include "readingstats/time/ChipRepair.h"
 #include "readingstats/time/DeviceTime.h"
+#include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "sync/ReadingSessionLog.h"
 #endif
@@ -1369,7 +1370,8 @@ void loop() {
   if (dating::pollBackground(millis()) > 0 && WiFi.status() == WL_CONNECTED) {
     pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);  // the plugin events of the sessions just dated
   }
-  chipRepair::poll();  // network time writes a chip that holds no plausible date
+  chipRepair::poll();   // network time writes a chip that holds no plausible date
+  manualClock::poll();  // removes a void chip-board manual offset from NVS
 #endif
 
   const unsigned long activityStartTime = millis();

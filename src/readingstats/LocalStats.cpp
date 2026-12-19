@@ -14,6 +14,7 @@ Clock clockNow() {
 
 int64_t estimatedStart(const heldSessions::Held& held, const Clock& clock) {
   if (held.datedStart > 0) return held.datedStart;
+  if (held.manualStart > 0) return held.manualStart;
   if (held.generation > 0) return held.rawStart;
   if (held.span == clock.span && clock.hasStep) return held.rawStart + (clock.stepAfter - clock.stepBefore);
   return StatsMath::localDay(held.rawStart, 0) != StatsMath::NO_DAY ? held.rawStart : 0;
@@ -47,9 +48,10 @@ Today today() {
   Today out;
   out.state = info.state;
   if (info.state == timeState::State::NeverSynced) return out;
-  // A chip with a date keeps its day, as the chip boards had it: time() can differ from it.
+  // A manual time sets the day. Otherwise a chip with a date keeps its day, as the chip boards had it: time() can
+  // differ from it.
   int64_t chip = 0;
-  out.day = StatsMath::today(timeState::chipEpoch(chip) ? chip : info.knownNow);
+  out.day = StatsMath::today(!info.manual && timeState::chipEpoch(chip) ? chip : info.knownNow);
   return out;
 }
 

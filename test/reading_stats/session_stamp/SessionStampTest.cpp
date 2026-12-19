@@ -16,6 +16,7 @@
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/held/HeldSessions.h"
 #include "readingstats/session/SessionStamp.h"
+#include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "sync/ReadingSessionLog.h"
 
@@ -386,4 +387,41 @@ TEST_F(SessionStampTest, AStepThatNeverFinishesStillGivesAnUntrustedStampWithThe
   EXPECT_FALSE(raw.tag.trusted);
   EXPECT_EQ(raw.tag.span, span);
   timeSource::recordStep(FLOOR, TRUE0);  // leave the flag cleared for the next test
+}
+
+TEST_F(SessionStampTest, AnUntrustedSessionHeldWhileAnOffsetIsActiveCarriesItsManualStart) {
+  constexpr int64_t MANUAL = 1800000000;
+  fake::rawTime = FLOOR + 1000;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(MANUAL, generation), manualClock::Set::SET);
+  const ReaderSession session = readFor(FLOOR + 1100);
+  ASSERT_EQ(sessionStamp::flushSession(factsOf(session)), sessionStamp::Disposition::HELD);
+  struct Seen {
+    size_t count = 0;
+    uint32_t generation = 0;
+  } seen;
+  seen.generation = generation;
+  heldSessions::forEach(
+      [](void* context, const heldSessions::Held& held) {
+        Seen& seen = *static_cast<Seen*>(context);
+        ++seen.count;
+        EXPECT_EQ(held.rawStart, FLOOR + 1100);
+        EXPECT_EQ(held.manualStart, MANUAL + 100);
+        EXPECT_EQ(held.manualGeneration, seen.generation);
+        return true;
+      },
+      &seen);
+  EXPECT_EQ(seen.count, 1u);
+}
+
+TEST_F(SessionStampTest, AHeldSessionWithoutAnOffsetHasNoManualStart) {
+  const ReaderSession session = readFor(FLOOR + 100);
+  ASSERT_EQ(sessionStamp::flushSession(factsOf(session)), sessionStamp::Disposition::HELD);
+  heldSessions::forEach(
+      [](void*, const heldSessions::Held& held) {
+        EXPECT_EQ(held.manualStart, 0);
+        EXPECT_EQ(held.manualGeneration, 0u);
+        return true;
+      },
+      nullptr);
 }

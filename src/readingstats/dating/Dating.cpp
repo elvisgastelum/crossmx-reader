@@ -30,6 +30,7 @@ struct Slot {
 // it right after a cut: it depends only on sessions that are still held, newest first.
 struct Plan {
   Inputs in;
+  bool manual;  // building manual starts, not publishing
   int64_t delta;
   int64_t anchor;
   Slot slots[MAX_SLOTS];
@@ -77,6 +78,11 @@ int64_t currentSpanStart(const Plan& plan, const Held& held) {
   return held.generation > 0 ? held.rawStart : held.rawStart + plan.delta;
 }
 
+// A manual start stays with its record, unless a manual set is re-dating the current span.
+bool keepsManualStart(const Plan& plan, const Held& held) {
+  return held.manualStart != 0 && !(plan.manual && held.span == plan.in.span);
+}
+
 bool collect(void* context, const Held& held) {
   Plan& plan = *static_cast<Plan*>(context);
   // commit() takes the first MAX_BATCH sessions in file order; the starts of those already dated are taken.
@@ -85,6 +91,7 @@ bool collect(void* context, const Held& held) {
     if (inBatch) plan.taken[plan.takenCount++] = held.datedStart;
     return true;
   }
+  if (keepsManualStart(plan, held)) return true;
   if (held.span == plan.in.span) {
     plan.anchor = std::min(plan.anchor, currentSpanStart(plan, held));
   } else if (held.generation == 0) {
@@ -107,6 +114,8 @@ bool isTaken(const Plan& plan, const int64_t start) {
 
 bool dateOne(void* context, const Held& held, int64_t& out) {
   Plan& plan = *static_cast<Plan*>(context);
+  if (keepsManualStart(plan, held)) return false;
+  if (plan.manual && held.generation > 0) return false;
   int64_t start;
   if (held.generation > 0) {
     start = held.rawStart;
@@ -135,9 +144,10 @@ void announce(void*, const Held& held, const int64_t datedStart) {
   publishedHook(held, datedStart);
 }
 
-bool buildPlan(Plan& plan, const Inputs& in) {
+bool buildPlan(Plan& plan, const Inputs& in, const bool manual) {
   // Not `plan = Plan{}`: that would build the whole struct on the stack first.
   plan.in = in;
+  plan.manual = manual;
   plan.delta = in.stepAfter - in.stepBefore;
   plan.anchor = in.stepAfter;
   plan.slotCount = 0;
@@ -179,7 +189,7 @@ Result dateAndPublish(const Inputs& inputs, const size_t maxPasses, const uint16
   }
   size_t pass = 0;
   for (; pass < maxPasses; ++pass) {
-    if (!buildPlan(*plan, inputs)) {
+    if (!buildPlan(*plan, inputs, false)) {
       result.ok = false;
       break;
     }
@@ -196,6 +206,12 @@ Result dateAndPublish(const Inputs& inputs, const size_t maxPasses, const uint16
   result.announced = announcedThisCall;
   result.held = heldSessions::count();
   return result;
+}
+
+bool applyManual(const Inputs& manualAsStep, const uint32_t offsetGeneration) {
+  auto plan = makeUniqueNoThrow<Plan>();
+  if (!plan || !buildPlan(*plan, manualAsStep, true)) return false;
+  return heldSessions::applyManualStarts(dateOne, plan.get(), offsetGeneration);
 }
 
 Result dateAndPublish(const size_t maxPasses, const uint16_t announceBudget) {
