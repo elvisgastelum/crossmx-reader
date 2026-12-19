@@ -62,7 +62,9 @@
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/session/SessionEvent.h"
+#include "readingstats/time/DeviceTime.h"
 #include "readingstats/time/TimeSource.h"
+#include "sync/ReadingSessionLog.h"
 #endif
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
@@ -836,7 +838,8 @@ void setup() {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   // After the floor restore, before SNTP can run: a power-on starts a new span and clears the SNTP step record.
   timeSource::begin();
-  dating::setPublished(sessionEvent::emitDated);  // a dated session queues its reader.session event
+  dating::setPublished(sessionEvent::emitDated);                      // a dated session queues its reader.session event
+  readingSessionLog::setRawDeviceTime(deviceTime::rawInTrustedSpan);  // upload device_time from raw time() after SNTP
 #endif
   bleturner::begin(pageturner::host, SETTINGS.ble);
 

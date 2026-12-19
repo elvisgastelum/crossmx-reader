@@ -10,10 +10,10 @@ also downloads the stats (RST-44).
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
-| src/main.cpp | 62 | Includes the SNTP step record (IRS-6), the pre-upload dating step (IRS-9) and the dated-session plugin event (IRS-11). |
-| src/main.cpp | 544 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11). |
-| src/main.cpp | 836 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); registers the plugin event of a dated session (IRS-11). |
-| src/main.cpp | 1341 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11). |
+| src/main.cpp | 62 | Includes the SNTP step record (IRS-6), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25). |
+| src/main.cpp | 546 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11). |
+| src/main.cpp | 838 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1344 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11). |
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9). |
 | src/activities/network/WifiSelectionActivity.cpp | 553 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
 
@@ -172,7 +172,7 @@ and first SNTP step from `timeSource` (RTC memory, never RAM), then calls
 sidecar and the log hold every session that could be dated, and the caller
 uploads. `dating::dateAndPublish(const Inputs&)` is the same with the inputs
 given, for host tests. The upload paths reach it through `dating::dateBeforeUpload`
-(IRS-9, below) and the reader flush holds sessions from IRS-10. `device_time` in the upload body is not touched here (IRS-25).
+(IRS-9, below) and the reader flush holds sessions from IRS-10. `device_time` in the upload body is set by IRS-25 (hooks/reader.md, "device_time").
 
 How a held session gets its start (`raw` is its stored system-clock start):
 

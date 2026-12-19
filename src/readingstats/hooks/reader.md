@@ -16,6 +16,9 @@ Forward page turns and the page sidecar (RST-12, RST-35).
 | src/activities/reader/ReaderActivity.cpp | 22 | Includes the page sidecar and the session stamp. |
 | src/activities/reader/ReaderActivity.cpp | 32 | Stamps each finished render with the chip date or raw clock, plus span and step generation, in place of `readingSessionLog::clockNow` (IRS-10). |
 | src/activities/reader/ReaderActivity.cpp | 171 | At the flush, holds a session whose start was no date yet; otherwise writes the page count to the sidecar and the session on as before (IRS-10). |
+| src/sync/ReadingSessionLog.h | 32 | Declares `setRawDeviceTime`, the hook that lets the upload take `device_time` from the fork's time state (IRS-25). |
+| src/sync/ReadingSessionLog.cpp | 100 | Holds the `setRawDeviceTime` function pointer (IRS-25). |
+| src/sync/ReadingSessionLog.cpp | 258 | In a trusted span, a non-chip upload batch sends `device_time` from raw `time()` instead of the floor-clamped trusted clock (IRS-25). |
 
 ## Session stamp and flush (IRS-10)
 
@@ -52,6 +55,18 @@ Known limits:
   when a step finished in between. Without it a post-step time could pair with a
   pre-step record and be dated twice.
 - A path longer than 400 bytes is held as empty (the log drops it too).
+
+## device_time in the upload (IRS-25)
+
+`readingSessionLog::upload` ends each batch with `device_time`, the clock the batch's
+starts came from, read as it is sent. Before: a batch without `clk` sent
+`trustedtime::trustedNow()`, the floor-clamped clock. Now, in a span where SNTP has
+set the clock (`timeSource::snapshot().trusted`, via `deviceTime::rawInTrustedSpan` in
+`src/readingstats/time/DeviceTime.{h,cpp}`, registered at boot with
+`readingSessionLog::setRawDeviceTime`), it sends raw `time()` (no floor, no manual offset). Held sessions are dated before they are logged, so the server must not
+move them again by the amount the floor sits ahead of real time. Chip batches
+(`clk=1`) and spans without an SNTP step are unchanged: `trustedNow()`, and no
+`device_time` while it is 0.
 
 ## What counts
 

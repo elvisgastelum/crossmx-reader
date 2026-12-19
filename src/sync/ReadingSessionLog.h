@@ -29,4 +29,11 @@ bool append(const std::string& document, const std::string& bookPath, const std:
 // One call sends a bounded number; the rest follow on later syncs.
 bool upload(SyncRequest& sync);
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+// Lets upload() take the device_time of a batch stamped from the system clock from the fork's time state. The
+// function returns false to keep the trusted clock. Null (the default) always keeps it.
+using RawDeviceTimeFn = bool (*)(int64_t& out);
+void setRawDeviceTime(RawDeviceTimeFn fn);
+#endif
+
 }  // namespace readingSessionLog
