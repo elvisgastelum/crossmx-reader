@@ -111,15 +111,26 @@ One exception to "always go through a host": `KeyboardEntryActivity` drives the 
 
 ## Global gestures: do not reimplement these
 
-Three gestures are handled once, for every screen. Activities must not add their own edge-swipe handling:
+Four gestures are handled once, for every screen. Activities must not add their own edge-swipe handling:
 
 | Gesture | Trigger | Where it is handled |
 |---|---|---|
 | Back | Right-swipe starting in the left 25% of the screen | Folded into `Button::Back`, so the existing `wasPressed(Button::Back)` in your activity already fires |
 | Home | Up-swipe starting in the bottom 14% | `ActivityManager::loop()`; pops to Home (activities can override via `handleHomeGesture()`) |
 | Menu | Down-swipe starting in the top 14% | Activities that have a menu check `wasMenuGesture()` themselves (the reader does this) |
+| Edge light slide | Vertical drag starting in the left or right 8% band, at least 4% of the screen height and mostly vertical. Left sets brightness, right sets warmth (up is more). Needs the **Edge light slides** setting (default off), touch and a frontlight | `MappedInputManager::updateEdgeSlide()` claims it and `ActivityManager::loop()` applies and saves the light through `updateEdgeLightSlide()`; while claimed (and on the lift frame) no activity gets input from the contact |
 
 Because the back gesture arrives as `Button::Back`, most button-era activities gain back-swipe support with zero changes.
+
+### Edge light slide rules
+
+- Do not read or handle an edge slide in an activity. It is claimed before `loop()` of the current activity runs, so no tap, page turn, long press, list scroll or Back reaches it.
+- The right band is claimed only when the light has warmth control (`Frontlight.hasColorTemperature()`). Otherwise a drag there reaches the screen as before.
+- No slide starts while the light is off. Reaching 0 during a brightness drag turns the light off and keeps the last lit level; dragging back up turns it on. When **Slide Switch** is set to control the frontlight, brightness stops at the lowest level instead.
+- The slide is off (`ActivityManager::updateEdgeSlideEnabled()`) in `FrontlightPanel`, `ClipSelection`, `KeyboardEntry` and any activity that requires the exclusive-storage loop (USB drive). A new screen that reads the live finger position, such as drag handles or keys, must be added to that list.
+- Corner rule: with the setting on, a slide that starts in a bottom corner of the band and goes up sets the light instead of Home, and one that starts in a top corner and goes down sets the light instead of opening the Control Center or the reader menu. The edge slide is checked first in `ActivityManager::loop()`.
+- A mostly horizontal drag is left alone, so the Back swipe is unchanged.
+- There is no on-screen indicator, and the gestures are not configurable one by one.
 
 ---
 
