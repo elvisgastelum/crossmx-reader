@@ -49,7 +49,7 @@ Stamp take() {
       delay(1);
       continue;
     }
-    in.chipPlausible = timeState::chipEpoch(in.chipEpoch);
+    in.chipPlausible = !manualClock::chipOverridden() && timeState::chipEpoch(in.chipEpoch);
     in.rawNow = timeState::rawTime();
     const timeSource::Snapshot after = timeSource::snapshot();
     in.hasStep = before.hasStep;
@@ -60,14 +60,16 @@ Stamp take() {
   if (!consistent) {
     // A step stuck for 50 ms: stamp what the clock and the chip say now, untrusted, in the span of now.
     in = Inputs{};
-    in.chipPlausible = timeState::chipEpoch(in.chipEpoch);
+    in.chipPlausible = !manualClock::chipOverridden() && timeState::chipEpoch(in.chipEpoch);
     in.rawNow = timeState::rawTime();
     in.span = timeSource::snapshot().span;
   }
   return stampFrom(in);
 }
 
-Route routeFor(const bool fromChip, const Tag& start, const uint32_t spanNow, const uint32_t generationNow) {
+Route routeFor(const bool fromChip, const Tag& start, const uint32_t spanNow, const uint32_t generationNow,
+               const bool checkPending) {
+  if (checkPending) return Route::HOLD;
   if (fromChip) return Route::DIRECT;
   if (start.trusted && start.span == spanNow && start.generation == generationNow) return Route::DIRECT;
   return Route::HOLD;
@@ -89,7 +91,9 @@ void copyPath(char* out, const size_t capacity, const std::string* text) {
 
 Disposition flushSession(const Facts& facts) {
   const timeSource::Snapshot now = timeSource::snapshot();
-  if (routeFor(facts.fromChip, facts.tag, now.span, now.generation) == Route::DIRECT) return Disposition::APPEND;
+  if (routeFor(facts.fromChip, facts.tag, now.span, now.generation, manualClock::checkPending()) == Route::DIRECT) {
+    return Disposition::APPEND;
+  }
 
   heldSessions::Held held;
   if (facts.logDocument == nullptr || !heldSessions::docFromHex(facts.logDocument->c_str(), held.logDoc)) {
@@ -109,6 +113,9 @@ Disposition flushSession(const Facts& facts) {
   int64_t offset = 0;
   uint32_t offsetGeneration = 0;
   if (held.generation == 0 && held.span == now.span && manualClock::rawOffset(offset, offsetGeneration)) {
+    // A chip start is a date, not a raw stamp: the offset is taken against the chip.
+    int64_t chip = 0;
+    if (facts.fromChip && timeState::chipEpoch(chip)) offset += timeState::rawTime() - chip;
     held.manualStart = std::max<int64_t>(held.rawStart + offset, 0);
     held.manualGeneration = offsetGeneration;
   }

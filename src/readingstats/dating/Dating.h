@@ -35,8 +35,15 @@
 // Every start is forced unique, +1 s while it matches a start dated in the same batch or already in the
 // page sidecar.
 //
-// A held session with a manual start (a manual clock setting, see applyManual) is not dated here: it stays held
-// with that start until a later change commits it.
+// A held session with a manual start (a manual clock setting, see applyManual) is committed with that start. It is
+// final once the 10-minute check ran (generation 0), or unchecked when its manual clock was lost to a power loss.
+// A manual start past its bound is wrong and ignored: the network time of the step, the first start of the current
+// span, or the manual start of a later span. Such a session is dated as if it had none, and an earlier-span one is
+// counted back with its span.
+//
+// The entry form first runs the manual time check (manualClock::checkDue): it makes the manual starts of the
+// checked setting final, moved by the difference when the check corrected the clock, and only then publishes.
+// While a check is pending and network time has not arrived, nothing is published: `waiting` is set.
 //
 // Without a step in this power-on (never synced, or the network time did not arrive) nothing is dated
 // and nothing is published: `waiting` is set and the sessions stay held.

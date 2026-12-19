@@ -83,6 +83,10 @@ bool setManual(int64_t offset, uint32_t offsetGeneration, uint32_t stepGeneratio
 // The stored manual offset while it is still tied to this span and generation and no step is under way.
 bool manual(Manual& out);
 
+// The manual record of this span, whatever step generation it was set in: it waits for its check after a step.
+// False when none. A step under way does not hide it: the check is still pending.
+bool manualOfSpan(Manual& out);
+
 void clearManual();
 
 }  // namespace timeSource

@@ -3,6 +3,7 @@
 #include "ManualClock.h"
 
 #include <Arduino.h>
+#include <Logging.h>
 #include <Preferences.h>
 
 #include "TimeSource.h"
@@ -17,19 +18,36 @@ constexpr int64_t MAX_PLAUSIBLE = 4102444800LL;
 
 constexpr char NVS_SPACE[] = "rsmanual";
 constexpr char NVS_KEY[] = "rec";
+constexpr char RESULT_KEY[] = "res";
+
+constexpr uint8_t PHASE_ACTIVE = 0;   // the offset applies while it holds; an old record's padding byte reads as this
+constexpr uint8_t PHASE_CHECKED = 1;  // the check is done; the offset is never applied, the chip write is still due
 
 // The NVS offset, written with one key so a power cut leaves the old record or the new one.
 struct NvsRecord {
   uint8_t version;
-  uint8_t pad[3];
+  uint8_t phase;
+  uint8_t pad[2];
   uint32_t span;
   uint32_t stepGeneration;
   uint32_t offsetGeneration;
   int64_t offset;     // manual UTC minus the chip reading at the set
-  int64_t chipAtSet;  // the chip reading at the set; a chip reading earlier than this voids the record
+  int64_t chipAtSet;  // the chip reading at the set; a chip reading earlier than this stops the offset
 };
 static_assert(sizeof(NvsRecord) == 32, "NvsRecord is stored as is");
 constexpr uint8_t NVS_VERSION = 1;
+
+// The last check result, one key. `at` is the network time of the check, 0 while PENDING.
+struct CheckRecord {
+  uint8_t version;
+  uint8_t outcome;
+  uint8_t pad[2];
+  uint32_t offsetGeneration;
+  int64_t diff;
+  int64_t at;
+};
+static_assert(sizeof(CheckRecord) == 24, "CheckRecord is stored as is");
+constexpr uint8_t CHECK_VERSION = 1;
 
 // The RAM copy of the NVS record, read once per boot. The render task reads it, the main task writes it: every
 // access copies the struct in or out under `lock`; NVS I/O never runs inside it.
@@ -37,7 +55,6 @@ portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 NvsRecord nvsRecord;
 bool nvsLoaded = false;
 bool nvsPresent = false;
-bool nvsVoidSeen = false;  // a read found the record void; poll() removes it from NVS
 uint32_t polledGeneration = UINT32_MAX;
 
 // Reads NVS once per boot; any task. A store() that ran meanwhile wins.
@@ -77,12 +94,11 @@ void publishRecord(const NvsRecord* rec) {
   portENTER_CRITICAL(&lock);
   nvsLoaded = true;
   nvsPresent = rec != nullptr;
-  nvsVoidSeen = false;
   if (rec) nvsRecord = *rec;
   portEXIT_CRITICAL(&lock);
 }
 
-// Main task only. Drops the NVS record and the RAM copy, so a void record stays void.
+// Main task only. Drops the NVS record and the RAM copy.
 void dropNvs() {
   publishRecord(nullptr);
   Preferences prefs;
@@ -94,47 +110,45 @@ void dropNvs() {
   prefs.end();
 }
 
-enum class Check : uint8_t { VALID, VOID, UNKNOWN };
-
-// Whether the record still holds. UNKNOWN: a step is under way or the chip has no reading to measure against.
-Check check(const NvsRecord& rec, int64_t& chip) {
-  const timeSource::Snapshot snapshot = timeSource::snapshot();
-  if (snapshot.stepping) return Check::UNKNOWN;
-  // Same span: only the step generation it was set in. A new span (power loss): only while SNTP has not set the clock.
-  const bool valid = rec.span == snapshot.span ? rec.stepGeneration == snapshot.generation : !snapshot.trusted;
-  if (!valid) return Check::VOID;
-  if (!timeState::chipEpoch(chip)) return Check::UNKNOWN;
-  return chip < rec.chipAtSet ? Check::VOID : Check::VALID;  // a chip reading earlier than at the set: set back
+bool storeResult(const CheckRecord& result) {
+  Preferences prefs;
+  if (!prefs.begin(NVS_SPACE, /*readOnly=*/false)) return false;
+  const bool stored = prefs.putBytes(RESULT_KEY, &result, sizeof(result)) == sizeof(result);
+  prefs.end();
+  return stored;
 }
 
-// Read-only: a void record only returns false, and asks poll() to remove it.
+Outcome outcomeFor(const int64_t diff) {
+  return (diff <= CHECK_TOLERANCE_S && diff >= -CHECK_TOLERANCE_S) ? Outcome::ACCEPTED : Outcome::CORRECTED;
+}
+
+// Whether the NVS offset applies now. Never writes: a record that does not hold waits for its check.
 bool nvsNow(int64_t& out, NvsRecord& rec) {
-  if (!copyRecord(rec)) return false;
+  if (!copyRecord(rec) || rec.phase != PHASE_ACTIVE) return false;
+  const timeSource::Snapshot snapshot = timeSource::snapshot();
+  if (snapshot.stepping) return false;
+  // Same span: only the step generation it was set in. A new span (power loss): only while SNTP has not set the clock.
+  const bool valid = rec.span == snapshot.span ? rec.stepGeneration == snapshot.generation : !snapshot.trusted;
   int64_t chip = 0;
-  const Check state = check(rec, chip);
-  if (state == Check::VOID) {
-    portENTER_CRITICAL(&lock);
-    if (nvsPresent && nvsRecord.offsetGeneration == rec.offsetGeneration) {  // not a newer store()
-      nvsVoidSeen = true;
-      nvsPresent = false;
-    }
-    portEXIT_CRITICAL(&lock);
-  }
-  if (state != Check::VALID) return false;
+  if (!valid || !timeState::chipEpoch(chip) || chip < rec.chipAtSet) return false;  // earlier than at the set: set back
   out = chip + rec.offset;
   return true;
 }
+
+bool activeNvsRecord(NvsRecord& rec) { return copyRecord(rec) && rec.phase == PHASE_ACTIVE; }
 }  // namespace
 
 Set store(const int64_t utc, uint32_t& offsetGeneration) {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
   if (snapshot.trusted || snapshot.stepping || utc < MIN_PLAUSIBLE || utc >= MAX_PLAUSIBLE) return Set::REJECTED;
   const uint32_t generation = timeSource::nextManualGeneration();
+  const CheckRecord pending{CHECK_VERSION, static_cast<uint8_t>(Outcome::PENDING), {}, generation, 0, 0};
 
   int64_t chip = 0;
   if (timeState::chipEpoch(chip)) {
     NvsRecord rec{};
     rec.version = NVS_VERSION;
+    rec.phase = PHASE_ACTIVE;
     rec.span = snapshot.span;
     rec.stepGeneration = snapshot.generation;
     rec.offsetGeneration = generation;
@@ -147,34 +161,116 @@ Set store(const int64_t utc, uint32_t& offsetGeneration) {
     if (!stored) return Set::FAILED;
     publishRecord(&rec);
     timeSource::clearManual();
+    if (!storeResult(pending)) LOG_ERR("MCLK", "Check result not stored");
     offsetGeneration = generation;
     return Set::SET;
   }
 
   if (!timeSource::setManual(utc - timeState::rawTime(), generation, snapshot.generation)) return Set::REJECTED;
   dropNvs();  // an older chip-relative record must not outlive this one
+  if (!storeResult(pending)) LOG_ERR("MCLK", "Check result not stored");
   offsetGeneration = generation;
   return Set::SET;
 }
 
-void poll() {
-  const timeSource::Snapshot snapshot = timeSource::snapshot();
-  if (snapshot.stepping) return;
-  portENTER_CRITICAL(&lock);
-  const bool voidSeen = nvsVoidSeen;
-  portEXIT_CRITICAL(&lock);
-  if (snapshot.generation == polledGeneration && !voidSeen) return;
-  polledGeneration = snapshot.generation;
+bool lastCheck(CheckResult& out) {
+  CheckRecord rec{};
+  Preferences prefs;
+  if (!prefs.begin(NVS_SPACE, /*readOnly=*/true)) return false;
+  const bool ok = prefs.getBytesLength(RESULT_KEY) == sizeof(rec) &&
+                  prefs.getBytes(RESULT_KEY, &rec, sizeof(rec)) == sizeof(rec) && rec.version == CHECK_VERSION &&
+                  rec.outcome <= static_cast<uint8_t>(Outcome::UNCHECKED);
+  prefs.end();
+  if (ok) out = CheckResult{static_cast<Outcome>(rec.outcome), rec.offsetGeneration, rec.diff, rec.at};
+  return ok;
+}
+
+bool checkPending() {
+  timeSource::Manual manual;
+  if (timeSource::manualOfSpan(manual)) return true;
+  NvsRecord rec{};
+  return activeNvsRecord(rec);
+}
+
+bool checkDue(Due& out) {
+  const timeSource::Snapshot before = timeSource::snapshot();
+  if (!before.trusted || before.stepping) return false;
+
+  timeSource::Manual manual;
+  if (timeSource::manualOfSpan(manual)) {
+    // The first step of the span came after the set, so its `before` side is the manual clock's own time.
+    const int64_t diff = before.step.after - (before.step.before + manual.offset);
+    out = Due{manual.offsetGeneration, outcomeFor(diff), diff, timeState::rawTime()};
+    return true;
+  }
 
   NvsRecord rec{};
-  load();
-  portENTER_CRITICAL(&lock);
-  const bool present = nvsPresent || voidSeen;
-  rec = nvsRecord;
-  portEXIT_CRITICAL(&lock);
-  if (!present) return;
+  if (!activeNvsRecord(rec)) return false;
   int64_t chip = 0;
-  if (voidSeen || check(rec, chip) == Check::VOID) dropNvs();
+  const bool chipKnown = timeState::chipEpoch(chip);
+  const int64_t raw = timeState::rawTime();
+  const timeSource::Snapshot after = timeSource::snapshot();
+  if (after.stepping || after.generation != before.generation) return false;  // the clock moved under the read
+  if (!chipKnown || chip < rec.chipAtSet) {
+    out = Due{rec.offsetGeneration, Outcome::UNCHECKED, 0, raw};
+    return true;
+  }
+  const int64_t diff = raw - (chip + rec.offset);
+  out = Due{rec.offsetGeneration, outcomeFor(diff), diff, raw};
+  return true;
+}
+
+void finishCheck(const Due& due) {
+  const CheckRecord result{CHECK_VERSION, static_cast<uint8_t>(due.outcome), {}, due.offsetGeneration, due.diff,
+                           due.networkNow};
+  if (!storeResult(result)) LOG_ERR("MCLK", "Check result not stored");
+
+  timeSource::Manual manual;
+  if (timeSource::manualOfSpan(manual) && manual.offsetGeneration == due.offsetGeneration) {
+    timeSource::clearManual();
+    return;
+  }
+  NvsRecord rec{};
+  if (!activeNvsRecord(rec) || rec.offsetGeneration != due.offsetGeneration) return;
+  rec.phase = PHASE_CHECKED;
+  // Published only once stored: the chip is written only while NVS says CHECKED, so a reboot never finds an
+  // ACTIVE record over a written chip. On failure the record stays ACTIVE (not applied after a step) and the
+  // next dating run checks again.
+  Preferences prefs;
+  const bool stored =
+      prefs.begin(NVS_SPACE, /*readOnly=*/false) && prefs.putBytes(NVS_KEY, &rec, sizeof(rec)) == sizeof(rec);
+  prefs.end();
+  if (stored) {
+    publishRecord(&rec);
+  } else {
+    LOG_ERR("MCLK", "Checked phase not stored");
+  }
+}
+
+bool chipOverridden() {
+  NvsRecord rec{};
+  return copyRecord(rec);
+}
+
+bool chipWriteDue() {
+  NvsRecord rec{};
+  return copyRecord(rec) && rec.phase == PHASE_CHECKED;
+}
+
+void chipWritten() { dropNvs(); }
+
+void poll() {
+  const timeSource::Snapshot snapshot = timeSource::snapshot();
+  if (!snapshot.trusted || snapshot.stepping || snapshot.generation == polledGeneration) return;
+  polledGeneration = snapshot.generation;
+  if (checkPending()) return;
+
+  CheckResult last{};
+  if (!lastCheck(last) || last.outcome != Outcome::PENDING) return;
+  // The setting was lost to a power loss before any check could run.
+  const CheckRecord result{CHECK_VERSION,       static_cast<uint8_t>(Outcome::UNCHECKED), {}, last.offsetGeneration, 0,
+                           timeState::rawTime()};
+  if (!storeResult(result)) LOG_ERR("MCLK", "Check result not stored");
 }
 
 bool now(int64_t& out) {
@@ -211,7 +307,6 @@ void reset() {
   portENTER_CRITICAL(&lock);
   nvsLoaded = false;
   nvsPresent = false;
-  nvsVoidSeen = false;
   portEXIT_CRITICAL(&lock);
   polledGeneration = UINT32_MAX;
 }

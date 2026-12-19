@@ -7,6 +7,8 @@ rs_add_test(UploadDatingTest
           ${REPO_ROOT}/src/readingstats/dating/Dating.cpp
           ${REPO_ROOT}/src/readingstats/time/NetworkTime.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
+          ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
           ${REPO_ROOT}/src/readingstats/held/HeldSessions.cpp
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
           ${REPO_ROOT}/src/readingstats/SessionLogReader.cpp
@@ -17,4 +19,5 @@ rs_add_test(UploadDatingTest
            ${CMAKE_CURRENT_SOURCE_DIR}/../trustedtime_sync/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../harness/http
            ${REPO_ROOT}/src/readingstats
-           ${REPO_ROOT}/src/readingstats/dating)
+           ${REPO_ROOT}/src/readingstats/dating
+           ${REPO_ROOT}/src/readingstats/time)

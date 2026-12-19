@@ -49,8 +49,9 @@ Info classify(const Inputs& in) {
 Info now() {
   int64_t manualNow = 0;
   const bool manualActive = manualClock::now(manualNow);
+  // A checked manual setting whose chip write is still due: the chip is known wrong.
   const Inputs in{timeSource::snapshot().trusted,
-                  chipPlausible(),
+                  chipPlausible() && !manualClock::chipWriteDue(),
                   trustedtime::trustedNow() != 0,
                   rawTime(),
                   manualActive,

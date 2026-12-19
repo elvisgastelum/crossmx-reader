@@ -8,16 +8,18 @@
 // How a reader session is stamped when it starts and where it goes when it ends.
 //
 // Every page render takes a stamp: the clock chip's date while the chip holds a plausible one (clk=1
-// in the session log), otherwise the raw system clock. Either way the stamp carries the power-on span
-// and the SNTP step generation of that moment (timeSource), and whether the raw clock was already
-// network time (`trusted`: a step happened this power-on). A stamp is never 0 for lack of a date: the
+// in the session log) and no chip-board manual setting exists, otherwise the raw system clock. Either
+// way the stamp carries the power-on span and the SNTP step generation of that moment (timeSource), and whether the raw
+// clock was already network time (`trusted`: a step happened this power-on). A stamp is never 0 for lack of a date: the
 // raw clock is the answer when nothing better exists, and dating (dating::dateAndPublish) turns it into
 // a date later.
 //
 // At the flush a session goes straight to the sidecar and the session log only when its start was a
 // date: from the chip, or from a trusted span that has not seen another step since the start. Any other
 // session is held (heldSessions) with its start span and generation, and dating shifts it by the
-// step of that span. Sessions under 10 s are dropped before this, as always.
+// step of that span. While a manual time check is pending (manualClock::checkPending) every session is
+// held, whatever its start: it is appended only after the check. Sessions under 10 s are dropped before
+// this, as always.
 namespace sessionStamp {
 
 // What the session start must remember besides its time: the span and step generation it was read in.
@@ -53,8 +55,9 @@ enum class Route : uint8_t {
   HOLD,    // keep it with its tags until dating
 };
 
-// Where a session whose start was `fromChip`/`start` goes, given the span and generation now.
-Route routeFor(bool fromChip, const Tag& start, uint32_t spanNow, uint32_t generationNow);
+// Where a session whose start was `fromChip`/`start` goes, given the span and generation now. HOLD whenever
+// a manual time check is pending.
+Route routeFor(bool fromChip, const Tag& start, uint32_t spanNow, uint32_t generationNow, bool checkPending = false);
 
 // The session's facts at the flush.
 struct Facts {

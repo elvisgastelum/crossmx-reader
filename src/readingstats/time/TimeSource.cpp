@@ -106,6 +106,15 @@ bool manual(Manual& out) {
   return ok;
 }
 
+bool manualOfSpan(Manual& out) {
+  portENTER_CRITICAL(&lock);
+  const ManualRecord& m = detail::manual;
+  const bool ok = m.magic == MANUAL_MAGIC && m.span == detail::rtc.span;
+  if (ok) out = Manual{m.offset, m.offsetGeneration};
+  portEXIT_CRITICAL(&lock);
+  return ok;
+}
+
 void clearManual() {
   portENTER_CRITICAL(&lock);
   detail::manual = ManualRecord{};

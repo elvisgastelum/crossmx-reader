@@ -50,7 +50,8 @@ struct Held {
   uint16_t endBp = 0;
   // Provisional start from a manual clock setting; 0 until one is applied. Separate from datedStart.
   int64_t manualStart = 0;
-  uint32_t manualGeneration = 0;  // offset generation manualStart was computed under
+  uint32_t manualGeneration = 0;  // offset generation manualStart was computed under; 0 with a manualStart: checked by
+                                  // the 10-minute check (final)
   // The start commit() publishes; 0 while undated. Once set it is never changed, so a retry after a cut
   // keeps the date the first try chose.
   int64_t datedStart = 0;

@@ -7,6 +7,7 @@
 #include <TrustedTime.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -172,7 +173,7 @@ TEST_F(ManualSetTest, AfterAPowerLossTheHeldSessionsKeepTheirManualDays) {
   EXPECT_TRUE(hasDay(*summary, today - 2));
 }
 
-TEST_F(ManualSetTest, NetworkTimeAfterAPowerLossLeavesTheManualRecordsHeld) {
+TEST_F(ManualSetTest, NetworkTimeAfterAPowerLossCommitsTheUncheckedManualRecordsAtTheirManualDates) {
   holdThreeSpans();
   ASSERT_EQ(manualClock::set(MANUAL), manualClock::Set::SET);
   const std::vector<Held> before = allHeld();
@@ -181,22 +182,21 @@ TEST_F(ManualSetTest, NetworkTimeAfterAPowerLossLeavesTheManualRecordsHeld) {
   hold(make(RAW_NOW + 100, span));  // stamped after the power loss: no manual start
   timeSource::recordStep(RAW_NOW + 200, TRUE0);
 
+  // The check cannot run for them (the setting went with the power loss): they keep their manual dates.
   const dating::Result result = dating::dateAndPublish();
   EXPECT_TRUE(result.ok);
-  EXPECT_EQ(result.published, 1u);  // only the record without a manual start
-  EXPECT_EQ(result.held, 4u);
-  const std::vector<Held> after = allHeld();
-  ASSERT_EQ(after.size(), 4u);
-  for (size_t i = 0; i < 4; ++i) {
-    EXPECT_EQ(after[i].manualStart, before[i].manualStart);
-    EXPECT_EQ(after[i].manualGeneration, before[i].manualGeneration);
-    EXPECT_EQ(after[i].datedStart, 0);
-  }
-  const auto summary = overlay(span);
-  const int32_t today = dayOf(MANUAL);
-  EXPECT_TRUE(hasDay(*summary, today));
-  EXPECT_TRUE(hasDay(*summary, today - 1));
-  EXPECT_TRUE(hasDay(*summary, today - 2));
+  EXPECT_EQ(result.published, 5u);
+  EXPECT_EQ(result.held, 0u);
+  std::vector<int64_t> expected;
+  for (size_t i = 0; i < 4; ++i) expected.push_back(before[i].manualStart);
+  expected.push_back(TRUE0 - 100);  // the record without one: raw + the step
+  std::vector<int64_t> logged;
+  SessionLogReader reader;
+  ASSERT_TRUE(reader.open(0));
+  SessionLogReader::Session session;
+  while (reader.next(session)) logged.push_back(session.start);
+  std::sort(logged.begin(), logged.end());
+  EXPECT_EQ(logged, expected);
 }
 
 TEST_F(ManualSetTest, ASecondSetRedatesTheCurrentSpanAndKeepsTheEarlierManualStarts) {

@@ -71,16 +71,38 @@ an offset over `time()`: `time()` never moves and the trustedtime floor is never
   whose chip has no reading; lost on a power loss. On a chip board whose chip has a reading it
   is stored in NVS (namespace `rsmanual`, key `rec`) relative to the chip, with the chip reading
   at the set. The generation counter is NVS `rsmanual`/`gen`.
-- **When it is void.** After any SNTP step (it is tied to the step generation, under the step
-  lock); on a power loss for the RTC copy; when the chip reads earlier than at the set for the
-  NVS copy. A read only reports a void NVS record; `manualClock::poll()` (main loop, main
-  task) removes the key, on its first call and after each step generation change. A power cut
-  between a step and the next poll could keep a chip-board record (a tiny window). The NVS
-  offset stays valid across a power loss only until SNTP sets the clock.
-- **Held sessions.** A set writes `manualStart` and the offset generation into every held record
-  that is not dated, counted like a step at the manual time (`dating::applyManual`). A held
-  append while an offset is active writes it too. The sessions stay held; network time does
-  not re-date a record that has a `manualStart`. Committing them is a later change.
+- **Check at network time (IRS-19).** The first network time after a manual set checks it.
+  diff = network time minus the manual-based time (X4/RTC: first step's after minus (before +
+  offset); chip board: time() minus (chip reading + offset)). |diff| <= 600 s
+  (`manualClock::CHECK_TOLERANCE_S`): ACCEPTED, the manual dates stay. Over it: CORRECTED, the
+  held manual starts move by diff. Either way the offset is dropped (network time rules) and
+  sessions are appended and uploaded only after the check (`dating::dateAndPublish` entry form
+  runs it first). While a chip-board manual record exists, stamps ignore the chip and use raw
+  time, and the time state does not trust a chip whose write is still due.
+  Persisted formats (old data stays readable): `rsmanual`/`rec` byte 1 (was padding) is now
+  `phase`: 0 ACTIVE (every older record), 1 CHECKED (check done, offset never applied, chip
+  write due). New key `rsmanual`/`res`, 24 bytes little-endian: u8 version (1), u8 outcome
+  (0 PENDING, 1 ACCEPTED, 2 CORRECTED, 3 UNCHECKED), 2 pad bytes, u32 offset generation, i64
+  diff, i64 at (network time of the check, 0 while PENDING). Written PENDING at a set;
+  `manualClock::lastCheck` reads it for the Clock screen (IRS-20).
+  Chip write order: mark the record CHECKED in NVS, then `chipRepair::poll` writes the chip
+  (`HalClock::setUtc`, main task, on a new step generation, never while the check is pending),
+  then drops the record. A power cut after the chip write leaves CHECKED: the offset is never
+  applied twice and the next network time writes the chip again. clockHasBeenSynced is not
+  touched.
+- **When it is void.** A step or SNTP after a power loss no longer voids a record: it waits for
+  the check. A chip read earlier than at the set stops the offset and the check reports
+  UNCHECKED. Unchecked: a setting lost to a power loss on the X4 cannot be checked (decision
+  manual-power-loss). Its sessions keep their manual dates and commit at the next network time;
+  `manualClock::poll` stores UNCHECKED. Bad manual date: a manual start later than the network
+  time of the step, the current span's first start, or a later span's manual start is ignored;
+  the session is dated as if it had none (counted back from the latest sync).
+- **Held sessions.** Pending check: the RTC record of the current span (X4), or the NVS record
+  in phase ACTIVE (chip board; survives power losses). While pending, the reader flush holds
+  every session (`sessionStamp::routeFor(..., checkPending)`), and dating publishes nothing
+  until network time. Held records: `manualStart` != 0 with `manualGeneration` 0 now means a
+  checked (final) manual start; the check rewrites the records of its setting this way in one
+  pass, so a cut never moves a start twice.
 - **Files.** Fork code only: no non-fork file is touched.
 
 ## Rollback

@@ -9,6 +9,7 @@
 
 #include "readingstats/PageSidecar.h"
 #include "readingstats/held/HeldSessions.h"
+#include "readingstats/time/ManualClock.h"
 
 namespace dating {
 namespace {
@@ -26,6 +27,13 @@ struct Slot {
   int64_t end;     // network time the slot is laid out to end at
 };
 
+// The earliest manual start held for one span, or for several folded together.
+struct Known {
+  uint32_t firstSpan;
+  uint32_t lastSpan;
+  int64_t start;
+};
+
 // What one commit() call needs to date its batch. Rebuilt for every call from the held file, which keeps
 // it right after a cut: it depends only on sessions that are still held, newest first.
 struct Plan {
@@ -35,6 +43,9 @@ struct Plan {
   int64_t anchor;
   Slot slots[MAX_SLOTS];
   size_t slotCount;
+  Known known[MAX_SLOTS];  // publishing only: manual starts by span, oldest first
+  size_t knownCount;
+  int64_t currentFirst;  // publishing only: earliest start of a current-span session without a manual start
   int64_t taken[heldSessions::MAX_BATCH];  // starts of dated sessions that commit() will publish first
   size_t takenCount;
   size_t seen;  // held sessions visited so far while the plan is built
@@ -78,9 +89,61 @@ int64_t currentSpanStart(const Plan& plan, const Held& held) {
   return held.generation > 0 ? held.rawStart : held.rawStart + plan.delta;
 }
 
-// A manual start stays with its record, unless a manual set is re-dating the current span.
+// Manual mode: an earlier span keeps the manual start it has; the current span is dated again.
 bool keepsManualStart(const Plan& plan, const Held& held) {
-  return held.manualStart != 0 && !(plan.manual && held.span == plan.in.span);
+  return plan.manual && held.manualStart != 0 && held.span != plan.in.span;
+}
+
+void addKnown(Plan& plan, const uint32_t span, const int64_t start) {
+  for (size_t i = 0; i < plan.knownCount; ++i) {
+    Known& known = plan.known[i];
+    if (span >= known.firstSpan && span <= known.lastSpan) {
+      known.start = std::min(known.start, start);
+      return;
+    }
+  }
+  if (plan.knownCount == MAX_SLOTS) {
+    // Too many spans: fold the two oldest, like addToSlot.
+    Known& first = plan.known[0];
+    first.lastSpan = plan.known[1].lastSpan;
+    first.start = std::min(first.start, plan.known[1].start);
+    for (size_t i = 1; i + 1 < plan.knownCount; ++i) plan.known[i] = plan.known[i + 1];
+    --plan.knownCount;
+  }
+  size_t at = plan.knownCount;
+  while (at > 0 && plan.known[at - 1].firstSpan > span) {
+    plan.known[at] = plan.known[at - 1];
+    --at;
+  }
+  plan.known[at] = Known{span, span, start};
+  ++plan.knownCount;
+}
+
+bool collectKnown(void* context, const Held& held) {
+  Plan& plan = *static_cast<Plan*>(context);
+  if (held.datedStart != 0) return true;
+  if (held.manualStart != 0) {
+    addKnown(plan, held.span, held.manualStart);
+  } else if (held.span == plan.in.span) {
+    plan.currentFirst = std::min(plan.currentFirst, currentSpanStart(plan, held));
+  }
+  return true;
+}
+
+// The latest a manual start of `span` can be: the network time of the step, the first session of the current
+// span, and the manual starts of the later spans. A manual start past it is wrong and is not used.
+int64_t manualBound(const Plan& plan, const uint32_t span) {
+  int64_t bound = plan.in.stepAfter;
+  if (span != plan.in.span) bound = std::min(bound, plan.currentFirst);
+  for (size_t i = 0; i < plan.knownCount; ++i) {
+    if (plan.known[i].firstSpan > span) bound = std::min(bound, plan.known[i].start);
+  }
+  return bound;
+}
+
+// Publishing: a manual start is the date unless it is past its bound.
+bool usesManualStart(const Plan& plan, const Held& held) {
+  return !plan.manual && held.manualStart != 0 && held.manualStart <= manualBound(plan, held.span);
 }
 
 bool collect(void* context, const Held& held) {
@@ -92,14 +155,17 @@ bool collect(void* context, const Held& held) {
     return true;
   }
   if (keepsManualStart(plan, held)) return true;
+  // A manual start that holds is the session's date, like a start already in network time.
+  const bool manualDate = usesManualStart(plan, held);
+  const int64_t known = manualDate ? held.manualStart : held.rawStart;
   if (held.span == plan.in.span) {
-    plan.anchor = std::min(plan.anchor, currentSpanStart(plan, held));
-  } else if (held.generation == 0) {
+    plan.anchor = std::min(plan.anchor, manualDate ? known : currentSpanStart(plan, held));
+  } else if (!manualDate && held.generation == 0) {
     addToSlot(plan, held);
   } else if (Slot* slot = slotFor(plan, held.span)) {
     // A session of an earlier span stamped after that power-on's step: its raw start is network time, and
     // the sessions stamped before the step came first.
-    slot->limit = std::min(slot->limit, held.rawStart);
+    slot->limit = std::min(slot->limit, known);
   }
   return true;
 }
@@ -117,7 +183,9 @@ bool dateOne(void* context, const Held& held, int64_t& out) {
   if (keepsManualStart(plan, held)) return false;
   if (plan.manual && held.generation > 0) return false;
   int64_t start;
-  if (held.generation > 0) {
+  if (usesManualStart(plan, held)) {
+    start = held.manualStart;
+  } else if (held.generation > 0) {
     start = held.rawStart;
   } else if (held.span == plan.in.span) {
     start = held.rawStart + plan.delta;
@@ -151,14 +219,17 @@ bool buildPlan(Plan& plan, const Inputs& in, const bool manual) {
   plan.delta = in.stepAfter - in.stepBefore;
   plan.anchor = in.stepAfter;
   plan.slotCount = 0;
+  plan.knownCount = 0;
+  plan.currentFirst = INT64_MAX;
   plan.takenCount = 0;
   plan.seen = 0;
+  if (!manual && !heldSessions::forEach(collectKnown, &plan)) return false;
   if (!heldSessions::forEach(collect, &plan)) return false;
   // The newest earlier span ends at the anchor; each older one ends where the next one starts, and never
   // after a session of its own that is already in network time.
   int64_t cursor = plan.anchor;
   for (size_t i = plan.slotCount; i-- > 0;) {
-    plan.slots[i].end = std::min(cursor, plan.slots[i].limit);
+    plan.slots[i].end = std::min({cursor, plan.slots[i].limit, manualBound(plan, plan.slots[i].lastSpan)});
     cursor = plan.slots[i].end - (plan.slots[i].maxEnd - plan.slots[i].minRaw);
   }
   return true;
@@ -214,7 +285,36 @@ bool applyManual(const Inputs& manualAsStep, const uint32_t offsetGeneration) {
   return heldSessions::applyManualStarts(dateOne, plan.get(), offsetGeneration);
 }
 
+namespace {
+// The manual start a check makes final: the record's own, or moved by the difference when the check corrected it.
+// Only a record of the checked setting counts; writing generation 0 marks a start as checked, so a cut between
+// the rewrite and the end of the check never moves a start twice.
+bool finalStart(void* context, const Held& held, int64_t& out) {
+  const manualClock::Due& due = *static_cast<const manualClock::Due*>(context);
+  if (due.offsetGeneration == 0 || held.manualStart == 0 || held.manualGeneration != due.offsetGeneration) {
+    return false;
+  }
+  out = due.outcome == manualClock::Outcome::CORRECTED ? held.manualStart + due.diff : held.manualStart;
+  return true;
+}
+}  // namespace
+
 Result dateAndPublish(const size_t maxPasses, const uint16_t announceBudget) {
+  manualClock::Due due;
+  if (manualClock::checkDue(due)) {
+    if (!heldSessions::applyManualStarts(finalStart, &due, 0)) {
+      Result failed;
+      failed.ok = false;
+      failed.held = heldSessions::count();
+      return failed;
+    }
+    manualClock::finishCheck(due);
+  } else if (manualClock::checkPending()) {
+    Result waiting;
+    waiting.waiting = true;
+    waiting.held = heldSessions::count();
+    return waiting;
+  }
   return dateAndPublish(inputsFrom(timeSource::snapshot()), maxPasses, announceBudget);
 }
 

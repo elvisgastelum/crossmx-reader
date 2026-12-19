@@ -1371,7 +1371,7 @@ void loop() {
     pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);  // the plugin events of the sessions just dated
   }
   chipRepair::poll();   // network time writes a chip that holds no plausible date
-  manualClock::poll();  // removes a void chip-board manual offset from NVS
+  manualClock::poll();  // stores UNCHECKED for a manual setting lost to a power loss
 #endif
 
   const unsigned long activityStartTime = millis();

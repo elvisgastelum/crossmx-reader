@@ -38,6 +38,8 @@ class SessionStampTest : public ::testing::Test {
     fake::resetCut();
     fake_nvs::storedSpan = 0;
     fake::chipNow = 0;
+    fake_nvs::clearKeyed();
+    manualClock::detail::reset();
     fake::now = FLOOR;
     fake::rawTime = FLOOR;
     timeSource::detail::rtc = timeSource::Record{};
@@ -156,6 +158,17 @@ TEST_F(SessionStampTest, TheRouteFollowsTheStartAndTheStepsSince) {
   EXPECT_EQ(sessionStamp::routeFor(false, trusted, span + 1, 1), Route::HOLD);
   EXPECT_EQ(sessionStamp::routeFor(false, untrusted, span, 0), Route::HOLD);
   EXPECT_EQ(sessionStamp::routeFor(false, untrusted, span, 1), Route::HOLD);  // began before the step
+}
+
+TEST_F(SessionStampTest, APendingManualCheckHoldsEveryRoute) {
+  const sessionStamp::Tag trusted{span, 1, true};
+  const sessionStamp::Tag untrusted{span, 0, false};
+  using sessionStamp::Route;
+  EXPECT_EQ(sessionStamp::routeFor(true, untrusted, span, 0, true), Route::HOLD);  // a chip start
+  EXPECT_EQ(sessionStamp::routeFor(false, trusted, span, 1, true), Route::HOLD);   // trusted, same generation
+  EXPECT_EQ(sessionStamp::routeFor(false, untrusted, span, 0, true), Route::HOLD);
+  EXPECT_EQ(sessionStamp::routeFor(true, untrusted, span, 0, false), Route::DIRECT);
+  EXPECT_EQ(sessionStamp::routeFor(false, trusted, span, 1, false), Route::DIRECT);
 }
 
 TEST_F(SessionStampTest, ASessionStartedFromTheChipAppendsWithClk) {

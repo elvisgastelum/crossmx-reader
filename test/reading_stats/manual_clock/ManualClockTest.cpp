@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <vector>
 
 #include "LocalStats.h"
 #include "StatsMath.h"
@@ -44,6 +45,7 @@ class ManualClockTest : public ::testing::Test {
     fake::chipDisplayCalls = 0;
     setenv("TZ", "UTC0", 1);
     tzset();
+    timeSource::recordStep(0, 0);  // ends a step an earlier test left under way; the power loss clears the rest
     powerLoss();
     manualClock::detail::reset();
   }
@@ -59,6 +61,21 @@ class ManualClockTest : public ::testing::Test {
     fake::chipNow = static_cast<time_t>(chip);
     fake::now = chip;
     fake::rawTime = chip;
+  }
+
+  // The SNTP override records a step: the system clock moves from `before` to `after`.
+  static void step(int64_t before, int64_t after) {
+    fake::rawTime = before;
+    timeSource::beginStep();
+    fake::now = after;
+    fake::rawTime = after;
+    timeSource::recordStep(before, after);
+  }
+
+  static manualClock::CheckResult lastCheck() {
+    manualClock::CheckResult result{};
+    EXPECT_TRUE(manualClock::lastCheck(result));
+    return result;
   }
 
   // The power cut: the RTC records go, NVS stays, the RAM copy of the NVS record is gone.
@@ -201,56 +218,52 @@ TEST_F(ManualClockTest, TheNvsOffsetSurvivesAPowerLossAndAReload) {
   EXPECT_EQ(now, JAN_15_2027_0800_UTC + 3 * HOUR);
 }
 
-TEST_F(ManualClockTest, AChipSetBackVoidsTheNvsOffsetForGood) {
+TEST_F(ManualClockTest, AChipSetBackStopsTheNvsOffsetButKeepsTheRecordForTheCheck) {
   chipBoard(JAN_15_2027_0800_UTC);
   ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
   fake::chipNow = JAN_15_2027_0800_UTC - 10;
   int64_t now;
   EXPECT_FALSE(manualClock::now(now));
-  manualClock::poll();  // a read that found the record void asks the poll to remove it
-  EXPECT_FALSE(fake_nvs::keyed().count("rec"));
-
-  fake::chipNow = JAN_15_2027_0800_UTC + 500;  // moving forward again does not bring it back
-  EXPECT_FALSE(manualClock::now(now));
-  manualClock::detail::reset();
-  EXPECT_FALSE(manualClock::now(now));
+  manualClock::poll();  // a poll no longer removes it
+  EXPECT_TRUE(fake_nvs::keyed().count("rec"));
+  EXPECT_TRUE(manualClock::checkPending());
 }
 
-TEST_F(ManualClockTest, AStepAfterTheSetVoidsTheNvsOffset) {
+TEST_F(ManualClockTest, AStepAfterTheSetStopsTheNvsOffsetButTheRecordWaitsForTheCheck) {
   chipBoard(JAN_15_2027_0800_UTC);
   ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
   timeSource::recordStep(JAN_15_2027_0800_UTC, JAN_15_2027_0800_UTC + 2);
   int64_t now;
   EXPECT_FALSE(manualClock::now(now));
   manualClock::poll();
-  EXPECT_FALSE(fake_nvs::keyed().count("rec"));
+  EXPECT_TRUE(fake_nvs::keyed().count("rec"));
+  EXPECT_TRUE(manualClock::checkPending());
 }
 
-TEST_F(ManualClockTest, AStepVoidsTheNvsOffsetWithoutAnyReadAndAPowerLossDoesNotBringItBack) {
+TEST_F(ManualClockTest, APowerLossAfterAStepKeepsThePendingNvsRecord) {
   chipBoard(JAN_15_2027_0800_UTC);
   ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
   timeSource::recordStep(JAN_15_2027_0800_UTC, JAN_15_2027_0800_UTC + 2);
-  manualClock::poll();  // no read in between
-  EXPECT_FALSE(fake_nvs::keyed().count("rec"));
+  manualClock::poll();
+  EXPECT_TRUE(fake_nvs::keyed().count("rec"));
 
-  cutPower();
+  cutPower();  // a new span that SNTP has not set: the offset applies again until the check
   int64_t now;
-  EXPECT_FALSE(manualClock::now(now));
-  EXPECT_FALSE(fake_nvs::keyed().count("rec"));
+  EXPECT_TRUE(manualClock::now(now));
+  EXPECT_TRUE(manualClock::checkPending());
 }
 
-TEST_F(ManualClockTest, AReadNeverWritesNvsSoAVoidRecordWaitsForThePoll) {
+TEST_F(ManualClockTest, AReadNeverWritesNvs) {
   chipBoard(JAN_15_2027_0800_UTC);
   ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  const std::vector<uint8_t> before = fake_nvs::keyed()["rec"];
   timeSource::recordStep(JAN_15_2027_0800_UTC, JAN_15_2027_0800_UTC + 2);
   int64_t now;
   int64_t offset;
   uint32_t generation;
   EXPECT_FALSE(manualClock::now(now));
   EXPECT_FALSE(manualClock::rawOffset(offset, generation));
-  EXPECT_TRUE(fake_nvs::keyed().count("rec"));
-  manualClock::poll();
-  EXPECT_FALSE(fake_nvs::keyed().count("rec"));
+  EXPECT_EQ(fake_nvs::keyed()["rec"], before);
 }
 
 TEST_F(ManualClockTest, APollKeepsAValidNvsOffset) {
@@ -262,7 +275,7 @@ TEST_F(ManualClockTest, APollKeepsAValidNvsOffset) {
   EXPECT_TRUE(manualClock::now(now));
 }
 
-TEST_F(ManualClockTest, ANetworkStepAfterAPowerLossVoidsTheNvsOffset) {
+TEST_F(ManualClockTest, ANetworkStepAfterAPowerLossStopsTheNvsOffsetButKeepsTheRecord) {
   chipBoard(JAN_15_2027_0800_UTC);
   ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
   cutPower();
@@ -270,7 +283,8 @@ TEST_F(ManualClockTest, ANetworkStepAfterAPowerLossVoidsTheNvsOffset) {
   int64_t now;
   EXPECT_FALSE(manualClock::now(now));
   manualClock::poll();
-  EXPECT_FALSE(fake_nvs::keyed().count("rec"));
+  EXPECT_TRUE(fake_nvs::keyed().count("rec"));
+  EXPECT_TRUE(manualClock::checkPending());
 }
 
 TEST_F(ManualClockTest, ANvsWriteFailureStoresNothing) {
@@ -316,4 +330,225 @@ TEST_F(ManualClockTest, AChipBoardTodayFollowsTheManualDay) {
   EXPECT_EQ(localStats::today().day, chipDay);
   ASSERT_EQ(store(JAN_15_2027_0800_UTC + 2 * 86400), Set::SET);
   EXPECT_EQ(localStats::today().day, chipDay + 2);
+}
+
+// X4 board: the manual clock lives in RTC memory and is checked at the first step of the span.
+TEST_F(ManualClockTest, X4DriftJustUnderTheToleranceIsAccepted) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);  // offset = JAN_15 - 400
+  step(500, JAN_15_2027_0800_UTC + 100 + 599);
+  ASSERT_TRUE(manualClock::checkPending());
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(due.diff, 599);
+  EXPECT_EQ(due.networkNow, JAN_15_2027_0800_UTC + 100 + 599);
+}
+
+TEST_F(ManualClockTest, X4DriftOfExactlyTheToleranceIsAccepted) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  step(500, JAN_15_2027_0800_UTC + 100 - 600);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(due.diff, -600);
+}
+
+TEST_F(ManualClockTest, X4DriftJustOverTheToleranceIsCorrected) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  step(500, JAN_15_2027_0800_UTC + 100 + 601);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::CORRECTED);
+  EXPECT_EQ(due.diff, 601);
+}
+
+TEST_F(ManualClockTest, X4FinishCheckClearsTheOffsetAndStoresTheResult) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  step(500, JAN_15_2027_0800_UTC + 100 + 601);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+
+  int64_t now;
+  EXPECT_FALSE(manualClock::now(now));
+  EXPECT_FALSE(timeState::now().manual);
+  EXPECT_FALSE(manualClock::checkPending());
+  const manualClock::CheckResult result = lastCheck();
+  EXPECT_EQ(result.outcome, manualClock::Outcome::CORRECTED);
+  EXPECT_EQ(result.offsetGeneration, due.offsetGeneration);
+  EXPECT_EQ(result.diff, 601);
+  EXPECT_EQ(result.at, JAN_15_2027_0800_UTC + 100 + 601);
+  manualClock::Due again{};
+  EXPECT_FALSE(manualClock::checkDue(again));
+}
+
+TEST_F(ManualClockTest, AnAcceptedCheckStoresItsResultToo) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  step(500, JAN_15_2027_0800_UTC + 100 + 599);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  const manualClock::CheckResult result = lastCheck();
+  EXPECT_EQ(result.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(result.diff, 599);
+}
+
+TEST_F(ManualClockTest, TheResultIsPendingRightAfterTheSet) {
+  manualClock::CheckResult result{};
+  EXPECT_FALSE(manualClock::lastCheck(result));
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(JAN_15_2027_0800_UTC, generation), Set::SET);
+  result = lastCheck();
+  EXPECT_EQ(result.outcome, manualClock::Outcome::PENDING);
+  EXPECT_EQ(result.offsetGeneration, generation);
+  EXPECT_EQ(result.diff, 0);
+  EXPECT_EQ(result.at, 0);
+  EXPECT_TRUE(fake_nvs::keyed().count("res"));
+}
+
+TEST_F(ManualClockTest, NothingIsDueBeforeNetworkTime) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  manualClock::Due due{};
+  EXPECT_FALSE(manualClock::checkDue(due));
+  EXPECT_TRUE(manualClock::checkPending());
+}
+
+TEST_F(ManualClockTest, NothingIsDueMidStep) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  step(500, JAN_15_2027_0800_UTC + 100);
+  timeSource::beginStep();
+  manualClock::Due due{};
+  EXPECT_FALSE(manualClock::checkDue(due));
+}
+
+TEST_F(ManualClockTest, ALostX4SettingIsStoredUnchecked) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  cutPower();
+  step(400, JAN_15_2027_0800_UTC + 5);
+  manualClock::Due due{};
+  EXPECT_FALSE(manualClock::checkDue(due));
+  EXPECT_FALSE(manualClock::checkPending());
+  manualClock::poll();
+  const manualClock::CheckResult result = lastCheck();
+  EXPECT_EQ(result.outcome, manualClock::Outcome::UNCHECKED);
+  EXPECT_EQ(result.at, JAN_15_2027_0800_UTC + 5);
+}
+
+TEST_F(ManualClockTest, APollBeforeNetworkTimeLeavesThePendingResult) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  cutPower();
+  manualClock::poll();
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::PENDING);
+}
+
+TEST_F(ManualClockTest, APollNeverOverwritesAFinishedResult) {
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC), Set::SET);
+  step(500, JAN_15_2027_0800_UTC + 100);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  manualClock::poll();
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::ACCEPTED);
+}
+
+// Chip board: the record is in NVS and survives power losses until the check.
+TEST_F(ManualClockTest, AChipBoardRecordStaysPendingAcrossAPowerLossAndIsCheckedAgainstTheChip) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  cutPower();
+  fake::chipNow = JAN_15_2027_0800_UTC + 50;
+  step(400, JAN_15_2027_0800_UTC + 3 * HOUR + 50 + 599);
+  ASSERT_TRUE(manualClock::checkPending());
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(due.diff, 599);
+  EXPECT_EQ(due.networkNow, JAN_15_2027_0800_UTC + 3 * HOUR + 50 + 599);
+}
+
+TEST_F(ManualClockTest, AChipBoardDriftOverTheToleranceIsCorrected) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  step(JAN_15_2027_0800_UTC, JAN_15_2027_0800_UTC + 3 * HOUR - 601);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::CORRECTED);
+  EXPECT_EQ(due.diff, -601);
+}
+
+TEST_F(ManualClockTest, AChipBoardFinishCheckLeavesTheChipWriteDueAndTheOffsetUnapplied) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  cutPower();
+  step(400, JAN_15_2027_0800_UTC + 3 * HOUR + 10);
+  EXPECT_FALSE(manualClock::chipWriteDue());
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+
+  int64_t now;
+  int64_t offset;
+  uint32_t generation;
+  EXPECT_FALSE(manualClock::now(now));
+  EXPECT_FALSE(manualClock::rawOffset(offset, generation));
+  EXPECT_FALSE(manualClock::checkPending());
+  EXPECT_TRUE(manualClock::chipWriteDue());
+  EXPECT_TRUE(fake_nvs::keyed().count("rec"));
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::ACCEPTED);
+
+  manualClock::detail::reset();  // a reboot reads the phase back
+  EXPECT_TRUE(manualClock::chipWriteDue());
+  EXPECT_FALSE(manualClock::now(now));
+
+  manualClock::chipWritten();
+  EXPECT_FALSE(manualClock::chipWriteDue());
+  EXPECT_FALSE(fake_nvs::keyed().count("rec"));
+}
+
+TEST_F(ManualClockTest, AChipSetBackBeforeTheCheckIsUnchecked) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  fake::chipNow = JAN_15_2027_0800_UTC - 10;
+  step(JAN_15_2027_0800_UTC, JAN_15_2027_0800_UTC + 20);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::UNCHECKED);
+  EXPECT_EQ(due.diff, 0);
+  manualClock::finishCheck(due);
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::UNCHECKED);
+  EXPECT_TRUE(manualClock::chipWriteDue());
+}
+
+TEST_F(ManualClockTest, AnOldNvsRecordWithPhaseByteZeroReadsActive) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  std::vector<uint8_t>& raw = fake_nvs::keyed()["rec"];
+  ASSERT_EQ(raw.size(), 32u);
+  raw[1] = 0;  // the byte T17 wrote as padding
+  manualClock::detail::reset();
+  int64_t now;
+  ASSERT_TRUE(manualClock::now(now));
+  EXPECT_EQ(now, JAN_15_2027_0800_UTC + 3 * HOUR);
+  EXPECT_TRUE(manualClock::checkPending());
+  EXPECT_FALSE(manualClock::chipWriteDue());
+}
+
+TEST_F(ManualClockTest, AnNvsWriteFailureInFinishCheckKeepsTheCheckPendingAndALaterOneMarksItChecked) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  step(JAN_15_2027_0800_UTC, JAN_15_2027_0800_UTC + 3 * HOUR + 10);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+
+  fake_nvs::writes = false;
+  manualClock::finishCheck(due);
+  fake_nvs::writes = true;
+  EXPECT_FALSE(manualClock::chipWriteDue());
+  EXPECT_TRUE(manualClock::checkPending());
+
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  EXPECT_TRUE(manualClock::chipWriteDue());
+  EXPECT_FALSE(manualClock::checkPending());
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::ACCEPTED);
 }
