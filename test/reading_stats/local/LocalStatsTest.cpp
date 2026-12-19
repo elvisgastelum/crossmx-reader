@@ -15,6 +15,7 @@
 #include "StatsCache.h"
 #include "StatsMath.h"
 #include "readingstats/held/HeldSessions.h"
+#include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 
 using heldSessions::Held;
@@ -70,6 +71,8 @@ class LocalStatsTest : public ::testing::Test {
     fake::chipNow = 0;
     fake::now = 0;
     fake::rawTime = 500;
+    fake_nvs::clearKeyed();
+    manualClock::detail::reset();
     timeSource::detail::rtc = timeSource::Record{};
     timeSource::begin();
     span = timeSource::snapshot().span;
@@ -184,6 +187,29 @@ TEST_F(LocalStatsTest, ChipBoardTodayFollowsTheChipNotTheSystemClock) {
   const localStats::Today today = localStats::today();
   EXPECT_EQ(timeState::State::Trusted, today.state);
   EXPECT_EQ(TODAY, today.day);
+}
+
+// A chip board whose chip reads the wrong day, set by hand and checked against network time: the chip write is
+// still due, so the chip is not a date.
+TEST_F(LocalStatsTest, CheckedManualRecordWithTheChipNotYetWrittenFollowsNetworkTimeThenTheChip) {
+  fake::chipNow = at(TODAY - 2, 9);
+  fake::now = at(TODAY - 2, 9);
+  fake::rawTime = at(TODAY - 2, 9);
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(at(TODAY, 9) - 30, generation), manualClock::Set::SET);
+  fake::now = at(TODAY, 9);
+  fake::rawTime = at(TODAY, 9);
+  timeSource::recordStep(at(TODAY - 2, 9), at(TODAY, 9));
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  ASSERT_TRUE(manualClock::chipWriteDue());
+
+  EXPECT_EQ(TODAY, localStats::today().day);
+
+  fake::chipNow = at(TODAY + 1, 1);  // the chip was written, and reads a day ahead of time()
+  manualClock::chipWritten();
+  EXPECT_EQ(TODAY + 1, localStats::today().day);
 }
 
 }  // namespace

@@ -1,11 +1,14 @@
 // The Clock screen model: date checks, local/UTC conversion, field stepping and the note and sync row logic.
 #include <HalClock.h>
+#include <I18n.h>
 #include <Preferences.h>
 #include <TrustedTime.h>
 #include <esp_random.h>
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstdlib>
+#include <string>
 
 #include "ClockSetModel.h"
 #include "readingstats/ClockDisplay.h"
@@ -192,6 +195,46 @@ TEST(ClockSetCheckNoteTest, CorrectedSplitsTheRoundedDifference) {
   info = clockSet::checkNote(true, result(Outcome::CORRECTED, 900));
   EXPECT_EQ(info.hours, 0u);
   EXPECT_EQ(info.minutes, 15u);
+}
+
+std::string note(const clockSet::Applied& applied, bool hasCheck, const manualClock::CheckResult& check) {
+  char buf[96];
+  clockSet::formatNote(buf, sizeof(buf), applied, hasCheck, check);
+  return buf;
+}
+
+TEST(ClockSetFormatNoteTest, AppliedResultWinsOverTheCheck) {
+  using clockSet::SetNote;
+  const auto accepted = result(manualClock::Outcome::ACCEPTED, 0);
+  EXPECT_EQ(note({SetNote::SET, 0}, true, accepted), tr(STR_RS_CLOCK_SET_DONE));
+  char dated[96];
+  snprintf(dated, sizeof(dated), tr(STR_RS_CLOCK_SET_DATED), 3u);
+  EXPECT_EQ(note({SetNote::DATED, 3}, true, accepted), dated);
+  EXPECT_EQ(note({SetNote::REJECTED, 0}, true, accepted), tr(STR_RS_CLOCK_SET_REJECTED));
+  EXPECT_EQ(note({SetNote::FAILED, 0}, true, accepted), tr(STR_RS_CLOCK_SET_FAILED));
+  EXPECT_EQ(note({SetNote::HELD_FAILED, 0}, true, accepted), tr(STR_RS_CLOCK_SET_HELD_FAILED));
+}
+
+TEST(ClockSetFormatNoteTest, CheckNotesWhenNothingWasApplied) {
+  using manualClock::Outcome;
+  const clockSet::Applied none{};
+  EXPECT_EQ(note(none, true, result(Outcome::ACCEPTED, 30)), tr(STR_RS_CLOCK_CHECK_ACCEPTED));
+  char span[16];
+  char want[96];
+  snprintf(span, sizeof(span), tr(STR_RS_DURATION_HM), 2u, 5u);
+  snprintf(want, sizeof(want), tr(STR_RS_CLOCK_CHECK_CORRECTED), span);
+  EXPECT_EQ(note(none, true, result(Outcome::CORRECTED, -7500)), want);
+  snprintf(span, sizeof(span), tr(STR_RS_DURATION_M), 15u);
+  snprintf(want, sizeof(want), tr(STR_RS_CLOCK_CHECK_CORRECTED), span);
+  EXPECT_EQ(note(none, true, result(Outcome::CORRECTED, 900)), want);
+}
+
+TEST(ClockSetFormatNoteTest, NoNoteIsEmpty) {
+  using manualClock::Outcome;
+  const clockSet::Applied none{};
+  EXPECT_EQ(note(none, false, result(Outcome::ACCEPTED, 0)), "");
+  EXPECT_EQ(note(none, true, result(Outcome::PENDING, 0)), "");
+  EXPECT_EQ(note(none, true, result(Outcome::UNCHECKED, 0)), "");
 }
 
 TEST_F(ClockSetModelTest, DefaultsAndCurrentWithoutATime) {

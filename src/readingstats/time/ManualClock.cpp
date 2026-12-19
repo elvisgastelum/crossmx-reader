@@ -18,6 +18,7 @@ constexpr int64_t MAX_PLAUSIBLE = 4102444800LL;
 
 constexpr char NVS_SPACE[] = "rsmanual";
 constexpr char NVS_KEY[] = "rec";
+constexpr char GEN_KEY[] = "gen";
 constexpr char RESULT_KEY[] = "res";
 
 constexpr uint8_t PHASE_ACTIVE = 0;   // the offset applies while it holds; an old record's padding byte reads as this
@@ -141,7 +142,7 @@ bool activeNvsRecord(NvsRecord& rec) { return copyRecord(rec) && rec.phase == PH
 Set store(const int64_t utc, uint32_t& offsetGeneration) {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
   if (snapshot.trusted || snapshot.stepping || utc < MIN_PLAUSIBLE || utc >= MAX_PLAUSIBLE) return Set::REJECTED;
-  const uint32_t generation = timeSource::nextManualGeneration();
+  const uint32_t generation = timeSource::nextId(NVS_SPACE, GEN_KEY);
   const CheckRecord pending{CHECK_VERSION, static_cast<uint8_t>(Outcome::PENDING), {}, generation, 0, 0};
 
   int64_t chip = 0;
@@ -252,6 +253,8 @@ bool chipOverridden() {
   return copyRecord(rec);
 }
 
+bool chipSyncAllowed() { return !chipOverridden(); }
+
 bool chipWriteDue() {
   NvsRecord rec{};
   return copyRecord(rec) && rec.phase == PHASE_CHECKED;
@@ -301,6 +304,8 @@ bool rawOffset(int64_t& offset, uint32_t& offsetGeneration) {
   offsetGeneration = rec.offsetGeneration;
   return true;
 }
+
+void begin() { load(); }
 
 namespace detail {
 void reset() {

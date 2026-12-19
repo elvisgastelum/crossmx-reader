@@ -45,6 +45,13 @@ Info now();
 // The clock chip's UTC epoch while it holds a plausible date. False without a chip or with an unset one.
 bool chipEpoch(int64_t& out);
 
+// The clock chip's epoch while it counts as a date: plausible, and no chip-board manual record marks it wrong.
+bool chipDate(int64_t& out);
+
+// The UTC epoch that counts as the date now: the manual time, else a chip that counts as a date, else the known
+// time while Trusted or Estimated. False while never synced. Every "today" and session date reads it.
+bool dateEpoch(int64_t& out);
+
 // time() as it is, a date or not: the system clock counts from the restored floor, or from 0 when never synced.
 int64_t rawTime();
 

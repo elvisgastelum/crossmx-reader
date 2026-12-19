@@ -569,18 +569,6 @@ bool findPages(const int64_t start, uint16_t& pages) {
   return ok && search.found;
 }
 
-bool applyManualOffset(const int64_t offsetSeconds, const uint32_t generation) {
-  return rewrite([&](Held& held) {
-    if (held.datedStart != 0) return Edit::KEEP;
-    const int64_t start = held.rawStart + offsetSeconds;
-    const int64_t manual = start > 0 ? start : 0;
-    if (held.manualStart == manual && held.manualGeneration == generation) return Edit::KEEP;
-    held.manualStart = manual;
-    held.manualGeneration = generation;
-    return Edit::CHANGED;
-  });
-}
-
 bool applyManualStarts(const DateFn start, void* const context, const uint32_t generation) {
   return rewrite([&](Held& held) {
     int64_t chosen = 0;

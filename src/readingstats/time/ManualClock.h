@@ -33,6 +33,10 @@ Set store(int64_t utc, uint32_t& offsetGeneration);
 // result still says PENDING, the setting was lost to a power loss; stores UNCHECKED. Never mid-step.
 void poll();
 
+// Boot, main task, after timeSource::begin(): loads the NVS record into RAM so the render task never opens NVS on
+// its first read.
+void begin();
+
 // A manual setting waits for its check: the RTC record of this span, or the NVS record in phase ACTIVE. Any task.
 bool checkPending();
 
@@ -55,6 +59,10 @@ void finishCheck(const Due& due);
 // A chip-board NVS record exists, in any phase (ACTIVE or CHECKED). The chip reading is not a date while one exists.
 // Any task; never writes.
 bool chipOverridden();
+
+// True unless a chip-board NVS record exists. While one does, only chipRepair writes the chip: the check needs the
+// chip reading from the set, and CHECKED waits for chipRepair. The same as !chipOverridden(). Any task; never writes.
+bool chipSyncAllowed();
 
 // The chip must get network time: the check is done and the NVS record waits for the chip write. Any task.
 bool chipWriteDue();

@@ -15,10 +15,11 @@ also downloads the stats (RST-44).
 | src/main.cpp | 555 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
 | src/main.cpp | 655 | Clears the dated-session count before Sync On Sleep (IRS-15). |
 | src/main.cpp | 667 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
-| src/main.cpp | 862 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
-| src/main.cpp | 1368 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
-| src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9). |
-| src/activities/network/WifiSelectionActivity.cpp | 553 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
+| src/main.cpp | 862 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1369 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
+| src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9) and the manual clock check read by the first-join chip sync (IRS-18). |
+| src/activities/network/WifiSelectionActivity.cpp | 544 | On the first join, skips the chip sync while `manualClock::chipSyncAllowed()` is false; `trustedtime::startSync` and `dating::requestBackground` still run, and `clockHasBeenSynced` is unchanged (IRS-18). |
+| src/activities/network/WifiSelectionActivity.cpp | 559 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
 (`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
@@ -103,7 +104,7 @@ dated start once there is one.
   its length and CRC, so one bad length loses one record, not the rest. What
   follows the last whole record is cut off by the next `append` and dropped by
   the next rewrite; it holds nothing a CRC accepts.
-- **Changing records.** `applyManualOffset` and `commit` copy the file to a temp
+- **Changing records.** `applyManualStarts` and `commit` copy the file to a temp
   file and move it over with `Storage.replaceFile`. Every record is old or new;
   after a cut between the two moves only the `.bak` exists and every call takes
   it back first. Nothing is replaced when no record changes.
@@ -170,11 +171,13 @@ sends none of them; a later sync dates them.
 
 ## Sync clock now and the chip repair (IRS-17)
 
-- Sync clock now without a chip: `ClockSyncActivity::runSync` cannot use
-  `halClock.syncFromNTP()`, which returns false without a chip. It calls
-  `networkTime::waitForNewStep` instead: it restarts SNTP and waits up to 10 s for the next
-  step, even when this power-on already has one, since the clock drifts across weeks of deep
-  sleep. Then it calls `dating::dateAndPublish()`, drains the plugin events it queued, and
+- Sync clock now without a chip, or on a chip board while `manualClock::chipSyncAllowed()`
+  is false (a chip-board manual record waits for its check; chipRepair writes the chip):
+  `ClockSyncActivity::runSync` calls `clockSync::runWithoutChip`
+  (`src/readingstats/ui/ClockSync.cpp`), because `halClock.syncFromNTP()` returns false without
+  a chip. It calls `networkTime::waitForNewStep`: it restarts SNTP and waits up to 10 s for the
+  next step, even when this power-on already has one, since the clock drifts across weeks of
+  deep sleep. Then it calls `dating::dateAndPublish()`, drains the plugin events it queued, and
   shows the time from `clockDisplay::formatTime`. A timeout shows the failure screen.
   `clockHasBeenSynced` stays as it is: it only gates the chip sync on the first Wi-Fi join.
 - Chip repair: `chipRepair::poll()` (`src/readingstats/time/ChipRepair.{h,cpp}`) runs in
@@ -212,8 +215,12 @@ How a held session gets its start (`raw` is its stored system-clock start):
 
 Starts are made unique by adding 1 s while one matches another start of the same
 batch or one already in the sidecar. A record with a `manualStart` (a manual clock
-setting, IRS-18) is not dated: it stays held with that start, and the overlay shows
-it at that start. `dating::applyManual` writes `manualStart` through
+setting, IRS-18) stays held at that start, and the overlay shows it there. After the
+10-minute check (`dating::dateAndPublish`, `finalStart`) the start is final, moved by the
+check's difference when it corrected the clock, and publishing uses it as the date unless
+it is past its bound (`manualBound`: the step's network time, the first start of the
+current span, or the manual start of a later span); a start past the bound is ignored and
+the session is dated as if it had none. `dating::applyManual` writes `manualStart` through
 `heldSessions::applyManualStarts`, using the same span counting as a step at the
 manual time; `sessionStamp::flushSession` also writes it on a held append while an
 offset is active. With no step in

@@ -19,6 +19,16 @@ constexpr int64_t OFFSET_A = 1780000000;  // a date in 2026, as a first sync wou
 constexpr int64_t OFFSET_B = 1780086400;  // one day later: a different step
 constexpr char LOG_PATH[] = "/.crosspoint/reading_sessions.jsonl";
 
+// Sets every undated record's manual start to rawStart + offset, as applyManualStarts with a fixed shift.
+bool applyOffset(int64_t offset, uint32_t generation) {
+  return heldSessions::applyManualStarts(
+      [](void* context, const Held& held, int64_t& start) {
+        start = held.rawStart + *static_cast<int64_t*>(context);
+        return true;
+      },
+      &offset, generation);
+}
+
 Held make(const int64_t raw, const uint32_t span = 1, const uint16_t pages = 7) {
   Held held;
   held.rawStart = raw;
@@ -176,7 +186,7 @@ TEST_F(HeldSessionsTest, AStartIsUniquePerSpan) {
 TEST_F(HeldSessionsTest, AMissingFileHoldsNothing) {
   EXPECT_TRUE(heldSessions::forEach([](void*, const Held&) { return false; }, nullptr));
   EXPECT_EQ(heldSessions::count(), 0u);
-  EXPECT_TRUE(heldSessions::applyManualOffset(10, 1));
+  EXPECT_TRUE(applyOffset(10, 1));
   EXPECT_FALSE(Storage.exists(heldSessions::PATH));
 }
 
@@ -234,7 +244,7 @@ TEST_F(HeldSessionsTest, AnotherVersionIsLeftUntouched) {
 
   EXPECT_EQ(heldSessions::append(make(100)), Added::REJECTED);
   EXPECT_FALSE(heldSessions::forEach([](void*, const Held&) { return true; }, nullptr));
-  EXPECT_FALSE(heldSessions::applyManualOffset(10, 1));
+  EXPECT_FALSE(applyOffset(10, 1));
   Dating dating;
   EXPECT_FALSE(heldSessions::commit(dateIt, &dating).ok);
   EXPECT_EQ(dating.calls, 0);
@@ -271,7 +281,7 @@ TEST_F(HeldSessionsTest, ADamagedLengthDoesNotHideTheRecordsAfterIt) {
 
     // Nothing after the damage is cut off by an append, and a rewrite keeps it too.
     ASSERT_EQ(heldSessions::append(make(400)), Added::ADDED);
-    ASSERT_TRUE(heldSessions::applyManualOffset(10, 1));
+    ASSERT_TRUE(applyOffset(10, 1));
     stored = all();
     ASSERT_EQ(stored.size(), 3u);
     EXPECT_EQ(stored[0].rawStart, 200);
@@ -356,7 +366,7 @@ TEST_F(HeldSessionsTest, TakesTheBackupBackAfterACutInsideReplaceFile) {
 TEST_F(HeldSessionsTest, SetsTheManualStartOnEveryUndatedRecordInOneRewrite) {
   for (int i = 1; i <= 3; ++i) ASSERT_EQ(heldSessions::append(make(i * 100)), Added::ADDED);
   fake::resetCut();
-  ASSERT_TRUE(heldSessions::applyManualOffset(5000, 3));
+  ASSERT_TRUE(applyOffset(5000, 3));
   EXPECT_EQ(fake::replaces, 1);
 
   const auto stored = all();
@@ -370,21 +380,21 @@ TEST_F(HeldSessionsTest, SetsTheManualStartOnEveryUndatedRecordInOneRewrite) {
 
 TEST_F(HeldSessionsTest, TheManualStartSurvivesARestartAndIsReplacedByTheNextOffset) {
   ASSERT_EQ(heldSessions::append(make(100)), Added::ADDED);
-  ASSERT_TRUE(heldSessions::applyManualOffset(5000, 3));
+  ASSERT_TRUE(applyOffset(5000, 3));
   // A restart keeps the card as it is: read it again from a clean state of the module.
   EXPECT_EQ(all()[0].manualStart, 5100);
-  ASSERT_TRUE(heldSessions::applyManualOffset(-60, 4));
+  ASSERT_TRUE(applyOffset(-60, 4));
   EXPECT_EQ(all()[0].manualStart, 40);
   EXPECT_EQ(all()[0].manualGeneration, 4u);
-  ASSERT_TRUE(heldSessions::applyManualOffset(-500, 5));
+  ASSERT_TRUE(applyOffset(-500, 5));
   EXPECT_EQ(all()[0].manualStart, 0);  // never a start before 1
 }
 
 TEST_F(HeldSessionsTest, TheSameManualOffsetRewritesNothing) {
   ASSERT_EQ(heldSessions::append(make(100)), Added::ADDED);
-  ASSERT_TRUE(heldSessions::applyManualOffset(5000, 3));
+  ASSERT_TRUE(applyOffset(5000, 3));
   fake::resetCut();
-  ASSERT_TRUE(heldSessions::applyManualOffset(5000, 3));
+  ASSERT_TRUE(applyOffset(5000, 3));
   EXPECT_EQ(fake::replaces, 0);
 }
 
@@ -400,7 +410,7 @@ TEST_F(HeldSessionsTest, ADatedRecordKeepsItsManualStartUnset) {
   ASSERT_EQ(all().size(), 2u);
   ASSERT_EQ(all()[0].datedStart, OFFSET_A + 100);
 
-  ASSERT_TRUE(heldSessions::applyManualOffset(5000, 1));
+  ASSERT_TRUE(applyOffset(5000, 1));
   const auto stored = all();
   EXPECT_EQ(stored[0].manualStart, 0);
   EXPECT_EQ(stored[1].manualStart, 5200);
@@ -414,7 +424,7 @@ TEST_F(HeldSessionsTest, AManualOffsetPassLeavesEveryRecordOldOrNewAtAnyCut) {
     fake::resetCut();
   };
   setup();
-  ASSERT_TRUE(heldSessions::applyManualOffset(5000, 2));
+  ASSERT_TRUE(applyOffset(5000, 2));
   const int total = fake::mutations;
   ASSERT_GT(total, 0);
 
@@ -423,7 +433,7 @@ TEST_F(HeldSessionsTest, AManualOffsetPassLeavesEveryRecordOldOrNewAtAnyCut) {
       setup();
       fake::cutAfter = cut;
       fake::cutHalf = half;
-      heldSessions::applyManualOffset(5000, 2);
+      applyOffset(5000, 2);
       fake::resetCut();  // the restart
 
       const auto stored = all();
@@ -434,7 +444,7 @@ TEST_F(HeldSessionsTest, AManualOffsetPassLeavesEveryRecordOldOrNewAtAnyCut) {
         if (allNew) EXPECT_EQ(held.manualStart, held.rawStart + 5000);
       }
       // The next pass finishes the job.
-      ASSERT_TRUE(heldSessions::applyManualOffset(5000, 2));
+      ASSERT_TRUE(applyOffset(5000, 2));
       for (const Held& held : all()) EXPECT_EQ(held.manualStart, held.rawStart + 5000);
     }
   }

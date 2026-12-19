@@ -72,9 +72,9 @@ void beginStep();
 // From the SNTP step override only, with the system time before and after the step.
 void recordStep(int64_t before, int64_t after);
 
-// The next manual setting id: a counter in NVS, so ids never repeat across power losses (random when NVS fails).
-// NVS I/O: main task only, never under a lock.
-uint32_t nextManualGeneration();
+// The next id of the NVS counter `key` in namespace `space`: stored incremented, so ids never repeat across power
+// losses (random when NVS fails). NVS I/O: main task only, never under a lock.
+uint32_t nextId(const char* space, const char* key);
 
 // Stores a manual offset tied to this span and to `stepGeneration`. False, storing nothing, when SNTP has set the
 // clock this power-on, a step is under way, or the generation moved since the caller read it.

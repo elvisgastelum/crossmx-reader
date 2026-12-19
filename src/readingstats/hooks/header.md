@@ -15,7 +15,10 @@ status bar clock, the header clock and the Library header date (IRS-16):
   estimated, and hides it while never synced. The text is `localtime_r` of the
   raw `time()` (`Info::knownNow`) with the clock format and the timezone set by
   `timezones::applyToClock()`; it never comes from `trustedNow()`.
-- A chip board is unchanged: always shown, read from the chip.
+- A chip board is always shown and read from the chip, except that with a manual offset in
+  effect it shows the manual time. While a chip-board manual record holds the chip back and
+  no offset is in effect (the check is done and the chip write is due), it shows the known
+  time as a board without a chip does.
 - `halClock.formatTime()` and `localTime()` stay chip-only.
 
 | File | Line | Why |

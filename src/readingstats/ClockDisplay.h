@@ -9,7 +9,8 @@
 
 // The one predicate and formatter behind the status bar clock, the header clock and the Library header date.
 // A board without a clock chip shows the time from timeState (raw time()) once a time is known, trusted or
-// estimated, and hides it while never synced. A chip board is unchanged: always shown, read from the chip.
+// estimated, and hides it while never synced. A chip board is always shown, read from the chip; with a manual offset
+// in effect, the manual time. A chip-board manual record that holds the chip back shows the known time, as above.
 // halClock.formatTime() and localTime() stay chip-only; no-chip text never goes through them.
 namespace clockDisplay {
 

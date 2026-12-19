@@ -15,9 +15,8 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-#include "readingstats/ClockDisplay.h"
-#include "readingstats/dating/UploadDating.h"
-#include "util/PluginEvents.h"
+#include "readingstats/time/ManualClock.h"
+#include "readingstats/ui/ClockSync.h"
 #endif
 
 void ClockSyncActivity::onEnter() {
@@ -70,20 +69,8 @@ void ClockSyncActivity::runSync() {
   }
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Without a chip, syncFromNTP() always fails: a fresh SNTP answer sets the system clock instead, then the
-  // sessions held for a date are dated. clockHasBeenSynced only gates the chip sync, so it stays as is.
-  if (!halClock.isAvailable()) {
-    if (networkTime::waitForNewStep() == networkTime::Wait::TIMED_OUT) {
-      state = FAILED;
-      requestUpdate();
-      return;
-    }
-    if (dating::dateAndPublish().announced > 0) pluginevents::drain(&renderer);
-    char buf[9];
-    if (clockDisplay::formatTime(buf, sizeof(buf), SETTINGS.clockFormat == 1)) {
-      snprintf(syncedTime, sizeof(syncedTime), "%s", buf);
-    }
-    state = SUCCESS;
+  if (!halClock.isAvailable() || !manualClock::chipSyncAllowed()) {
+    state = clockSync::runWithoutChip(renderer, syncedTime, sizeof(syncedTime)) ? SUCCESS : FAILED;
     requestUpdate();
     return;
   }

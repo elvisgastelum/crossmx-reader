@@ -48,10 +48,9 @@ Today today() {
   Today out;
   out.state = info.state;
   if (info.state == timeState::State::NeverSynced) return out;
-  // A manual time sets the day. Otherwise a chip with a date keeps its day, as the chip boards had it: time() can
-  // differ from it.
-  int64_t chip = 0;
-  out.day = StatsMath::today(!info.manual && timeState::chipEpoch(chip) ? chip : info.knownNow);
+  // The day of the date epoch: the manual time, else a chip that counts as a date, else the known time.
+  int64_t epoch = 0;
+  if (timeState::dateEpoch(epoch)) out.day = StatsMath::today(epoch);
   return out;
 }
 

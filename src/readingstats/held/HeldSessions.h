@@ -88,10 +88,6 @@ size_t count();
 // its dated start, or its manual start. The overlay for held sidecar pages. The last match wins.
 bool findPages(int64_t start, uint16_t& pages);
 
-// Sets manualStart = rawStart + offsetSeconds and manualGeneration on every record that is not dated, in
-// one rewrite. False when it could not; the records are then all as before.
-bool applyManualOffset(int64_t offsetSeconds, uint32_t generation);
-
 // Chooses the start for an undated record, without side effects and cheap to call. Return false to
 // leave the record held. A start outside 2000-01-01..UINT32_MAX is treated as false.
 using DateFn = bool (*)(void* context, const Held& held, int64_t& datedStart);

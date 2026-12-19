@@ -181,38 +181,7 @@ void ClockSettingsActivity::buildScreen(UiScreen& screen) {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 void ClockSettingsActivity::refreshCheckNote() {
   manualClock::CheckResult result{};
-  const clockSet::CheckInfo check = clockSet::checkNote(manualClock::lastCheck(result), result);
-  note_[0] = '\0';
-  switch (applied_.note) {
-    case clockSet::SetNote::SET:
-      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_DONE));
-      return;
-    case clockSet::SetNote::DATED:
-      snprintf(note_, sizeof(note_), tr(STR_RS_CLOCK_SET_DATED), static_cast<unsigned>(applied_.dated));
-      return;
-    case clockSet::SetNote::REJECTED:
-      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_REJECTED));
-      return;
-    case clockSet::SetNote::FAILED:
-      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_FAILED));
-      return;
-    case clockSet::SetNote::HELD_FAILED:
-      snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_SET_HELD_FAILED));
-      return;
-    case clockSet::SetNote::NONE:
-      break;
-  }
-  if (check.note == clockSet::CheckNote::ACCEPTED) {
-    snprintf(note_, sizeof(note_), "%s", tr(STR_RS_CLOCK_CHECK_ACCEPTED));
-  } else if (check.note == clockSet::CheckNote::CORRECTED) {
-    char span[16];
-    if (check.hours > 0) {
-      snprintf(span, sizeof(span), tr(STR_RS_DURATION_HM), static_cast<unsigned>(check.hours),
-               static_cast<unsigned>(check.minutes));
-    } else {
-      snprintf(span, sizeof(span), tr(STR_RS_DURATION_M), static_cast<unsigned>(check.minutes));
-    }
-    snprintf(note_, sizeof(note_), tr(STR_RS_CLOCK_CHECK_CORRECTED), span);
-  }
+  const bool hasResult = manualClock::lastCheck(result);
+  clockSet::formatNote(note_, sizeof(note_), applied_, hasResult, result);
 }
 #endif

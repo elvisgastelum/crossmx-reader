@@ -18,6 +18,7 @@
 #include "fontIds.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "readingstats/dating/UploadDating.h"
+#include "readingstats/time/ManualClock.h"
 #endif
 #include "util/PluginEvents.h"
 
@@ -540,7 +541,12 @@ void WifiSelectionActivity::checkConnectionStatus() {
     // Sync RTC from NTP on the first successful WiFi connection only. The DS3231
     // drifts ~2 ppm so one sync is enough; users can force a re-sync from
     // Settings > System > Clock > Sync clock now.
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    // A pending manual check reads the chip as it was at the set: chipRepair writes it after the check.
+    if (halClock.isAvailable() && !SETTINGS.clockHasBeenSynced && manualClock::chipSyncAllowed()) {
+#else
     if (halClock.isAvailable() && !SETTINGS.clockHasBeenSynced) {
+#endif
       if (halClock.syncFromNTP()) {
         SETTINGS.clockHasBeenSynced = 1;
         SETTINGS.saveToFile();

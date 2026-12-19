@@ -5,6 +5,7 @@
 #include <esp_random.h>
 #include <gtest/gtest.h>
 
+#include "ManualClock.h"
 #include "TimeSource.h"
 #include "TimeState.h"
 
@@ -27,6 +28,8 @@ class TimeStateTest : public ::testing::Test {
     fake::now = 0;
     fake::rawTime = 400;  // a never-synced clock counts from near 0
     fake::chipNow = 0;
+    fake_nvs::clearKeyed();
+    manualClock::detail::reset();
     powerLoss();
   }
 };
@@ -171,4 +174,74 @@ TEST_F(TimeStateTest, ClassifyWithoutAManualTimeIsNotManual) {
   const timeState::Info info = timeState::classify(timeState::Inputs{false, false, true, 1234, false, 99});
   EXPECT_FALSE(info.manual);
   EXPECT_EQ(info.knownNow, 1234);
+}
+
+TEST_F(TimeStateTest, DateEpochIsFalseWhileNeverSynced) {
+  int64_t out = 0;
+  EXPECT_FALSE(timeState::chipDate(out));
+  EXPECT_FALSE(timeState::dateEpoch(out));
+}
+
+TEST_F(TimeStateTest, DateEpochTakesKnownNowWhenOnlyTheFloorIsKnown) {
+  fake::now = SYNCED_TIME;
+  fake::rawTime = SYNCED_TIME + 120;
+  int64_t out = 0;
+  EXPECT_FALSE(timeState::chipDate(out));
+  ASSERT_TRUE(timeState::dateEpoch(out));
+  EXPECT_EQ(out, SYNCED_TIME + 120);
+}
+
+TEST_F(TimeStateTest, DateEpochPrefersAPlausibleChipToKnownNow) {
+  fake::chipNow = SYNCED_TIME + 3 * 86400;
+  fake::rawTime = SYNCED_TIME;
+  int64_t out = 0;
+  ASSERT_TRUE(timeState::chipDate(out));
+  EXPECT_EQ(out, SYNCED_TIME + 3 * 86400);
+  ASSERT_TRUE(timeState::dateEpoch(out));
+  EXPECT_EQ(out, SYNCED_TIME + 3 * 86400);
+}
+
+TEST_F(TimeStateTest, DateEpochPrefersAnActiveManualTimeToTheChip) {
+  fake::chipNow = SYNCED_TIME;
+  fake::now = SYNCED_TIME;
+  fake::rawTime = SYNCED_TIME;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(SYNCED_TIME + 3 * 3600, generation), manualClock::Set::SET);
+  int64_t out = 0;
+  EXPECT_FALSE(timeState::chipDate(out));  // an NVS record: the chip is known wrong
+  ASSERT_TRUE(timeState::dateEpoch(out));
+  EXPECT_EQ(out, SYNCED_TIME + 3 * 3600);
+}
+
+TEST_F(TimeStateTest, DateEpochFallsBackToKnownNowWhenACheckedRecordHoldsTheChipBack) {
+  fake::chipNow = SYNCED_TIME - 2 * 86400;
+  fake::now = fake::chipNow;
+  fake::rawTime = fake::chipNow;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(SYNCED_TIME - 30, generation), manualClock::Set::SET);
+  fake::now = SYNCED_TIME;
+  fake::rawTime = SYNCED_TIME;
+  timeSource::recordStep(SYNCED_TIME - 2 * 86400, SYNCED_TIME);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  int64_t out = 0;
+  EXPECT_FALSE(timeState::chipDate(out));
+  ASSERT_TRUE(timeState::dateEpoch(out));
+  EXPECT_EQ(out, SYNCED_TIME);
+}
+
+TEST_F(TimeStateTest, AChipHeldBackByAVoidManualRecordIsNotTrusted) {
+  fake::chipNow = SYNCED_TIME;
+  fake::now = SYNCED_TIME;
+  fake::rawTime = SYNCED_TIME;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(SYNCED_TIME + 3 * 3600, generation), manualClock::Set::SET);
+  fake::chipNow = SYNCED_TIME - 100;  // the chip now reads earlier than at the set: the offset is void
+  int64_t out = 0;
+  ASSERT_FALSE(manualClock::now(out));
+  // The state and the date agree: no chip date, so the day is the floor estimate and says so.
+  EXPECT_EQ(timeState::now().state, timeState::State::Estimated);
+  ASSERT_TRUE(timeState::dateEpoch(out));
+  EXPECT_EQ(out, SYNCED_TIME);
 }

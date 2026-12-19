@@ -218,6 +218,17 @@ TEST_F(ManualClockTest, TheNvsOffsetSurvivesAPowerLossAndAReload) {
   EXPECT_EQ(now, JAN_15_2027_0800_UTC + 3 * HOUR);
 }
 
+TEST_F(ManualClockTest, BeginLoadsTheRecordSoLaterReadsNeedNoNvs) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  manualClock::detail::reset();
+  manualClock::begin();
+  fake_nvs::opens = false;
+  int64_t now;
+  EXPECT_TRUE(manualClock::now(now));
+  EXPECT_EQ(now, JAN_15_2027_0800_UTC + 3 * HOUR);
+}
+
 TEST_F(ManualClockTest, AChipSetBackStopsTheNvsOffsetButKeepsTheRecordForTheCheck) {
   chipBoard(JAN_15_2027_0800_UTC);
   ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
@@ -551,4 +562,32 @@ TEST_F(ManualClockTest, AnNvsWriteFailureInFinishCheckKeepsTheCheckPendingAndALa
   EXPECT_TRUE(manualClock::chipWriteDue());
   EXPECT_FALSE(manualClock::checkPending());
   EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::ACCEPTED);
+}
+
+TEST_F(ManualClockTest, TheChipMayBeSyncedWhenNoManualRecordExists) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  EXPECT_TRUE(manualClock::chipSyncAllowed());
+}
+
+TEST_F(ManualClockTest, TheChipIsOffLimitsFromTheSetUntilChipWrittenAndNeverWrittenByTheQuery) {
+  chipBoard(JAN_15_2027_0800_UTC);
+  ASSERT_EQ(store(JAN_15_2027_0800_UTC + 3 * HOUR), Set::SET);
+  EXPECT_FALSE(manualClock::chipSyncAllowed());  // ACTIVE: the check is pending
+
+  // A rewrite of the chip now would move the reference of the check: the diff would be off by the chip jump.
+  fake::chipNow += 5 * HOUR;
+  step(JAN_15_2027_0800_UTC, JAN_15_2027_0800_UTC + 3 * HOUR + 10);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_NE(due.outcome, manualClock::Outcome::ACCEPTED);  // the moved chip makes the check wrong
+  EXPECT_FALSE(manualClock::chipSyncAllowed());
+
+  fake::chipNow -= 5 * HOUR;  // the chip as it was at the set
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  ASSERT_TRUE(manualClock::chipWriteDue());
+  EXPECT_FALSE(manualClock::chipSyncAllowed());  // CHECKED: chipRepair owns the chip write
+
+  manualClock::chipWritten();
+  EXPECT_TRUE(manualClock::chipSyncAllowed());
 }

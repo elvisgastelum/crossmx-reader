@@ -38,6 +38,16 @@ bool chipEpoch(int64_t& out) {
   return true;
 }
 
+bool chipDate(int64_t& out) { return !manualClock::chipOverridden() && chipEpoch(out); }
+
+bool dateEpoch(int64_t& out) {
+  if (manualClock::now(out) || chipDate(out)) return true;
+  const Info info = now();
+  if (info.state == State::NeverSynced) return false;
+  out = info.knownNow;
+  return true;
+}
+
 Info classify(const Inputs& in) {
   if (in.sntpThisPowerOn) return Info{State::Trusted, in.rawNow};
   if (in.manualActive) return Info{in.chipPlausible ? State::Trusted : State::Estimated, in.manualNow, true};
@@ -49,9 +59,11 @@ Info classify(const Inputs& in) {
 Info now() {
   int64_t manualNow = 0;
   const bool manualActive = manualClock::now(manualNow);
-  // A checked manual setting whose chip write is still due: the chip is known wrong.
+  // An active manual time runs over the chip, so a readable chip keeps it trusted. Otherwise the chip counts
+  // only as dateEpoch() reads it (chipDate): a manual record holds back a chip it knows is wrong.
+  int64_t chip = 0;
   const Inputs in{timeSource::snapshot().trusted,
-                  chipPlausible() && !manualClock::chipWriteDue(),
+                  manualActive ? chipPlausible() : chipDate(chip),
                   trustedtime::trustedNow() != 0,
                   rawTime(),
                   manualActive,

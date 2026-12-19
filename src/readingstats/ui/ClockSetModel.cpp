@@ -3,7 +3,9 @@
 #include "ClockSetModel.h"
 
 #include <HalClock.h>
+#include <I18n.h>
 
+#include <cstdio>
 #include <ctime>
 
 #include "readingstats/ClockDisplay.h"
@@ -127,6 +129,44 @@ bool syncRowTime(char* buf, size_t bufSize, bool use12Hour, bool chipSynced) {
   int64_t manual = 0;
   if (halClock.isAvailable() && !chipSynced && !manualClock::now(manual)) return false;
   return clockDisplay::formatTime(buf, bufSize, use12Hour);
+}
+
+void formatNote(char* buf, size_t bufSize, const Applied& applied, bool hasCheck,
+                const manualClock::CheckResult& check) {
+  if (bufSize == 0) return;
+  buf[0] = '\0';
+  switch (applied.note) {
+    case SetNote::SET:
+      snprintf(buf, bufSize, "%s", tr(STR_RS_CLOCK_SET_DONE));
+      return;
+    case SetNote::DATED:
+      snprintf(buf, bufSize, tr(STR_RS_CLOCK_SET_DATED), static_cast<unsigned>(applied.dated));
+      return;
+    case SetNote::REJECTED:
+      snprintf(buf, bufSize, "%s", tr(STR_RS_CLOCK_SET_REJECTED));
+      return;
+    case SetNote::FAILED:
+      snprintf(buf, bufSize, "%s", tr(STR_RS_CLOCK_SET_FAILED));
+      return;
+    case SetNote::HELD_FAILED:
+      snprintf(buf, bufSize, "%s", tr(STR_RS_CLOCK_SET_HELD_FAILED));
+      return;
+    case SetNote::NONE:
+      break;
+  }
+  const CheckInfo info = checkNote(hasCheck, check);
+  if (info.note == CheckNote::ACCEPTED) {
+    snprintf(buf, bufSize, "%s", tr(STR_RS_CLOCK_CHECK_ACCEPTED));
+  } else if (info.note == CheckNote::CORRECTED) {
+    char span[16];
+    if (info.hours > 0) {
+      snprintf(span, sizeof(span), tr(STR_RS_DURATION_HM), static_cast<unsigned>(info.hours),
+               static_cast<unsigned>(info.minutes));
+    } else {
+      snprintf(span, sizeof(span), tr(STR_RS_DURATION_M), static_cast<unsigned>(info.minutes));
+    }
+    snprintf(buf, bufSize, tr(STR_RS_CLOCK_CHECK_CORRECTED), span);
+  }
 }
 
 }  // namespace clockSet

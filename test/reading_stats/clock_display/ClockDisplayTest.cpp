@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "ManualClock.h"
 #include "TimeSource.h"
 #include "TimeState.h"
 #include "readingstats/ClockDisplay.h"
@@ -35,6 +36,8 @@ class ClockDisplayTest : public ::testing::Test {
     fake::chipNow = 0;
     fake::chipPresent = false;
     fake::chipDisplayCalls = 0;
+    fake_nvs::clearKeyed();
+    manualClock::detail::reset();
     setenv("TZ", "UTC0", 1);
     tzset();
     powerLoss();
@@ -154,6 +157,34 @@ TEST_F(ClockDisplayTest, ChipBoardWithAnUnsetChipStaysShownThroughTheChip) {
   fake::chipNow = CHIP_UNSET;
   EXPECT_TRUE(clockDisplay::shown());
   char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "CHIP");
+}
+
+// The chip reads a wrong time, set by hand and checked against network time; the chip write is still due.
+TEST_F(ClockDisplayTest, ChipBoardWithACheckedRecordShowsNetworkTimeNotTheChip) {
+  fake::chipPresent = true;
+  fake::chipNow = JAN_15_2027_0800_UTC - 3 * 3600;  // 05:00, wrong
+  fake::now = fake::chipNow;
+  fake::rawTime = fake::chipNow;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(JAN_15_2027_0800_UTC - 30, generation), manualClock::Set::SET);
+  sntpSet(JAN_15_2027_0800_UTC);
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  ASSERT_TRUE(manualClock::chipWriteDue());
+
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "08:00");
+  struct tm tm{};
+  ASSERT_TRUE(clockDisplay::localTime(tm));
+  EXPECT_EQ(tm.tm_hour, 8);
+  EXPECT_EQ(fake::chipDisplayCalls, 0);
+
+  manualClock::chipWritten();  // the chip is right now
+  fake::chipNow = JAN_15_2027_0800_UTC;
   ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
   EXPECT_STREQ(buf, "CHIP");
 }

@@ -22,4 +22,5 @@ rs_add_test(ClockSetModelTest
   INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/../clock_display/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../trustedtime_sync/stubs
            ${REPO_ROOT}/src/readingstats/time
-           ${REPO_ROOT}/src/readingstats/ui)
+           ${REPO_ROOT}/src/readingstats/ui
+  LIBS rs_i18n)

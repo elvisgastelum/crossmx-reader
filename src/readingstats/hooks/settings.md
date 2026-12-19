@@ -27,9 +27,9 @@ settings file and the web settings page are not changed: they keep upstream
 | src/activities/settings/ClockSettingsActivity.cpp | 107 | Set Time and Set Date open the set screen; its result and the last check refresh the note line (IRS-20). |
 | src/activities/settings/ClockSettingsActivity.cpp | 145 | The sync row shows the time the clock shows (clockDisplay, manual offset applied), or Not Set (IRS-16, IRS-20). |
 | src/activities/settings/ClockSettingsActivity.cpp | 157 | Draws the note line in a reserved band under the list (IRS-20). |
-| src/activities/settings/ClockSettingsActivity.cpp | 181 | Formats the note line: the manual set result, else the last Wi-Fi check (IRS-20). |
-| src/activities/settings/ClockSyncActivity.cpp | 17 | Includes ClockDisplay, the dating entry and the plugin outbox for the no-chip sync (IRS-17). |
-| src/activities/settings/ClockSyncActivity.cpp | 72 | Without a clock chip, Sync clock now restarts SNTP and waits for a new answer (up to 10 s) to set the system clock, dates the held sessions, delivers their plugin events and shows the time from clockDisplay; the chip-only syncFromNTP would always fail (IRS-17). |
+| src/activities/settings/ClockSettingsActivity.cpp | 181 | Refreshes the note line through `clockSet::formatNote`: the manual set result, else the last Wi-Fi check (IRS-20). |
+| src/activities/settings/ClockSyncActivity.cpp | 17 | Includes the manual clock predicate and `clockSync::runWithoutChip` for the sync without a chip write (IRS-17, IRS-21). |
+| src/activities/settings/ClockSyncActivity.cpp | 71 | Sends Sync clock now to `clockSync::runWithoutChip` (network time, dating, plugin drain, time from clockDisplay) when the board has no chip or `manualClock::chipSyncAllowed()` is false (a chip-board manual record waits for its check; chipRepair writes the chip) (IRS-17, IRS-18). |
 
 ## Clock rows without a chip
 

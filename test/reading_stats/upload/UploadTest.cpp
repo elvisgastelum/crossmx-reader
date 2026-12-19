@@ -20,6 +20,7 @@
 #include "StatsSyncClient.h"
 #include "StatsUploader.h"
 #include "UploadState.h"
+#include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "readingstats/time/TimeState.h"
 #include "sync/SyncRequest.h"
@@ -151,6 +152,8 @@ class StatsUpload : public ::testing::Test {
     fake::chipNow = 0;
     fake::now = 1800000000;
     fake::rawTime = 500;  // Estimated, but time() reads no date, so today is NO_DAY
+    fake_nvs::clearKeyed();
+    manualClock::detail::reset();
     timeSource::detail::rtc = timeSource::Record{};
     timeSource::begin();
     fakehttp::reset();
@@ -204,6 +207,25 @@ TEST_F(StatsUpload, TrustedTodayIsSentAsBefore) {
   ASSERT_EQ(timeState::now().state, timeState::State::Trusted);
   EXPECT_EQ(runUpload(), Outcome::OK);
   EXPECT_EQ(globalAnchorDay(), DAY_2 + 3);
+}
+
+TEST_F(StatsUpload, CheckedManualRecordWithTheChipNotYetWrittenSendsTheNetworkDay) {
+  writeX4Log();
+  ackAll();
+  fake::chipNow = at(DAY_2 + 1, 9);  // the chip reads a wrong day
+  fake::now = at(DAY_2 + 1, 9);
+  fake::rawTime = at(DAY_2 + 1, 9);
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(at(DAY_2 + 5, 9) - 30, generation), manualClock::Set::SET);
+  fake::now = at(DAY_2 + 5, 9);
+  fake::rawTime = at(DAY_2 + 5, 9);
+  timeSource::recordStep(at(DAY_2 + 1, 9), at(DAY_2 + 5, 9));  // network time, not yet written to the chip
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  ASSERT_TRUE(manualClock::chipWriteDue());
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_EQ(globalAnchorDay(), DAY_2 + 5);
 }
 
 TEST_F(StatsUpload, SyncHookSendsAnEstimatedToday) {

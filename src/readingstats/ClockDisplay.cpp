@@ -27,7 +27,11 @@ bool manualLocalTime(struct tm& out) {
 }  // namespace
 
 bool localTime(struct tm& out) {
-  if (halClock.isAvailable()) return manualLocalTime(out) || halClock.localTime(out);
+  if (halClock.isAvailable()) {
+    if (manualLocalTime(out)) return true;
+    // A chip a manual record marks wrong is not shown: fall through to the time state.
+    if (!manualClock::chipOverridden()) return halClock.localTime(out);
+  }
   const timeState::Info info = timeState::now();
   if (!shouldShow(false, info.state)) return false;
   const time_t known = static_cast<time_t>(info.knownNow);
@@ -37,9 +41,11 @@ bool localTime(struct tm& out) {
 bool formatTime(char* buf, size_t bufSize, bool use12Hour) {
   struct tm local;
   const bool chip = halClock.isAvailable();
-  if (chip && !manualLocalTime(local)) return halClock.formatTime(buf, bufSize, use12Hour);
+  if (chip && !manualClock::chipOverridden() && !manualLocalTime(local)) {
+    return halClock.formatTime(buf, bufSize, use12Hour);
+  }
   if (bufSize < (use12Hour ? 9u : 6u)) return false;
-  if (!chip && !localTime(local)) return false;
+  if (!localTime(local)) return false;
   if (use12Hour) {
     int hour12 = local.tm_hour % 12;
     if (hour12 == 0) hour12 = 12;

@@ -57,6 +57,11 @@ struct CheckInfo {
 };
 CheckInfo checkNote(bool hasResult, const manualClock::CheckResult& result);
 
+// The Clock screen note: the applied set result when there is one, else the last check note, else "". Always
+// terminated; the text is cut to bufSize.
+void formatNote(char* buf, size_t bufSize, const Applied& applied, bool hasCheck,
+                const manualClock::CheckResult& check);
+
 // The time the Sync clock now row and the sync result show: clockDisplay::formatTime, i.e. the time-state known-now
 // with the manual offset applied. On a chip board without a manual offset in effect (manualClock::now false) the
 // time shows only once the chip was synced (chipSynced). False means "Not Set".

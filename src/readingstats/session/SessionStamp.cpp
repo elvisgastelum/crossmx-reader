@@ -49,7 +49,7 @@ Stamp take() {
       delay(1);
       continue;
     }
-    in.chipPlausible = !manualClock::chipOverridden() && timeState::chipEpoch(in.chipEpoch);
+    in.chipPlausible = timeState::chipDate(in.chipEpoch);
     in.rawNow = timeState::rawTime();
     const timeSource::Snapshot after = timeSource::snapshot();
     in.hasStep = before.hasStep;
@@ -60,7 +60,7 @@ Stamp take() {
   if (!consistent) {
     // A step stuck for 50 ms: stamp what the clock and the chip say now, untrusted, in the span of now.
     in = Inputs{};
-    in.chipPlausible = !manualClock::chipOverridden() && timeState::chipEpoch(in.chipEpoch);
+    in.chipPlausible = timeState::chipDate(in.chipEpoch);
     in.rawNow = timeState::rawTime();
     in.span = timeSource::snapshot().span;
   }

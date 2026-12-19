@@ -71,6 +71,17 @@ an offset over `time()`: `time()` never moves and the trustedtime floor is never
   whose chip has no reading; lost on a power loss. On a chip board whose chip has a reading it
   is stored in NVS (namespace `rsmanual`, key `rec`) relative to the chip, with the chip reading
   at the set. The generation counter is NVS `rsmanual`/`gen`.
+  NVS record `rsmanual`/`rec`, 32 bytes little-endian (`NvsRecord`, `time/ManualClock.cpp`):
+  u8 version (1), u8 phase (0 ACTIVE: the offset applies while it holds; 1 CHECKED: the check is
+  done, the offset is never applied and the chip write is still due; an older record's padding
+  byte reads as 0), 2 pad bytes, u32 span (the power-on span at the set), u32 stepGeneration (the
+  `Snapshot::generation` at the set), u32 offsetGeneration (the id of this setting, from `gen`),
+  i64 offset (manual UTC minus the chip reading at the set), i64 chipAtSet (the chip reading at
+  the set). RTC record `timeSource::ManualRecord` (`time/TimeSource.h`), 24 bytes, no version
+  byte: u32 magic (`MANUAL_MAGIC`, 0x4C4E414D, ASCII "MANL"; a missing magic means no record),
+  u32 span, u32 stepGeneration, u32 offsetGeneration, i64 offset (manual UTC minus `time()` at the
+  set). `begin()` clears it on a power-on, and it is void when the span or the step generation
+  differs.
 - **Check at network time (IRS-19).** The first network time after a manual set checks it.
   diff = network time minus the manual-based time (X4/RTC: first step's after minus (before +
   offset); chip board: time() minus (chip reading + offset)). |diff| <= 600 s
@@ -271,3 +282,15 @@ never a real one.
     no Reading Statistics row or tab, a one-page Home menu, no header date, the
     upstream sleep screen and sync, and the state files left as they are. Flash
     the flag-on build again: the stats are back.
+15. **Clock screen on the X4** (no clock chip). Settings > Clock, with Wi-Fi
+    off at the start. Expected: "Sync Clock Now" waits for network time, dates
+    the held sessions and then shows the time. Set Time and Set Date each show
+    "Clock set; dated N sessions" when N held sessions were dated, or "Clock set;
+    sessions not dated yet" when none could be dated; when network time has
+    already set the clock, "Network time already set the clock". After the next
+    Wi-Fi sync the note shows "Clock checked by Wi-Fi; within 10 min" when the
+    manual time was within 10 minutes of network time, or "Clock was off by
+    <time>; corrected by Wi-Fi" when it was more than 10 minutes off, and the day
+    figures lose "Estimated" once the sync has run. Failure signs: the sync hangs
+    without network time, held sessions still undated after a successful sync,
+    no check note after the Wi-Fi sync, or a clock-chip reading shown on the X4.

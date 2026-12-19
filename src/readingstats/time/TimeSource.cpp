@@ -17,7 +17,13 @@ constexpr uint32_t MANUAL_MAGIC = 0x4C4E414D;  // "MANL"
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 bool stepInProgress = false;  // under `lock`
 
-// The next id of an NVS counter, so ids never repeat across power losses. Not called under the lock.
+}  // namespace
+
+namespace detail {
+RTC_NOINIT_ATTR Record rtc;
+RTC_NOINIT_ATTR ManualRecord manual;
+}  // namespace detail
+
 uint32_t nextId(const char* space, const char* key) {
   Preferences prefs;
   if (prefs.begin(space, /*readOnly=*/false)) {
@@ -30,12 +36,6 @@ uint32_t nextId(const char* space, const char* key) {
   LOG_ERR("TSRC", "Counter %s unavailable, using a random id", key);
   return esp_random();
 }
-}  // namespace
-
-namespace detail {
-RTC_NOINIT_ATTR Record rtc;
-RTC_NOINIT_ATTR ManualRecord manual;
-}  // namespace detail
 
 void begin() {
   portENTER_CRITICAL(&lock);
@@ -83,8 +83,6 @@ void recordStep(const int64_t before, const int64_t after) {
   }
   portEXIT_CRITICAL(&lock);
 }
-
-uint32_t nextManualGeneration() { return nextId("rsmanual", "gen"); }
 
 bool setManual(const int64_t offset, const uint32_t offsetGeneration, const uint32_t stepGeneration) {
   portENTER_CRITICAL(&lock);
