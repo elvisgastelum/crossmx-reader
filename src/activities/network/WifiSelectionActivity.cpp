@@ -16,6 +16,9 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/dating/UploadDating.h"
+#endif
 #include "util/PluginEvents.h"
 
 namespace fui = freeink::ui;
@@ -547,6 +550,9 @@ void WifiSelectionActivity::checkConnectionStatus() {
     // Every station join is a chance to snap the loan-clock floor to real
     // time (non-blocking; see TrustedTime).
     trustedtime::startSync();
+#if CROSSMX_READING_STATS         // crossmx: reading-stats
+    dating::requestBackground();  // the main loop dates the held sessions once network time is in
+#endif
 
     // Save this as the last connected network - SD card operations need lock as
     // we use SPI for both

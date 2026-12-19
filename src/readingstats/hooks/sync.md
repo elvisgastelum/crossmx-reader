@@ -7,10 +7,15 @@ also downloads the stats (RST-44).
 | --- | --- | --- |
 | src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook. |
 | src/sync/SyncEngine.cpp | 45 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 163 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
-| src/main.cpp | 62 | Includes the SNTP step record (IRS-6). |
-| src/main.cpp | 828 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/main.cpp | 62 | Includes the SNTP step record (IRS-6) and the pre-upload dating step (IRS-9). |
+| src/main.cpp | 543 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9). |
+| src/main.cpp | 833 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6). |
+| src/main.cpp | 1337 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9). |
+| src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9). |
+| src/activities/network/WifiSelectionActivity.cpp | 553 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
 (`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
@@ -122,6 +127,32 @@ Host tests: `test/reading_stats/held/` sweeps a power cut over every write,
 truncate, create, remove and rename of a manual-offset pass and of a commit, with
 and without a half-written last write.
 
+## Dating before upload (IRS-9)
+
+`dating::dateBeforeUpload()` (`src/readingstats/dating/UploadDating.{h,cpp}`) runs
+before every upload path uploads. It does nothing when no session is held. When
+sessions are held and this power-on has no SNTP step yet, `networkTime::waitForStep`
+(`src/readingstats/time/NetworkTime.{h,cpp}`) restarts SNTP and waits up to 10 s
+for the step generation (`timeSource`, RTC memory, read under its lock) to move.
+With a step it dates and appends at once, no wait and no SNTP restart. On timeout
+the sessions stay held and are not in the session log, so the upload that follows
+sends none of them; a later sync dates them.
+
+- Sync On Sleep: `syncBookOnSleep` in `src/main.cpp`, after the Wi-Fi join, no screen text.
+- All Devices Sync: `StatsNetSession::refresh`, after the join, before the power-save guard,
+  render lock and loan; the activity draws the notice lines.
+- Manual book sync: `KOReaderSyncActivity::performSync`, after the first status line, before
+  the loan and `syncEngine::pull`. The notices use the status line.
+- Not inside `syncEngine::pull`: both its callers date before they take the loan.
+- Notice lines: `STR_RS_CLOCK_GETTING_TIME` before a wait, `STR_RS_CLOCK_TIME_TIMEOUT` after a timeout.
+- Background: `dating::pollBackground` in the main loop dates when a step arrived on any
+  connection (the step generation changed since the last finished pass), and a Wi-Fi screen
+  join calls `dating::requestBackground`. A failed pass retries after 30 s. A boot in an
+  already trusted span dates once, because no generation is handled yet.
+- Known limits: the wait blocks the loop task for up to 10 s, in the foreground paths only
+  while the screen shows the notice; the background pass runs one dating pass on the loop
+  task, with the SD card and no screen.
+
 ## Dating entry (IRS-8)
 
 `dating::dateAndPublish()` (`src/readingstats/dating/Dating.{h,cpp}`) is the one
@@ -130,9 +161,8 @@ and first SNTP step from `timeSource` (RTC memory, never RAM), then calls
 `heldSessions::commit` until nothing dateable is left. When it returns, the
 sidecar and the log hold every session that could be dated, and the caller
 uploads. `dating::dateAndPublish(const Inputs&)` is the same with the inputs
-given, for host tests. It adds no hook yet: the upload paths call it from IRS-9
-and the reader flush holds sessions from IRS-10, and each adds its own rows to
-the table above. `device_time` in the upload body is not touched here (IRS-25).
+given, for host tests. The upload paths reach it through `dating::dateBeforeUpload`
+(IRS-9, below) and the reader flush holds sessions from IRS-10. `device_time` in the upload body is not touched here (IRS-25).
 
 How a held session gets its start (`raw` is its stored system-clock start):
 

@@ -60,6 +60,7 @@
 #include "network/CrossPointWebServer.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/dating/UploadDating.h"
 #include "readingstats/time/TimeSource.h"
 #endif
 #include "sync/SyncEngine.h"
@@ -539,6 +540,10 @@ static void syncBookOnSleep(const bool allowNetwork) {
   }
 #endif
   if (!joinWifiForSleep(false)) return;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Network time (up to 10 s), then date and append the held sessions, before TLS and the loan.
+  (void)dating::dateBeforeUpload();
+#endif
   {
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
@@ -1328,6 +1333,11 @@ void loop() {
   if (gpio.wasUsbStateChanged() && !activityManager.isReaderActivity()) {
     activityManager.requestUpdate();
   }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Network time that arrived on any connection dates the held sessions, without waiting for a sync.
+  dating::pollBackground(millis());
+#endif
 
   const unsigned long activityStartTime = millis();
   activityManager.loop();

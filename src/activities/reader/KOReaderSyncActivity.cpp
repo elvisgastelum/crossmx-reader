@@ -25,6 +25,7 @@
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/dating/UploadDating.h"
 #include "readingstats/sync/StatsNetSession.h"
 #endif
 #include "sync/SyncEngine.h"
@@ -153,6 +154,30 @@ void KOReaderSyncActivity::performSync() {
     statusMessage = KOREADER_STORE.getSyncClippings() ? tr(STR_SYNCING_CLIPPINGS) : tr(STR_FETCH_PROGRESS);
   }
   requestUpdateAndWait();
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Before the loan and the pull: network time (up to 10 s), then date and append the held sessions,
+  // so the upload in the pull sends them.
+  {
+    (void)dating::dateBeforeUpload(
+        [](void* self, const dating::Notice notice) {
+          auto* const activity = static_cast<KOReaderSyncActivity*>(self);
+          {
+            RenderLock lock(*activity);
+            if (notice == dating::Notice::GETTING_TIME) {
+              activity->statusMessage = tr(STR_RS_CLOCK_GETTING_TIME);
+            } else if (notice == dating::Notice::TIMED_OUT) {
+              activity->statusMessage = tr(STR_RS_CLOCK_TIME_TIMEOUT);
+            } else {
+              activity->statusMessage =
+                  KOREADER_STORE.getSyncClippings() ? tr(STR_SYNCING_CLIPPINGS) : tr(STR_FETCH_PROGRESS);
+            }
+          }
+          activity->requestUpdateAndWait();
+        },
+        this);
+  }
+#endif
 
   syncEngine::Pull pull;
   {

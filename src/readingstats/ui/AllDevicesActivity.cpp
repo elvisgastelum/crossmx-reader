@@ -130,7 +130,19 @@ void AllDevicesActivity::refresh() {
   }
   // The progress line must reach the panel before the framebuffer is lent.
   requestUpdateAndWait();
-  const StatsPull::State result = StatsNetSession::refresh(renderer);
+  const StatsPull::State result = StatsNetSession::refresh(
+      renderer,
+      [](void* self, const dating::Notice notice) {
+        auto* const activity = static_cast<AllDevicesActivity*>(self);
+        {
+          RenderLock lock;
+          activity->view.setStateMessage(notice == dating::Notice::GETTING_TIME ? tr(STR_RS_CLOCK_GETTING_TIME)
+                                         : notice == dating::Notice::TIMED_OUT  ? tr(STR_RS_CLOCK_TIME_TIMEOUT)
+                                                                                : tr(STR_RS_SYNCING));
+        }
+        activity->requestUpdateAndWait();
+      },
+      this);
   settingsVisited = false;
   load(result);
   requestUpdate();

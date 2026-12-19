@@ -8,6 +8,7 @@
 
 #include "StatsPull.h"
 #include "StatsUploader.h"
+#include "readingstats/dating/UploadDating.h"
 
 class GfxRenderer;
 class SyncRequest;
@@ -26,7 +27,11 @@ namespace StatsNetSession {
 // afterwards: a loan returns the buffer white. Returns StatsPull::precheck()'s state without
 // joining Wi-Fi when there is nothing to refresh, and FAILED when no network could be joined
 // (nothing recorded then).
-StatsPull::State refresh(GfxRenderer& renderer);
+//
+// Once the network is up and before the framebuffer is lent, it gets network time when held
+// sessions need it (up to 10 s), dates and appends them, so the upload sends them. `notice`
+// receives the "Getting network time" and timeout lines for the caller to draw (null for none).
+StatsPull::State refresh(GfxRenderer& renderer, dating::NoticeFn notice = nullptr, void* noticeContext = nullptr);
 
 // Marks a manual book sync (KOReaderSyncActivity::performSync) for afterSessions. Hold it
 // around syncEngine::pull, on the task that calls pull. Not thread-safe: sleep sync and the
