@@ -12,7 +12,7 @@ A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/cros
 - **Sleep screen**: Display > Sleep Screen adds **Statistics**, **Custom + Statistics** and **Cover + Statistics**. The Statistics page includes a 12-week reading heat map.
 - **Header date**: the long date beside the clock, on devices with a clock chip.
 
-Statistics need a clock chip for dates. The X4 Pro has one; the X4 has none, so it hides Reading Rhythm, today's figures, the heat map and the header date.
+Statistics need a clock chip for dates. The X4 Pro and X3 have one; the X4 has none, so it hides Reading Rhythm, today's figures, the heat map and the header date.
 
 All fork code sits behind one build flag, `CROSSMX_READING_STATS`. Builds with the flag off behave like upstream. Details: [src/readingstats/README.md](src/readingstats/README.md).
 
@@ -24,7 +24,7 @@ All fork code sits behind one build flag, `CROSSMX_READING_STATS`. Builds with t
 | `crossmx-development` | All fork work, merged on top of upstream. |
 | `crossmx-releases` | The branch fork releases are built from. |
 
-Fork work uses branches named `crossmx-*`. Upstream sync is described in [docs/fork-upstream.md](docs/fork-upstream.md).
+Fork work uses branches named `crossmx-*`. The checks run after an upstream merge are in [docs/fork-upstream.md](docs/fork-upstream.md).
 
 ## Releases
 
@@ -33,7 +33,7 @@ Download firmware from [Releases](https://github.com/elvisgastelum/crossmx-reade
 - `crossmx-vX.Y.Z`: a stable release. `X.Y.Z` is the upstream CrossPoint version it is based on.
 - `crossmx-dev-<commit>`: a development build. `<commit>` is the first 5 characters of the commit.
 
-Each release has one `.bin` per device: `-x3-x4` for the X4 (the X3 uses the same image but is untested) and `-x4pro` for the X4 Pro. Flash it with `esptool` at offset `0x10000`, as in [Install firmware](#install-firmware) below. Each release lists the SHA-256 of every file in `SHA256SUMS`.
+Each release has one `.bin` per device: `-x3-x4` for the X4 (the X3 uses the same image but is untested) and `-x4pro` for the X4 Pro. Flash it with `esptool` at offset `0x10000`, as in [Install firmware](#install-firmware) below. Check the download against the release's `-SHA256SUMS.txt` file.
 
 The built-in update check looks for upstream releases. It does not offer them over a fork build.
 
