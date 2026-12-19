@@ -25,7 +25,7 @@ With the push URL set to `no-push`, a mistaken `git push upstream` fails.
 | --- | --- |
 | `develop` | Read-only mirror of upstream `develop`. It only takes upstream changes; no fork work lands here. It stays the GitHub default branch. |
 | `crossmx-development` | All fork work. Feature and fix branches merge here, and upstream is merged in from `develop`. |
-| `crossmx-releases` | Release branch. It takes `crossmx-development` when a release is cut. |
+| `crossmx-releases` | Release branch. `crossmx-development` merges into it when a release is cut. |
 
 Fork branches use the `crossmx-*` prefix. Kaneo ticket branches use
 `<IDENTIFIER>/<short-description>`, for example `RST-5/host-test-harness`.
@@ -90,7 +90,7 @@ The fork-owned workflow `.github/workflows/upstream-check.yml` (`Fork checks`)
 runs only on `workflow_dispatch`. Its logic lives in
 `scripts/upstream_merge_check.sh`, so every check also runs locally. Run it:
 
-- after merging upstream into a fork branch by hand, to check that everything
+- after merging `develop` into `crossmx-development`, to check that everything
   still works;
 - before cutting a release candidate with `Compile Release Candidate`
   (`release_candidate.yml`) for a hardware test.
@@ -118,9 +118,9 @@ With the `upstream_merge` input set:
   check it opens an issue titled "Upstream merge check failed" on this fork, or
   comments on the open one. This job has `issues: write`; no job can push.
 
-`workflow_dispatch` appears in the Actions tab and in `gh workflow run` only
-while the workflow file is on the default branch (`develop`). When it is not,
-run the same checks locally (below).
+The workflow file lives on `crossmx-development`, not on `develop`, so the
+Actions tab may not list it. Start it with `gh workflow run ... --ref <branch>`
+as above, or run the same checks locally (below).
 
 ### Size check rule
 

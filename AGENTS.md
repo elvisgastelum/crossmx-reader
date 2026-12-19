@@ -78,7 +78,8 @@ This block applies to work in this fork. It overrides the "Human ownership" limi
 
 - All fork changes stay on `elvisgastelum/crossmx-reader`. Never push to, open pull requests or issues on, or comment on upstream `crosspoint-reader/crosspoint-reader`. Every `gh` call passes `--repo elvisgastelum/crossmx-reader`. The `upstream` remote is fetch-only.
 - The owner gives standing approval: agents may commit, push branches to `origin`, open pull requests and write their descriptions (what changed, why, how it was verified; no AI attribution).
-- Branches: `develop` is a read-only mirror of upstream `develop` and takes no fork work. Fork work merges into `crossmx-development`; releases come from `crossmx-releases`. See [docs/fork-upstream.md](docs/fork-upstream.md).
+- Branches: `develop` is a read-only mirror of upstream `develop` and takes no fork work, so integration work targets `crossmx-development`, not `develop`. Releases come from `crossmx-releases`. See [docs/fork-upstream.md](docs/fork-upstream.md).
+- Agents may merge `crossmx-development` into `crossmx-releases` and publish a `crossmx-dev-<hash>` prerelease when the owner asks for a build. Dev builds need no hardware pass; they are what the owner flashes to test.
 - Agents may merge pull requests into `crossmx-development` and feature or epic branches once checks and reviews pass. A stable `crossmx-vX.Y.Z` release is cut only after the owner confirms the hardware pass in the chat. Merge with merge commits; no squash, rebase or force-push.
 - Delete a branch once its pull request merges, on the remote and locally. Only `develop`, `crossmx-development` and `crossmx-releases` stay.
 - Agents may run a planned epic end to end under these rules. The owner stays in control through the stop-and-ask rules and the hardware gate before a stable release.
