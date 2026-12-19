@@ -581,7 +581,7 @@ bool applyManualOffset(const int64_t offsetSeconds, const uint32_t generation) {
   });
 }
 
-Commit commit(const DateFn date, void* context) {
+Commit commit(const DateFn date, void* context, const PublishedFn published, void* const publishedContext) {
   Commit result;
   auto batch = makeUniqueNoThrow<Entry[]>(MAX_BATCH);
   if (!batch) {
@@ -648,7 +648,9 @@ Commit commit(const DateFn date, void* context) {
     Entry* entries;
     size_t count;
     bool ok;
-  } publish{entries, count, true};
+    PublishedFn published;
+    void* publishedContext;
+  } publish{entries, count, true, published, publishedContext};
   const bool read = forEach(
       [](void* raw, const Held& held) {
         auto& p = *static_cast<Publish*>(raw);
@@ -668,6 +670,7 @@ Commit commit(const DateFn date, void* context) {
             p.ok = false;
             return true;
           }
+          if (p.published) p.published(p.publishedContext, held, entry->dated);
         }
         entry->done = true;
         return true;

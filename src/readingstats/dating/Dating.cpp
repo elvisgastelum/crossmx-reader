@@ -124,6 +124,16 @@ bool dateOne(void* context, const Held& held, int64_t& out) {
   return true;
 }
 
+PublishedFn publishedHook = nullptr;
+
+uint16_t announcedThisCall = 0;
+
+void announce(void*, const Held& held, const int64_t datedStart) {
+  if (!publishedHook || announcedThisCall >= MAX_ANNOUNCED_PER_CALL) return;
+  ++announcedThisCall;
+  publishedHook(held, datedStart);
+}
+
 bool buildPlan(Plan& plan, const Inputs& in) {
   // Not `plan = Plan{}`: that would build the whole struct on the stack first.
   plan.in = in;
@@ -145,12 +155,15 @@ bool buildPlan(Plan& plan, const Inputs& in) {
 
 }  // namespace
 
+void setPublished(const PublishedFn published) { publishedHook = published; }
+
 Inputs inputsFrom(const timeSource::Snapshot& snapshot) {
   return Inputs{snapshot.hasStep, snapshot.span, snapshot.step.before, snapshot.step.after};
 }
 
 Result dateAndPublish(const Inputs& inputs) {
   Result result;
+  announcedThisCall = 0;
   if (!inputs.hasStep) {
     result.waiting = true;
     result.held = heldSessions::count();
@@ -168,7 +181,7 @@ Result dateAndPublish(const Inputs& inputs) {
       result.ok = false;
       break;
     }
-    const heldSessions::Commit commit = heldSessions::commit(dateOne, plan.get());
+    const heldSessions::Commit commit = heldSessions::commit(dateOne, plan.get(), announce, nullptr);
     result.published = static_cast<uint16_t>(result.published + commit.published);
     if (!commit.ok) {
       result.ok = false;
@@ -178,6 +191,7 @@ Result dateAndPublish(const Inputs& inputs) {
     if (!commit.more || commit.published == 0) break;
   }
   result.more = pass == MAX_PASSES;
+  result.announced = announcedThisCall;
   result.held = heldSessions::count();
   return result;
 }

@@ -10,10 +10,10 @@ also downloads the stats (RST-44).
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
-| src/main.cpp | 62 | Includes the SNTP step record (IRS-6) and the pre-upload dating step (IRS-9). |
-| src/main.cpp | 543 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9). |
-| src/main.cpp | 833 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6). |
-| src/main.cpp | 1337 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9). |
+| src/main.cpp | 62 | Includes the SNTP step record (IRS-6), the pre-upload dating step (IRS-9) and the dated-session plugin event (IRS-11). |
+| src/main.cpp | 544 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11). |
+| src/main.cpp | 836 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); registers the plugin event of a dated session (IRS-11). |
+| src/main.cpp | 1341 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11). |
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9). |
 | src/activities/network/WifiSelectionActivity.cpp | 553 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
 
@@ -149,9 +149,19 @@ sends none of them; a later sync dates them.
   connection (the step generation changed since the last finished pass), and a Wi-Fi screen
   join calls `dating::requestBackground`. A failed pass retries after 30 s. A boot in an
   already trusted span dates once, because no generation is handled yet.
+- Plugin events (IRS-11): `heldSessions::commit` calls the `dating::setPublished` hook once per
+  session right after its log line (never for a line a cut call already wrote), which queues
+  `reader.session` with the dated start and end (`sessionEvent::emitDated`, only when the binary
+  document hash was stored, which needs a subscribed plugin or binary KOReader matching, and a
+  plugin subscribes). One dating call queues at most `dating::MAX_ANNOUNCED_PER_CALL` events (6):
+  the outbox drops everything past 4 KB. Sync On Sleep and the background pass then
+  call `pluginevents::drain(nullptr, ...)` when they queued something and Wi-Fi is up: no
+  toasts. The other upload paths leave the event queued for the next drain. A session that was
+  never held keeps emitting at the reader flush. Ordering is the outbox's: emission order.
 - Known limits: the wait blocks the loop task for up to 10 s, in the foreground paths only
   while the screen shows the notice; the background pass runs one dating pass on the loop
-  task, with the SD card and no screen.
+  task, with the SD card and no screen. Its plugin event drain can block the loop up to 15 s
+  (`SLEEP_DRAIN_LIMITS`) inside whatever activity is open while Wi-Fi is up.
 
 ## Dating entry (IRS-8)
 

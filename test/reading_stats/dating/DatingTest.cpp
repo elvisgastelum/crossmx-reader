@@ -77,6 +77,7 @@ class DatingTest : public ::testing::Test {
     fake::resetCut();
     fake_nvs::storedSpan = 0;
     span = powerOn();
+    dating::setPublished(nullptr);
   }
   uint32_t span = 0;
 };
@@ -398,4 +399,97 @@ TEST_F(DatingTest, ASpanSplitAcrossTwoBatchesIsNotMovedByTheFirstBatchBeingPubli
     fake::resetCut();
   };
   expectEveryCutToMatchACleanRun(setup, expected);
+}
+
+namespace {
+struct Announced {
+  int64_t start;
+  int64_t rawStart;
+  bool hasPluginDoc;
+};
+std::vector<Announced> announced;
+void onPublished(const Held& held, const int64_t datedStart) {
+  announced.push_back({datedStart, held.rawStart, held.hasPluginDoc});
+}
+}  // namespace
+
+TEST_F(DatingTest, EachPublishedSessionIsAnnouncedOnceWithItsDatedStart) {
+  announced.clear();
+  dating::setPublished(onPublished);
+  Held a = make(FLOOR + 100, span);
+  a.hasPluginDoc = true;
+  hold(a);
+  hold(make(FLOOR + 300, span));
+  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 2u);
+  ASSERT_EQ(announced.size(), 2u);
+  EXPECT_EQ(announced[0].start, FLOOR + 100 + DELTA);
+  EXPECT_EQ(announced[0].rawStart, FLOOR + 100);
+  EXPECT_TRUE(announced[0].hasPluginDoc);
+  EXPECT_EQ(announced[1].start, FLOOR + 300 + DELTA);
+  EXPECT_FALSE(announced[1].hasPluginDoc);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 0u);  // nothing left, nothing announced again
+  EXPECT_EQ(announced.size(), 2u);
+}
+
+TEST_F(DatingTest, ABacklogQueuesAtMostTheEventBudgetPerCallButPublishesEverySession) {
+  announced.clear();
+  dating::setPublished(onPublished);
+  const int total = dating::MAX_ANNOUNCED_PER_CALL + 4;
+  for (int i = 0; i < total; ++i) hold(make(FLOOR + 100 + i * 200, span));
+  timeSource::recordStep(FLOOR + 5000, TRUE0 + 5000);
+
+  const dating::Result result = dating::dateAndPublish();
+  EXPECT_EQ(result.published, total);
+  EXPECT_EQ(result.announced, dating::MAX_ANNOUNCED_PER_CALL);
+  ASSERT_EQ(announced.size(), static_cast<size_t>(dating::MAX_ANNOUNCED_PER_CALL));
+  EXPECT_EQ(announced[0].rawStart, FLOOR + 100);  // oldest first, in order
+
+  EXPECT_EQ(dating::dateAndPublish().announced, 0u);  // the budget is per call, and nothing is left to announce
+  EXPECT_EQ(announced.size(), static_cast<size_t>(dating::MAX_ANNOUNCED_PER_CALL));
+}
+
+TEST_F(DatingTest, NothingIsAnnouncedWhileNoStepHasArrived) {
+  announced.clear();
+  dating::setPublished(onPublished);
+  hold(make(FLOOR + 100, span));
+  EXPECT_TRUE(dating::dateAndPublish().waiting);
+  EXPECT_TRUE(announced.empty());
+}
+
+TEST_F(DatingTest, AnyCutAnnouncesASessionAtMostOnceAndACleanRunAnnouncesAll) {
+  auto setup = [&] {
+    fake::reset();
+    fake::resetCut();
+    fake_nvs::storedSpan = 0;
+    span = powerOn();
+    announced.clear();
+    hold(make(FLOOR + 100, span));
+    hold(make(FLOOR + 300, span));
+    hold(make(FLOOR + 500, span));
+    timeSource::recordStep(FLOOR + 600, TRUE0 + 600);
+  };
+  dating::setPublished(onPublished);
+  setup();
+  ASSERT_EQ(dating::dateAndPublish().published, 3u);
+  ASSERT_EQ(announced.size(), 3u);
+  const int total = fake::mutations;
+
+  for (const bool half : {false, true}) {
+    for (int cut = 0; cut <= total; ++cut) {
+      setup();
+      fake::cutAfter = cut;
+      fake::cutHalf = half;
+      dating::dateAndPublish();
+      fake::resetCut();
+      timeSource::begin();
+      dating::dateAndPublish();  // the retry after the restart
+      const std::string where = "cut " + std::to_string(cut) + (half ? " half" : "");
+      std::set<int64_t> seen;
+      for (const auto& a : announced) EXPECT_TRUE(seen.insert(a.start).second) << where << ": announced twice";
+      EXPECT_LE(announced.size(), 3u) << where;
+    }
+  }
 }

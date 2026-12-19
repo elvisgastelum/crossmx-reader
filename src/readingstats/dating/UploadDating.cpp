@@ -41,22 +41,23 @@ Upload dateBeforeUpload(const NoticeFn notice, void* const context) {
 
 void requestBackground() { backgroundRequested = true; }
 
-void pollBackground(const uint32_t nowMs) {
+uint16_t pollBackground(const uint32_t nowMs) {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
-  if (!snapshot.hasStep) return;
-  if (!backgroundRequested && snapshot.generation == handledGeneration) return;
-  if (retryArmed && static_cast<int32_t>(nowMs - retryAt) < 0) return;
+  if (!snapshot.hasStep) return 0;
+  if (!backgroundRequested && snapshot.generation == handledGeneration) return 0;
+  if (retryArmed && static_cast<int32_t>(nowMs - retryAt) < 0) return 0;
 
   const Result result = dateAndPublish();
   if (result.ok && !result.waiting && !result.more) {
     backgroundRequested = false;
     handledGeneration = snapshot.generation;
     retryArmed = false;
-    return;
+    return result.announced;
   }
-  if (result.ok && !result.waiting) return;  // the pass limit: the next loop carries on, no backoff
+  if (result.ok && !result.waiting) return result.announced;  // the pass limit: the next loop carries on
   retryArmed = true;
   retryAt = nowMs + BACKGROUND_RETRY_MS;
+  return result.announced;
 }
 
 namespace detail {

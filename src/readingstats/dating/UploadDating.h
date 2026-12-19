@@ -51,7 +51,8 @@ void requestBackground();
 // requestBackground() asked and a step exists. At most one attempt per BACKGROUND_RETRY_MS after one that
 // did not finish. It does nothing while there is no step. `nowMs` is millis().
 constexpr uint32_t BACKGROUND_RETRY_MS = 30000;
-void pollBackground(uint32_t nowMs);
+// Returns how many plugin events it queued, so the caller can deliver them.
+uint16_t pollBackground(uint32_t nowMs);
 
 namespace detail {
 void resetBackground();  // exposed so a host test can start from boot

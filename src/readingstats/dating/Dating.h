@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "readingstats/held/HeldSessions.h"
 #include "readingstats/time/TimeSource.h"
 
 // The one entry that dates held reading sessions and publishes them: it gives each held session its
@@ -58,13 +59,25 @@ struct Inputs {
 
 struct Result {
   uint16_t published = 0;  // sessions moved to the sidecar and the log
+  uint16_t announced = 0;  // sessions whose plugin event was queued (at most MAX_ANNOUNCED_PER_CALL)
   size_t held = 0;         // sessions still held afterwards
   bool ok = true;          // false when a step failed; what is left is safe to retry
   bool waiting = false;    // no step yet: nothing could be dated
   bool more = false;       // the pass limit was reached with sessions left to date
 };
 
+// One call queues at most this many plugin events: the plugin outbox holds about 4 KB and drops everything once
+// it is over that, so a backlog announced in one go would erase its own first events and the other queued ones.
+// The sessions past the limit are still dated and logged, just without an event.
+constexpr uint16_t MAX_ANNOUNCED_PER_CALL = 6;
+
 Inputs inputsFrom(const timeSource::Snapshot& snapshot);
+
+// Runs once for each session right after its line reached the session log (heldSessions::commit), with the
+// start that line carries. The plugin event of a dated session hangs here. At most once per session, see
+// heldSessions::commit. Null by default, so host tests and flag-off paths announce nothing.
+using PublishedFn = void (*)(const heldSessions::Held& held, int64_t datedStart);
+void setPublished(PublishedFn published);
 
 // The testable form.
 Result dateAndPublish(const Inputs& inputs);

@@ -61,6 +61,7 @@
 #include "platform/UsbSerialJtagHandoff.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "readingstats/dating/UploadDating.h"
+#include "readingstats/session/SessionEvent.h"
 #include "readingstats/time/TimeSource.h"
 #endif
 #include "sync/SyncEngine.h"
@@ -541,8 +542,10 @@ static void syncBookOnSleep(const bool allowNetwork) {
 #endif
   if (!joinWifiForSleep(false)) return;
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Network time (up to 10 s), then date and append the held sessions, before TLS and the loan.
-  (void)dating::dateBeforeUpload();
+  // Network time (up to 10 s), then date and append the held sessions, before TLS and the loan. The plugin
+  // events of the sessions just dated are delivered now, while Wi-Fi is up and without toasts: the drain of
+  // this sleep ran before their dating.
+  if (dating::dateBeforeUpload().result.announced > 0) pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
 #endif
   {
     RenderLock lock;
@@ -833,6 +836,7 @@ void setup() {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   // After the floor restore, before SNTP can run: a power-on starts a new span and clears the SNTP step record.
   timeSource::begin();
+  dating::setPublished(sessionEvent::emitDated);  // a dated session queues its reader.session event
 #endif
   bleturner::begin(pageturner::host, SETTINGS.ble);
 
@@ -1336,7 +1340,9 @@ void loop() {
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   // Network time that arrived on any connection dates the held sessions, without waiting for a sync.
-  dating::pollBackground(millis());
+  if (dating::pollBackground(millis()) > 0 && WiFi.status() == WL_CONNECTED) {
+    pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);  // the plugin events of the sessions just dated
+  }
 #endif
 
   const unsigned long activityStartTime = millis();

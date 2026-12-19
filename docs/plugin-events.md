@@ -48,7 +48,7 @@ against newer firmware degrades gracefully on older firmware.
 | ----------------- | ------------------------------------------------------ | ------------------------------------ |
 | `reader.open`     | A book is opened (EPUB/TXT/XTC)                        | `book` (SD path)                     |
 | `reader.exit`     | The reader is left (home, sleep, another activity)     | `book`, `percent`, `end_percent`     |
-| `reader.session`  | An active-reading summary is flushed before sleep/exit | fields documented below              |
+| `reader.session`  | An active-reading summary is flushed before sleep/exit; a session read without a known date is queued later, when it gets its date | fields documented below              |
 | `book.downloaded` | An on-device catalog download completed                | `path`, `title`, `plugin`            |
 | `sleep.enter`     | The device begins entering deep sleep                  | `book`, `percent`, `end_percent` when sleeping out of a reader, else none |
 
@@ -74,7 +74,7 @@ All values are strings in the event's `vars` object:
 |---|---|
 | `book` | SD path |
 | `document` | binary KOSync partial-MD5, exactly 32 lowercase hex characters |
-| `start_time` | Unix epoch at the start of the first counted dwell, from the clock chip (the status bar clock) while it holds a plausible date, else the trusted clock |
+| `start_time` | Unix epoch at the start of the first counted dwell, from the clock chip (the status bar clock) while it holds a plausible date, else network time; for a session read before the device had a date, the date it was given afterwards (see below) |
 | `end_time` | compact active end, exactly `start_time + duration_seconds` |
 | `duration_seconds` | sum of counted active dwell seconds |
 | `start_progress_bp` | first counted whole-book progress, 0..10000 basis points |
@@ -107,6 +107,30 @@ The pre-sleep activity hook queues and resets this event immediately before
 `sleep.enter` and the sleep drain. Normal reader teardown calls the same
 idempotent flush as a fallback, so direct-from-reader sleep queues it exactly
 once and can deliver it on that same sleep.
+
+A device with no clock chip (the Xteink X4) does not know the date until it
+reaches the internet. A session read before that is held, and `reader.session`
+is **not** queued at the end of the reading turn. It is queued when the device
+dates it: at the next Wi-Fi connection that brings network time, in the
+background or in Sync On Sleep. Then `start_time` and `end_time` are the dated
+values, the same ones the session history and the server receive, and the
+event is queued like any other, in the order of queuing: behind `reader.exit`,
+`sleep.enter` and other events queued since the session was read, and with
+`event.ts` the time it was queued. A consumer must not assume `reader.session`
+arrives before the `reader.exit` of the same reading turn, nor in order of
+`start_time`.
+
+When the dating happens in Sync On Sleep or in the background with Wi-Fi up,
+the queued events are delivered at once, without toasts. A device with a clock
+chip, or a session read after the device already had a date, queues the event
+at the end of the reading turn as before. A session that was held is announced
+at most once: a power cut in the moment between its history line and its
+event loses the event, and never delivers it twice. One dating run queues at
+most 6 events, because the outbox drops everything once it passes 4 KB: after a
+long offline stretch the oldest 6 held sessions get their event and the rest are
+dated and logged without one. No event is queued for a session whose content
+hash was not stored when it was read (that needs a subscribed plugin, or binary
+KOReader matching), nor for one whose book path is longer than 400 bytes.
 
 A generic consumer can expand one summary into two distinct points without
 firmware knowing the destination schema:
@@ -181,7 +205,9 @@ Optional per handler:
 At sleep entry the device drains queued events for any opted-in handler that has
 something queued, not only handlers subscribed to `sleep.enter`. So a
 `reader.session` handler that declares `"connect": true` is delivered on the same
-sleep that ends the reading turn.
+sleep that ends the reading turn. A session held for lack of a date is delivered
+on that sleep too, once Sync On Sleep has dated it (see `reader.session` above),
+and otherwise on a later connection.
 
 If WiFi is not already up, the device brings it up for the drain: with battery at
 least 20% and a saved network in range (the last-connected one is preferred;

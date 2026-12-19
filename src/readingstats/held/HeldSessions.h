@@ -109,7 +109,13 @@ struct Commit {
 // A cut or failure after any step leaves the next call to carry on: a dated record keeps its start, a
 // sidecar line or log line already written is found by its start and not written again.
 // Call it before TLS starts and before the framebuffer loan: it needs the heap and the SD card only.
-Commit commit(DateFn date, void* context);
+//
+// `published`, when given, runs once for each record right after its session log line was appended, with the
+// start the line carries. A record whose line an earlier, cut call already wrote does not run it again, so
+// a session is announced at most once: a cut between the line and the callback loses the announcement, never
+// doubles it. It runs on the calling task with the held file open for reading: it must not touch that file.
+using PublishedFn = void (*)(void* context, const Held& held, int64_t datedStart);
+Commit commit(DateFn date, void* context, PublishedFn published = nullptr, void* publishedContext = nullptr);
 
 }  // namespace heldSessions
 
