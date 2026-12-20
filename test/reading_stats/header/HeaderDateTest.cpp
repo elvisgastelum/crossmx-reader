@@ -20,31 +20,42 @@ using HeaderDate::kGap;
 using HeaderDate::shouldShow;
 using HeaderDate::StripLayout;
 
-TEST(HeaderDateShowTest, OnlyShownWhenClockSettingBoardClockAndClockTextAllHold) {
-  for (int bits = 0; bits < 8; ++bits) {
-    const bool clockShowInHeader = bits & 4;
-    const bool clockAvailable = bits & 2;
-    const bool clockDrawn = bits & 1;
-    EXPECT_EQ(shouldShow(clockShowInHeader, clockAvailable, clockDrawn), bits == 7)
-        << "clockShowInHeader=" << clockShowInHeader << " clockAvailable=" << clockAvailable
-        << " clockDrawn=" << clockDrawn;
+TEST(HeaderDateShowTest, ShownWithTheSettingAndADateWhenTheShownClockWasDrawn) {
+  struct Row {
+    bool setting, date, clockShown, clockDrawn, expected;
+  };
+  const Row rows[] = {
+      {true, true, true, true, true},      // hour and date
+      {true, true, false, false, true},    // hour hidden: the date alone
+      {true, true, true, false, false},    // the hour should show but the theme set no clock text
+      {true, true, false, true, true},     // a drawn clock text never hides the date
+      {true, false, true, true, false},    // no date known
+      {true, false, false, false, false},  // never synced
+      {false, true, true, true, false},    // header setting off
+      {false, true, false, false, false},
+  };
+  for (const Row& r : rows) {
+    EXPECT_EQ(shouldShow(r.setting, r.date, r.clockShown, r.clockDrawn), r.expected)
+        << "setting=" << r.setting << " date=" << r.date << " clockShown=" << r.clockShown
+        << " clockDrawn=" << r.clockDrawn;
   }
 }
 
-// The "clock shown" input of shouldShow is the ClockDisplay predicate.
-TEST(HeaderDateShowTest, DateFollowsTheClockDisplayPredicate) {
+// The inputs of shouldShow are the ClockDisplay predicates; a hidden hour leaves the date alone on the strip.
+TEST(HeaderDateShowTest, DateFollowsTheClockDisplayPredicates) {
+  using timeState::Info;
   using timeState::State;
-  const auto date = [](bool chip, State state) {
-    return shouldShow(true, clockDisplay::shouldShow(chip, state), true);
+  const auto date = [](bool chip, const Info& info) {
+    const bool clockShown = clockDisplay::shouldShowTime(chip, info);
+    return shouldShow(true, clockDisplay::shouldShowDate(chip, info.state), clockShown, clockShown);
   };
-  EXPECT_TRUE(date(false, State::Trusted));
-  EXPECT_TRUE(date(false, State::Estimated));
-  EXPECT_FALSE(date(false, State::NeverSynced));
-  EXPECT_TRUE(date(true, State::NeverSynced));  // chip boards unchanged
-  EXPECT_FALSE(shouldShow(false, clockDisplay::shouldShow(false, State::Trusted), true));
+  EXPECT_TRUE(date(false, Info{State::Trusted, 1}));
+  EXPECT_TRUE(date(false, Info{State::Estimated, 1}));  // after a power-off: date without the hour
+  EXPECT_FALSE(date(false, Info{State::NeverSynced, 0}));
+  EXPECT_TRUE(date(true, Info{State::NeverSynced, 0}));  // chip boards unchanged
 }
 
-TEST(HeaderDateShowTest, HiddenWhenClockSettingIsOff) { EXPECT_FALSE(shouldShow(false, true, true)); }
+TEST(HeaderDateShowTest, HiddenWhenClockSettingIsOff) { EXPECT_FALSE(shouldShow(false, true, true, true)); }
 
 // Strip 0..480, clock ends at 60, battery starts at 420; the date is 200 wide so it starts at 140.
 constexpr StripLayout kStrip{0, 480, 60, 420};

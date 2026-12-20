@@ -278,6 +278,16 @@ TEST_F(ClockSetModelTest, SyncRowX4NeverSyncedIsNotSet) {
   EXPECT_FALSE(clockSet::syncRowTime(buf, sizeof(buf), false, false));
 }
 
+// After a battery sleep the X4 has only the restored last-known time: the hour reads "Not Set", the date stays.
+TEST_F(ClockSetModelTest, SyncRowX4EstimatedIsNotSet) {
+  fake::now = JAN_15_2027_0800_UTC - 100;  // the restored floor
+  fake::rawTime = JAN_15_2027_0800_UTC;
+  ASSERT_EQ(timeState::now().state, timeState::State::Estimated);
+  char buf[12] = "untouched";
+  EXPECT_FALSE(clockSet::syncRowTime(buf, sizeof(buf), false, false));
+  EXPECT_EQ(clockSet::current().year, 2027);  // the Set Time fields still start from the estimate
+}
+
 TEST_F(ClockSetModelTest, SyncRowChipBoardNotSyncedWithoutManualIsNotSet) {
   fake::chipPresent = true;
   fake::chipNow = JAN_15_2027_0800_UTC;
