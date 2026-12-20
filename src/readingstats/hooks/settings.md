@@ -10,12 +10,12 @@ settings file and the web settings page are not changed: they keep upstream
 | --- | --- | --- |
 | src/activities/settings/SettingsActivity.cpp | 44 | Includes the sleep-stats style and its option mapping. |
 | src/activities/settings/SettingsActivity.cpp | 51 | Checks the mapping against SLEEP_SCREEN_MODE and holds the stored style for the row. |
-| src/activities/settings/SettingsActivity.cpp | 251 | Reads the stored stats style when the screen opens. |
-| src/activities/settings/SettingsActivity.cpp | 332 | Sleep Screen opens the popup with the upstream modes and the three stats options. |
-| src/activities/settings/SettingsActivity.cpp | 713 | Sleep Screen shows the chosen stats option as its value. |
-| src/activities/settings/SettingsActivity.cpp | 207 | Lists the Clock entry on every board, not only boards with a clock chip (IRS-16). |
+| src/activities/settings/SettingsActivity.cpp | 254 | Reads the stored stats style when the screen opens. |
+| src/activities/settings/SettingsActivity.cpp | 335 | Sleep Screen opens the popup with the upstream modes and the three stats options. |
+| src/activities/settings/SettingsActivity.cpp | 718 | Sleep Screen shows the chosen stats option as its value. |
+| src/activities/settings/SettingsActivity.cpp | 210 | Lists the Clock entry on every board, not only boards with a clock chip (IRS-16). |
 | src/activities/settings/StatusBarSettingsActivity.cpp | 74 | Lists the clock entries on every board (IRS-16). |
-| src/SettingsList.h | 326 | Keeps the Clock, Clock format, Timezone, DST and Clock in header rows on boards without a clock chip (IRS-16). |
+| src/SettingsList.h | 331 | Keeps the Clock, Clock format, Timezone, DST and Clock in header rows on boards without a clock chip (IRS-16). |
 | src/activities/settings/ClockSettingsActivity.h | 3 | Includes the Clock screen model for the note members (IRS-20). |
 | src/activities/settings/ClockSettingsActivity.h | 14 | Seven rows in flag-on builds: Set Time and Set Date follow Sync clock now (IRS-20). |
 | src/activities/settings/ClockSettingsActivity.h | 33 | Holds the set result and the note line text, read on enter and when a set screen returns (IRS-20). |

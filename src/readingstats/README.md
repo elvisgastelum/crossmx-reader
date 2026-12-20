@@ -126,8 +126,10 @@ again through the version byte rule above.
 ## String flash exception
 
 `STR_RS_*` strings ship on every board, also when the flag is off: the i18n
-generator keeps a key when its name appears anywhere under `src/` or `lib/`,
-and that scan ignores `#if`. This cost is accepted. The flag-off size check
+generator keeps a key when its name appears anywhere under `src/` or `lib/`;
+the generator drops a key used only under a disabled `#if`, but it reads
+`build_flags` only, and the fork sets `CROSSMX_READING_STATS` in
+`build_src_flags`, so a `#if` on the flag counts as unknown and keeps the key. This cost is accepted. The flag-off size check
 allows it: the flag-off `firmware.bin` may be larger than upstream by the
 recorded string bytes plus 512 B, that is 14,194 + 512 = 14,706 B. The figures
 are in [hooks/i18n.md](hooks/i18n.md), and the rule is in

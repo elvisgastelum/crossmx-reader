@@ -24,10 +24,10 @@ status bar clock, the header clock and the Library header date (IRS-16):
 | File | Line | Why |
 | --- | --- | --- |
 | src/components/themes/BaseTheme.cpp | 29 | Includes the header date helper. |
-| src/components/themes/BaseTheme.cpp | 518 | Draws the date after `fui::header()` in `BaseTheme::drawHeader`. |
+| src/components/themes/BaseTheme.cpp | 517 | Draws the date after `fui::header()` in `BaseTheme::drawHeader`. |
 | src/components/themes/BaseTheme.cpp | 404 | Header clock text from `clockDisplay::formatTime()` instead of the chip-only `halClock.formatTime()`. |
-| src/components/themes/BaseTheme.cpp | 884 | Status bar text lane counts the clock through `clockDisplay::shown()`. |
-| src/components/themes/BaseTheme.cpp | 991 | Status bar clock text from `clockDisplay::formatTime()`. |
+| src/components/themes/BaseTheme.cpp | 883 | Status bar text lane counts the clock through `clockDisplay::shown()`. |
+| src/components/themes/BaseTheme.cpp | 990 | Status bar clock text from `clockDisplay::formatTime()`. |
 | src/components/CatalogScreens.cpp | 14 | Includes the header date helper. |
 | src/components/CatalogScreens.cpp | 71 | Draws the date after `fui::header()` in `catalogScreenHeader`. |
 | src/activities/library/LibraryListActivity.cpp | 29 | Includes the header date helper. |

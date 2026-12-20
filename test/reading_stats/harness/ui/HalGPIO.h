@@ -10,6 +10,7 @@ class HalGPIO {
   bool isPressed(uint8_t buttonIndex) const;
   bool wasReleased(uint8_t buttonIndex) const;
   bool isPowerButtonPhysicallyPressed() const;
+  bool hasTouch() const;
 
   static constexpr uint8_t BTN_BACK = 0;
   static constexpr uint8_t BTN_CONFIRM = 1;
