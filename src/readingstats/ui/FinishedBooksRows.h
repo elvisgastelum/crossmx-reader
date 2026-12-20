@@ -49,10 +49,10 @@ constexpr bool listsBefore(const int32_t dayA, const uint32_t indexA, const int3
 // count. When count == capacity the oldest row is dropped, which may be row itself.
 size_t insertNewestFirst(ListRow* rows, size_t count, size_t capacity, const ListRow& row);
 
-// Fills a list row for the book at index. hasClockChip: halClock.isAvailable().
+// Fills a list row for the book at index. datesKnown: the time is known (readingstats::datesKnown).
 // Without a clock the detail is the reading time only; with one it is
 // "finish date · reading time · days to finish" (the date parts when known).
-void makeListRow(const StatsCache::Book& book, uint32_t index, bool hasClockChip, ListRow& out);
+void makeListRow(const StatsCache::Book& book, uint32_t index, bool datesKnown, ListRow& out);
 
 // Book title, or the doc id when the log had none. Longer text is cut at a UTF-8
 // boundary and ends with "…".
@@ -85,7 +85,7 @@ struct StatRow {
 };
 
 // Book Stats content. Dates, the day count, Mostly Read and the week chart appear
-// only with a clock chip. Pages appear only when some session has a page record.
+// only when the dates are known (trusted or estimated). Pages appear only when some session has a page record.
 struct BookStatsRows {
   StatRow rows[kMaxStatRows];
   uint8_t count = 0;
@@ -96,7 +96,7 @@ struct BookStatsRows {
   char weekLabels[StatsCache::BOOK_WEEKS][kWeekLabelBytes] = {};
 };
 
-void buildBookStats(const StatsCache::Book& book, bool hasClockChip, BookStatsRows& out);
+void buildBookStats(const StatsCache::Book& book, bool datesKnown, BookStatsRows& out);
 
 }  // namespace finished
 }  // namespace readingstats

@@ -118,7 +118,7 @@ void copyTitle(char* out, const size_t size, const char* title, const char* doc)
   memcpy(out + keep, kEllipsis, sizeof(kEllipsis));
 }
 
-void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool hasClockChip, ListRow& out) {
+void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool datesKnown, ListRow& out) {
   out.finishDay = book.finishDay;
   out.bookIndex = index;
   copyTitle(out.title, sizeof(out.title), book.title, book.doc);
@@ -128,12 +128,12 @@ void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool 
   out.detail[0] = '\0';
   size_t len = 0;
   char date[kValueBytes];
-  if (hasClockChip && formatDay(date, sizeof(date), book.finishDay)) {
+  if (datesKnown && formatDay(date, sizeof(date), book.finishDay)) {
     len = append(out.detail, sizeof(out.detail), len, date);
     len = append(out.detail, sizeof(out.detail), len, kSeparator);
   }
   len = append(out.detail, sizeof(out.detail), len, duration);
-  const uint32_t days = hasClockChip ? daysToFinish(book.firstDay, book.finishDay) : 0;
+  const uint32_t days = datesKnown ? daysToFinish(book.firstDay, book.finishDay) : 0;
   if (days > 0) {
     char dayText[24];
     snprintf(dayText, sizeof(dayText), tr(STR_RS_DAYS), static_cast<unsigned>(days));
@@ -192,9 +192,9 @@ bool mostlyRead(const uint32_t (&tod)[StatsMath::TIME_OF_DAY_COUNT], StatsMath::
   return true;
 }
 
-void buildBookStats(const StatsCache::Book& book, const bool hasClockChip, BookStatsRows& out) {
+void buildBookStats(const StatsCache::Book& book, const bool datesKnown, BookStatsRows& out) {
   out.count = 0;
-  if (hasClockChip) {
+  if (datesKnown) {
     if (book.firstDay != StatsMath::NO_DAY) addDayRow(out, tr(STR_RS_STARTED), book.firstDay);
     if (book.finishDay != StatsMath::NO_DAY) addDayRow(out, tr(STR_RS_FINISHED), book.finishDay);
     const uint32_t days = daysToFinish(book.firstDay, book.finishDay);
@@ -205,8 +205,8 @@ void buildBookStats(const StatsCache::Book& book, const bool hasClockChip, BookS
   if (book.sessions > 0) addDurationRow(out, tr(STR_RS_AVG_SESSION), book.seconds / book.sessions);
   if (book.pagedSeconds > 0) addNumberRow(out, tr(STR_RS_PAGES_TURNED), book.pages);
   out.weeks = 0;
-  // Without a clock chip, session times are not real times: no time-of-day row, no week chart.
-  if (!hasClockChip) return;
+  // Never synced, session times are not real times: no time-of-day row, no week chart.
+  if (!datesKnown) return;
   StatsMath::TimeOfDay tod;
   if (mostlyRead(book.tod, tod)) {
     if (StatRow* row = nextRow(out, tr(STR_RS_MOSTLY_READ)))

@@ -18,6 +18,9 @@ rs_add_test(ReadingStatsAllDevicesTest
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
           ${REPO_ROOT}/src/readingstats/SessionLogReader.cpp
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
+          ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
+          ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
           ${REPO_ROOT}/src/sync/SyncRequest.cpp
           ${REPO_ROOT}/src/sync/ReadingSessionLog.cpp
           ${REPO_ROOT}/lib/EpdFont/EpdFont.cpp
@@ -26,6 +29,7 @@ rs_add_test(ReadingStatsAllDevicesTest
            ${CMAKE_CURRENT_SOURCE_DIR}/../upload/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../cache/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../harness/http
+           ${CMAKE_CURRENT_SOURCE_DIR}/../trustedtime_sync/stubs
            ${REPO_ROOT}/src/readingstats
            ${REPO_ROOT}/src/readingstats/sync
            ${REPO_ROOT}/src/readingstats/ui

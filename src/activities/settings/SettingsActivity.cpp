@@ -207,9 +207,14 @@ void SettingsActivity::rebuildSettings() {
 #endif
 
   // Clock configuration only exists where the RTC probe found hardware.
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Every board: local days split at local midnight.
+  addAction(SettingsSection::General, StrId::STR_CLOCK, SettingAction::ClockSettings);
+#else
   if (halClock.isAvailable()) {
     addAction(SettingsSection::General, StrId::STR_CLOCK, SettingAction::ClockSettings);
   }
+#endif
   addAction(SettingsSection::Reader, StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar);
   addAction(SettingsSection::Reader, StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache);
 

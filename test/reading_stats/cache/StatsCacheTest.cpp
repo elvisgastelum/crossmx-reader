@@ -1,6 +1,7 @@
 #include <FakeState.h>
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -182,7 +183,7 @@ TEST_F(StatsCacheTest, HeaderStoresVersionOffsetAndLogSize) {
     return uint32_t{static_cast<uint8_t>(bytes[i])} | uint32_t{static_cast<uint8_t>(bytes[i + 1])} << 8 |
            uint32_t{static_cast<uint8_t>(bytes[i + 2])} << 16 | uint32_t{static_cast<uint8_t>(bytes[i + 3])} << 24;
   };
-  EXPECT_EQ(1, bytes[0]);
+  EXPECT_EQ(StatsCache::VERSION, static_cast<uint8_t>(bytes[0]));
   EXPECT_EQ(log.rfind('\n') + 1, u32(4));
   EXPECT_EQ(log.size(), u32(8));
   const auto summary = loaded();
@@ -270,7 +271,8 @@ TEST_F(StatsCacheTest, DayAfterTodayStillCountsInTheCache) {
   ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
   const auto summary = loaded();
   EXPECT_EQ(7u, summary->readingDays);
-  EXPECT_EQ(3u, summary->longestRun);  // the run stopped at the future day
+  // Days after the future one are older than it: they still join the run of real days.
+  EXPECT_EQ(6u, summary->longestRun);
   StatsMath::ScreenDays days{};
   ASSERT_TRUE(summary->screenDays(true, TODAY, days));
   EXPECT_EQ(6u, days.currentStreak);
@@ -691,6 +693,159 @@ TEST_F(StatsCacheTest, FailedWriteKeepsTheOldCache) {
 
   ASSERT_EQ(UpdateResult::UPDATED, StatsCache::update());
   expectMatchesLog(true, TODAY);
+}
+
+// A held session is logged when it is dated, after newer sessions: its day comes late in the log.
+TEST_F(StatsCacheTest, LateOlderLineFillsAGapAndJoinsTheStreak) {
+  for (const int32_t d : {TODAY - 4, TODAY - 3, TODAY - 1, TODAY}) {
+    Line l;
+    l.start = at(d);
+    append(l);
+  }
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(2u, loaded()->longestRun);
+  Line late;
+  late.start = at(TODAY - 2);
+  append(late);
+  ASSERT_EQ(UpdateResult::UPDATED, StatsCache::update());
+  const auto summary = loaded();
+  EXPECT_EQ(TODAY, summary->lastDay);
+  EXPECT_EQ(5u, summary->run);
+  EXPECT_EQ(5u, summary->longestRun);
+  EXPECT_EQ(5u, summary->readingDays);
+  StatsMath::ScreenDays days;
+  ASSERT_TRUE(summary->screenDays(true, TODAY, days));
+  EXPECT_EQ(5u, days.currentStreak);
+  EXPECT_EQ(5u, days.longestStreak);
+
+  // The update gives what a rebuild of the same log gives.
+  const std::string updated = cacheBytes();
+  fake::add(StatsCache::PATH, "");
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(updated, cacheBytes());
+}
+
+TEST_F(StatsCacheTest, LateLineOlderThanAFullDayTableIsDroppedLikeInARebuild) {
+  const int32_t days = static_cast<int32_t>(StatsCache::MAX_DAYS);
+  for (int32_t d = 0; d < days; d++) {
+    Line l;
+    l.start = at(TODAY - days + 1 + d);
+    append(l);
+  }
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  Line late;
+  late.start = at(TODAY - days - 5);
+  append(late);
+  ASSERT_EQ(UpdateResult::UPDATED, StatsCache::update());
+  const auto summary = loaded();
+  EXPECT_EQ(StatsCache::MAX_DAYS, summary->dayCount);
+  EXPECT_EQ(static_cast<uint32_t>(days), summary->longestRun);
+  EXPECT_EQ(static_cast<uint32_t>(days), summary->run);
+  EXPECT_EQ(TODAY - days - 5, summary->firstDay);
+  const std::string updated = cacheBytes();
+  fake::add(StatsCache::PATH, "");
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(updated, cacheBytes());
+}
+
+TEST_F(StatsCacheTest, LateLineOnAKnownDayLeavesTheStreaksAlone) {
+  for (const int32_t d : {TODAY - 2, TODAY}) {
+    Line l;
+    l.start = at(d);
+    append(l);
+  }
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  Line late;
+  late.start = at(TODAY - 2, 8);
+  append(late);
+  ASSERT_EQ(UpdateResult::UPDATED, StatsCache::update());
+  const auto summary = loaded();
+  EXPECT_EQ(1u, summary->run);
+  EXPECT_EQ(1u, summary->longestRun);
+  EXPECT_EQ(2u, summary->readingDays);
+  EXPECT_EQ(3u, summary->sessions);
+}
+
+class TimezoneRule : public StatsCacheTest {
+ protected:
+  void SetUp() override {
+    StatsCacheTest::SetUp();
+    const char* tz = std::getenv("TZ");
+    hadTz_ = tz != nullptr;
+    if (hadTz_) savedTz_ = tz;
+  }
+  void TearDown() override {
+    if (hadTz_) {
+      setenv("TZ", savedTz_.c_str(), 1);
+    } else {
+      unsetenv("TZ");
+    }
+  }
+
+ private:
+  bool hadTz_ = false;
+  std::string savedTz_;
+};
+
+TEST_F(TimezoneRule, HeaderStoresTheRuleTheCacheWasBuiltUnder) {
+  setenv("TZ", "MST7", 1);
+  writeMixedLog();
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(StatsCache::tzRule(), loaded()->tzRule);
+  const std::string bytes = cacheBytes();
+  uint32_t stored = 0;
+  for (size_t i = 0; i < 4; i++) stored |= uint32_t{static_cast<uint8_t>(bytes[120 + i])} << (8 * i);
+  EXPECT_EQ(StatsCache::tzRule(), stored);
+  EXPECT_EQ(UpdateResult::UNCHANGED, StatsCache::update());
+}
+
+TEST_F(TimezoneRule, AnotherRuleRebuilds) {
+  setenv("TZ", "MST7", 1);
+  writeMixedLog();
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  const uint32_t mst = StatsCache::tzRule();
+  setenv("TZ", "CST6CDT,M3.2.0,M11.1.0", 1);
+  EXPECT_NE(mst, StatsCache::tzRule());
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(StatsCache::tzRule(), loaded()->tzRule);
+  EXPECT_EQ(UpdateResult::UNCHANGED, StatsCache::update());
+  // The books are counted once: the same bytes as a build from nothing.
+  const std::string rebuilt = cacheBytes();
+  fake::add(StatsCache::PATH, "");
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(rebuilt, cacheBytes());
+}
+
+TEST_F(TimezoneRule, UnsetRuleIsTheEmptyRule) {
+  unsetenv("TZ");
+  const uint32_t unset = StatsCache::tzRule();
+  setenv("TZ", "", 1);
+  EXPECT_EQ(unset, StatsCache::tzRule());
+}
+
+// What firmware before the timezone rule wrote: version 1 and a 120-byte header.
+TEST_F(StatsCacheTest, VersionOneCacheRebuilds) {
+  writeMixedLog();
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  const std::string good = cacheBytes();
+  std::string old = good.substr(0, 120) + good.substr(StatsCache::HEADER_SIZE);
+  old[0] = 1;
+  fake::add(StatsCache::PATH, old);
+  auto summary = std::make_unique<StatsCache::Summary>();
+  EXPECT_FALSE(StatsCache::load(*summary));
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(good, cacheBytes());
+}
+
+// Held sessions are shown by the read-time overlay only; the cache never reads their file.
+TEST_F(StatsCacheTest, HeldSessionsFileDoesNotChangeTheCache) {
+  writeMixedLog();
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  const std::string without = cacheBytes();
+  fake::add("/.crosspoint/reading_held_v1.bin", std::string(512, '\x5a'));
+  fake::add(StatsCache::PATH, "");
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(without, cacheBytes());
 }
 
 }  // namespace

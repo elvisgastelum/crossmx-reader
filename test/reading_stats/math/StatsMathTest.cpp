@@ -160,6 +160,14 @@ TEST(StatsMathToday, NoClockOrNoDateIsNoDay) {
   EXPECT_EQ(int32_t{0}, StatsMath::today(true, EPOCH));
 }
 
+TEST(StatsMathToday, KnownTimeNeedsNoChip) {
+  ScopedTimeZone tz("EST5EDT,M3.2.0,M11.1.0");
+  EXPECT_EQ(9131, StatsMath::today(at(9132, 3)));
+  EXPECT_EQ(9132, StatsMath::today(at(9132, 12)));
+  EXPECT_EQ(NO_DAY, StatsMath::today(int64_t{0}));  // never synced
+  EXPECT_EQ(NO_DAY, StatsMath::today(EPOCH - 1));
+}
+
 TEST(StatsMathDays, TimeOfDayEdges) {
   EXPECT_EQ(StatsMath::NIGHT, StatsMath::timeOfDay(0));
   EXPECT_EQ(StatsMath::NIGHT, StatsMath::timeOfDay(5));
@@ -374,6 +382,22 @@ TEST(StatsMathStreaks, TodayUnreadCountsFromYesterday) {
   a->add(make(at(TODAY)), false, 0);
   ASSERT_TRUE(a->screenDays(d));
   EXPECT_EQ(3u, d.currentStreak);
+}
+
+// A held session is logged when it is dated: after newer days.
+TEST(StatsMathStreaks, LateOlderDayFillsTheGap) {
+  Acc a(true, TODAY);
+  a->add(make(at(TODAY - 3)), false, 0);
+  a->add(make(at(TODAY - 1)), false, 0);
+  a->add(make(at(TODAY)), false, 0);
+  a->add(make(at(TODAY - 2)), false, 0);  // logged late
+  ScreenDays d;
+  ASSERT_TRUE(a->screenDays(d));
+  EXPECT_EQ(4u, d.currentStreak);
+  EXPECT_EQ(4u, d.longestStreak);
+  EXPECT_EQ(4u, a->totals().readingDays);
+  a->add(make(at(TODAY - 2, 20)), false, 0);  // a second late session on that day
+  EXPECT_EQ(4u, a->totals().readingDays);
 }
 
 TEST(StatsMathStreaks, BrokenStreakIsZero) {

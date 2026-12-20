@@ -6,6 +6,7 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <cstdlib>
 #include <cstring>
 
 #include "PageSidecar.h"
@@ -127,6 +128,19 @@ uint32_t longestRunIn(const Summary& s, const int32_t from, const int32_t to) {
   return best;
 }
 
+// Consecutive kept days ending at day (0 when day is not kept).
+uint32_t runEndingAt(const Summary& s, const int32_t day) {
+  if (day < 0) return 0;
+  size_t i = lowerBound(s, day);
+  if (i >= s.dayCount || s.days[i] != day) return 0;
+  uint32_t run = 1;
+  while (i > 0 && s.days[i - 1] + 1 == s.days[i]) {
+    run++;
+    i--;
+  }
+  return run;
+}
+
 // Keeps the newest MAX_DAYS days: when full, a day older than all of them is dropped.
 void addDay(Summary& s, const int32_t day, const uint32_t seconds) {
   size_t i = lowerBound(s, day);
@@ -167,12 +181,18 @@ void addSession(Summary& s, const SessionLogReader::Session& session, const int3
   s.firstDay = minDay(s.firstDay, day);
   s.tod[StatsMath::timeOfDay(StatsMath::localHour(session.start, session.utcOffsetMinutes))] += session.seconds;
   s.dow[StatsMath::weekday(day)] += session.seconds;
+  addDay(s, day, session.seconds);
   if (s.lastDay == NO_DAY || day > s.lastDay) {
     s.run = (s.lastDay != NO_DAY && day == s.lastDay + 1) ? s.run + 1 : 1;
     if (s.run > s.longestRun) s.longestRun = s.run;
     s.lastDay = day;
+  } else if (day < s.lastDay) {
+    // A line dated late (a held session published after newer ones) can fill a gap: count the
+    // runs again from the kept days.
+    s.run = runEndingAt(s, s.lastDay);
+    const uint32_t kept = longestRunIn(s, 0, s.lastDay);
+    if (kept > s.longestRun) s.longestRun = kept;
   }
-  addDay(s, day, session.seconds);
 }
 
 void addWeekSeconds(Book& b, const int32_t monday, const uint32_t seconds) {
@@ -255,6 +275,7 @@ void encodeHeader(const Summary& s, uint8_t* h) {
   for (size_t i = 0; i < 7; i++) putU32(h + 84 + 4 * i, s.dow[i]);
   putU32(h + 112, s.bookCount);
   putU16(h + 116, s.dayCount);
+  putU32(h + 120, s.tzRule);
 }
 
 // Fills the header fields of s; false for another version or impossible counts.
@@ -278,6 +299,7 @@ bool decodeHeader(const uint8_t* h, Summary& s) {
   for (size_t i = 0; i < 7; i++) s.dow[i] = getU32(h + 84 + 4 * i);
   s.bookCount = getU32(h + 112);
   s.dayCount = getU16(h + 116);
+  s.tzRule = getU32(h + 120);
   return s.dayCount <= MAX_DAYS && s.logOffset <= s.logSize;
 }
 
@@ -524,6 +546,17 @@ void Summary::snapshot(const int32_t today, StatsMath::Snapshot& out) const {
   StatsMath::encodeBase64(out.history, StatsMath::HISTORY_BYTES, out.historyB64, StatsMath::HISTORY_B64_SIZE);
 }
 
+uint32_t tzRule() {
+  // FNV-1a of the TZ rule (HalClock::setTimezone); an unset rule hashes like an empty one.
+  const char* tz = std::getenv("TZ");
+  uint32_t hash = 2166136261u;
+  for (const char* c = tz ? tz : ""; *c != '\0'; c++) {
+    hash ^= static_cast<uint8_t>(*c);
+    hash *= 16777619u;
+  }
+  return hash;
+}
+
 UpdateResult update() {
   auto work = makeUniqueNoThrow<Work>();
   if (!work) {
@@ -531,7 +564,13 @@ UpdateResult update() {
     return UpdateResult::FAILED;
   }
   Work& w = *work;
+  const uint32_t rule = tzRule();
   bool rebuild = !load(w.summary);
+  if (!rebuild && w.summary.tzRule != rule) {
+    // Built under another timezone rule: count everything again under this one.
+    rebuild = true;
+    resetSummary(w.summary);
+  }
   SessionLogReader reader;
   if (!reader.open(rebuild ? 0 : w.summary.logOffset)) return failed();
   if (!rebuild && (reader.restarted() || reader.logSize() < w.summary.logSize)) {
@@ -540,6 +579,7 @@ UpdateResult update() {
     resetSummary(w.summary);
     if (!reader.open(0)) return failed();
   }
+  w.summary.tzRule = rule;
   w.haveBase = !rebuild;
   // An update reads only new sessions and a find() per session is cheap; a
   // rebuild reads them all, so it reads the sidecar through the cursor.
@@ -579,6 +619,16 @@ UpdateResult update() {
   }
   if (!wrote) return UpdateResult::UNCHANGED;
   return rebuild ? UpdateResult::REBUILT : UpdateResult::UPDATED;
+}
+
+void addOverlay(Summary& summary, const int64_t start, const uint32_t seconds, const int16_t utcOffsetMinutes,
+                const bool pagesKnown, const uint16_t pages) {
+  SessionLogReader::Session session{};
+  session.start = start;
+  session.seconds = seconds;
+  session.utcOffsetMinutes = utcOffsetMinutes;
+  const int32_t day = start > 0 ? StatsMath::localDay(start, utcOffsetMinutes) : NO_DAY;
+  addSession(summary, session, day, pagesKnown, pages);
 }
 
 bool load(Summary& out) {

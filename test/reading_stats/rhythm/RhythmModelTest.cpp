@@ -1,7 +1,10 @@
+#include <I18n.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <string>
 
+#include "DateNote.h"
 #include "RhythmModel.h"
 
 using namespace readingstats;
@@ -113,6 +116,36 @@ TEST(RhythmModelTest, CalendarTodayIsInTheLastWeekRow) {
   EXPECT_EQ(77, RhythmModel::calendarToday(2));
   ASSERT_EQ(6, StatsMath::weekday(8));
   EXPECT_EQ(83, RhythmModel::calendarToday(8));
+}
+
+// Rhythm by time state: trusted and estimated give a day, so the screen shows its figures (an estimate adds a
+// note); never synced gives no day, so the screen shows only the never-synced note. A set clock chip no longer
+// matters: the state decides on every board.
+TEST(RhythmModelTest, EveryTimeStateWithADateHasATodayMarker) {
+  constexpr int64_t kKnownNow = 1797000000;  // 2026-12-11, a Friday
+  const int32_t today = StatsMath::today(kKnownNow);
+  ASSERT_NE(StatsMath::NO_DAY, today);
+  for (const timeState::State state : {timeState::State::Trusted, timeState::State::Estimated}) {
+    EXPECT_TRUE(datesKnown(state));
+    EXPECT_EQ(77 + StatsMath::weekday(today), RhythmModel::calendarToday(today));
+  }
+}
+
+TEST(RhythmModelTest, NeverSyncedHasNoDayAndOnlyTheNeverSyncedNote) {
+  EXPECT_FALSE(datesKnown(timeState::State::NeverSynced));
+  EXPECT_EQ(StatsMath::NO_DAY, StatsMath::today(0));  // timeState::now() gives 0 while never synced
+  EXPECT_EQ(-1, RhythmModel::calendarToday(StatsMath::NO_DAY));
+  ASSERT_NE(nullptr, dateNote(timeState::State::NeverSynced));
+  EXPECT_EQ(std::string(tr(STR_RS_NEVER_SYNCED_NOTE)), dateNote(timeState::State::NeverSynced));
+}
+
+TEST(RhythmModelTest, OnlyAnEstimateAddsTheEstimateNote) {
+  I18N.setLanguage(Language::EN);
+  EXPECT_EQ(nullptr, dateNote(timeState::State::Trusted));
+  EXPECT_STREQ("Estimated until Wi-Fi sync", dateNote(timeState::State::Estimated));
+  I18N.setLanguage(Language::ES);
+  EXPECT_STRNE("Estimated until Wi-Fi sync", dateNote(timeState::State::Estimated));
+  I18N.setLanguage(Language::EN);
 }
 
 }  // namespace

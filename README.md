@@ -1,4 +1,4 @@
-# crossmx-reader
+# CrossMX Reader
 
 A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). It adds a few features I want on my own Xteink devices. It is meant to stay in sync with upstream CrossPoint: upstream changes are pulled in regularly, and fork changes are kept small and easy to merge.
 
@@ -10,9 +10,9 @@ A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/cros
 - **All Devices**: your stats from every device on a CrossPoint Sync account. Other devices come from the server, and this device always uses its local data, so nothing is counted twice. **Sync** uploads and downloads, and the screen shows the last upload result.
 - **Reading Rhythm** and **Finished Books**, with **Book Stats** for each book.
 - **Sleep screen**: Display > Sleep Screen adds **Statistics**, **Custom + Statistics** and **Cover + Statistics**. The Statistics page includes a 12-week reading heat map.
-- **Header date**: the long date beside the clock, on devices with a clock chip.
+- **Header date**: the long date beside the clock.
 
-Statistics need a clock chip for dates. The X4 Pro and X3 have one; the X4 has none, so it hides Reading Rhythm, today's figures, the heat map and the header date.
+All rows show on every board. The X4 has no clock chip: its day figures are dated by Wi-Fi time or by a time set by hand on the Clock screen, and are marked "Estimated" until a Wi-Fi sync.
 
 All fork code sits behind one build flag, `CROSSMX_READING_STATS`. Builds with the flag off behave like upstream. Details: [src/readingstats/README.md](src/readingstats/README.md).
 

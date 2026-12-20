@@ -55,6 +55,17 @@ TEST(HeatMapTest, TodayLandsInTheLastColumnOnItsWeekday) {
   EXPECT_EQ(6, HeatMap::row(sunday));
 }
 
+// The today marker follows the time state's day on every board: an estimated day is marked like a trusted one,
+// and while never synced there is no day, so no marker and the grid draws every cell.
+TEST(HeatMapTest, EstimatedTodayIsMarkedAndNeverSyncedHasNoMarker) {
+  const int32_t estimated = StatsMath::today(1797000000);  // timeState::now().knownNow, Estimated
+  ASSERT_NE(StatsMath::NO_DAY, estimated);
+  const int marker = readingstats::RhythmModel::calendarToday(estimated);
+  EXPECT_EQ(11, HeatMap::column(marker));
+  EXPECT_EQ(StatsMath::weekday(estimated), HeatMap::row(marker));
+  EXPECT_EQ(-1, readingstats::RhythmModel::calendarToday(StatsMath::today(0)));  // never synced: knownNow is 0
+}
+
 TEST(HeatMapTest, FitIsLimitedByTheLargestCell) {
   const HeatMap::Grid grid = HeatMap::fit(1000, 1000, 22, 4);
   EXPECT_EQ(26, grid.pitch);

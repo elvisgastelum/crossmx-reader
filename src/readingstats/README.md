@@ -47,18 +47,74 @@ All files are under `/.crosspoint/` on the SD card.
 
 | File | Version constant | Version | If it is deleted or has another version |
 | --- | --- | --- | --- |
-| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:53`) | 1 | Rebuilt from the session log on the next stats screen or sleep. |
+| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 2 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
 | `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:79`) | 3 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
+| `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
 
-`reading_stats_server.bin` and `reading_stats_upload.bin` also have a `.bak`
+`reading_stats_server.bin`, `reading_stats_upload.bin` and `reading_held_v1.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
 power cut. `reading_sessions.jsonl` is upstream's session log, the source of
 every figure. It has no fork version byte, and the feature never rewrites it.
+
+## Manual clock (IRS-18)
+
+A board without a network time can have its clock set by hand (`manualClock::set`). It keeps
+an offset over `time()`: `time()` never moves and the trustedtime floor is never touched, so
+`trustedNow()` and content protection do not change.
+
+- **Where it lives.** In RTC memory (`timeSource::ManualRecord`) on the X4 and on a chip board
+  whose chip has no reading; lost on a power loss. On a chip board whose chip has a reading it
+  is stored in NVS (namespace `rsmanual`, key `rec`) relative to the chip, with the chip reading
+  at the set. The generation counter is NVS `rsmanual`/`gen`.
+  NVS record `rsmanual`/`rec`, 32 bytes little-endian (`NvsRecord`, `time/ManualClock.cpp`):
+  u8 version (1), u8 phase (0 ACTIVE: the offset applies while it holds; 1 CHECKED: the check is
+  done, the offset is never applied and the chip write is still due; an older record's padding
+  byte reads as 0), 2 pad bytes, u32 span (the power-on span at the set), u32 stepGeneration (the
+  `Snapshot::generation` at the set), u32 offsetGeneration (the id of this setting, from `gen`),
+  i64 offset (manual UTC minus the chip reading at the set), i64 chipAtSet (the chip reading at
+  the set). RTC record `timeSource::ManualRecord` (`time/TimeSource.h`), 24 bytes, no version
+  byte: u32 magic (`MANUAL_MAGIC`, 0x4C4E414D, ASCII "MANL"; a missing magic means no record),
+  u32 span, u32 stepGeneration, u32 offsetGeneration, i64 offset (manual UTC minus `time()` at the
+  set). `begin()` clears it on a power-on, and it is void when the span or the step generation
+  differs.
+- **Check at network time (IRS-19).** The first network time after a manual set checks it.
+  diff = network time minus the manual-based time (X4/RTC: first step's after minus (before +
+  offset); chip board: time() minus (chip reading + offset)). |diff| <= 600 s
+  (`manualClock::CHECK_TOLERANCE_S`): ACCEPTED, the manual dates stay. Over it: CORRECTED, the
+  held manual starts move by diff. Either way the offset is dropped (network time rules) and
+  sessions are appended and uploaded only after the check (`dating::dateAndPublish` entry form
+  runs it first). While a chip-board manual record exists, stamps ignore the chip and use raw
+  time, and the time state does not trust a chip whose write is still due.
+  Persisted formats (old data stays readable): `rsmanual`/`rec` byte 1 (was padding) is now
+  `phase`: 0 ACTIVE (every older record), 1 CHECKED (check done, offset never applied, chip
+  write due). New key `rsmanual`/`res`, 24 bytes little-endian: u8 version (1), u8 outcome
+  (0 PENDING, 1 ACCEPTED, 2 CORRECTED, 3 UNCHECKED), 2 pad bytes, u32 offset generation, i64
+  diff, i64 at (network time of the check, 0 while PENDING). Written PENDING at a set;
+  `manualClock::lastCheck` reads it for the Clock screen (IRS-20).
+  Chip write order: mark the record CHECKED in NVS, then `chipRepair::poll` writes the chip
+  (`HalClock::setUtc`, main task, on a new step generation, never while the check is pending),
+  then drops the record. A power cut after the chip write leaves CHECKED: the offset is never
+  applied twice and the next network time writes the chip again. clockHasBeenSynced is not
+  touched.
+- **When it is void.** A step or SNTP after a power loss no longer voids a record: it waits for
+  the check. A chip read earlier than at the set stops the offset and the check reports
+  UNCHECKED. Unchecked: a setting lost to a power loss on the X4 cannot be checked (decision
+  manual-power-loss). Its sessions keep their manual dates and commit at the next network time;
+  `manualClock::poll` stores UNCHECKED. Bad manual date: a manual start later than the network
+  time of the step, the current span's first start, or a later span's manual start is ignored;
+  the session is dated as if it had none (counted back from the latest sync).
+- **Held sessions.** Pending check: the RTC record of the current span (X4), or the NVS record
+  in phase ACTIVE (chip board; survives power losses). While pending, the reader flush holds
+  every session (`sessionStamp::routeFor(..., checkPending)`), and dating publishes nothing
+  until network time. Held records: `manualStart` != 0 with `manualGeneration` 0 now means a
+  checked (final) manual start; the check rewrites the records of its setting this way in one
+  pass, so a cut never moves a start twice.
+- **Files.** Fork code only: no non-fork file is touched.
 
 ## Rollback
 
@@ -70,10 +126,12 @@ again through the version byte rule above.
 ## String flash exception
 
 `STR_RS_*` strings ship on every board, also when the flag is off: the i18n
-generator keeps a key when its name appears anywhere under `src/` or `lib/`,
-and that scan ignores `#if`. This cost is accepted. The flag-off size check
+generator keeps a key when its name appears anywhere under `src/` or `lib/`;
+the generator drops a key used only under a disabled `#if`, but it reads
+`build_flags` only, and the fork sets `CROSSMX_READING_STATS` in
+`build_src_flags`, so a `#if` on the flag counts as unknown and keeps the key. This cost is accepted. The flag-off size check
 allows it: the flag-off `firmware.bin` may be larger than upstream by the
-recorded string bytes plus 512 B, that is 11,862 + 512 = 12,374 B. The figures
+recorded string bytes plus 512 B, that is 14,194 + 512 = 14,706 B. The figures
 are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 [docs/fork-upstream.md](../../docs/fork-upstream.md#size-check-rule).
 
@@ -110,9 +168,14 @@ real `/stats/books` page sizes.
 The final pull request into `develop` copies this list. Run it on the X4
 (`default`) and the X4 Pro (`x4pro`). The X3 shares the `default` image but is
 untested; it has a DS3231 clock chip. The X4 Pro has a clock chip (BM8563);
-the X4 has none, so the X4 never shows Reading Rhythm, the Today figures, the
-header clock or the date, also after Wi-Fi has set the time. Steps that need a sync account use a test account,
-never a real one.
+the X4 has none. On the X4 the day figures (Today, the 7-day average, the streak,
+the charts, the heat map, Reading Rhythm, book dates and the sleep-screen stats)
+follow the time state: after Wi-Fi has set the time they show as on the X4 Pro;
+while the date is only estimated from the restored last-known time they show with
+the note "Estimated until Wi-Fi sync"; a reader who never synced sees the
+"first network or manual time" note instead of day figures, with the totals still
+counted. Steps that need a sync account use a test account, never a real
+one.
 
 1. **Home row.** Home > "Reading Statistics" ("Estadísticas de lectura"),
    after the Plugins or OPDS slot and before File Transfer, in every theme.
@@ -128,16 +191,17 @@ never a real one.
    opens; tabs keep their order. Failure signs: five tabs, a tap one tab off,
    a blank or wrong icon.
 4. **Menu.** Expected rows: This Device, All Devices, Reading Rhythm, Finished
-   Books. The X4 always hides Reading Rhythm and shows three rows. Failure
-   signs: Rhythm shown with no clock, a row cut off in Spanish.
+   Books, on every board, the X4 included. Failure signs: Rhythm missing on
+   the X4, a row cut off in Spanish.
 5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
    close it. Expected: This Device shows Sessions +1 and Pages Turned +20.
    Open and close a book within 10 s: no new session. Failure signs: back turns
    counted, fast taps counted twice, a session from a short open.
 6. **This Device.** Expected: Today, 7-Day Avg, streak, a "Last 7 Days" chart
-   and the totals. On the X4 (no clock chip): the Today rows and the chart are
-   hidden, and the "Clock not set" note shows when sessions were logged without
-   a date. On the X4 Pro the note shows only while the chip has no date yet. With no sessions:
+   and the totals. On the X4 after a Wi-Fi sync: the same rows. On the X4 with only
+   an estimated date: the same rows and the note "Estimated until Wi-Fi sync".
+   Never synced: the Today rows and the chart are hidden, the never-synced
+   note shows, and the totals stay. With no sessions:
    "No reading sessions yet. Open a book to start." Failure signs: a wrong
    weekday under a bar, Today not updating after step 5.
 7. **All Devices.** Without a sync account: "Sync is not set up…", and the
@@ -151,7 +215,7 @@ never a real one.
    time summed; "--" when there is none). Wi-Fi is off again afterwards. With
    Wi-Fi out of range: "Sync failed. Showing saved data…". Failure signs: a hang
    or blank screen after Sync, Wi-Fi left on, no way back from the settings screen.
-8. **Reading Rhythm** (X4 Pro only). Expected: a reader
+8. **Reading Rhythm.** Expected: a reader
    type with a percentage, Time of Day rows, a Day of Week chart and a last page
    with a 12-week calendar and the streak. With a test account where another
    device has read, press Sync on All Devices first: the top line says "All
@@ -178,7 +242,8 @@ never a real one.
     and the current book. On the X4 Pro, a "Last 12 Weeks" heat map follows the
     book, with 4 shades by minutes per day: an outline for no reading, light
     under 15 min, medium for 15 to 44 min, black for 45 min or more. It is
-    hidden while the clock has no date, so the X4 never shows it. After a Sync
+    hidden while the time is never synced; an estimated date shows it with the
+    estimate note under the stats. After a Sync
     on All Devices, all sleep styles show this device's figures plus the other
     devices'; without one, this device's only (the page has no scope line).
     Then Cover + Statistics: the book cover with a white
@@ -203,15 +268,21 @@ never a real one.
     then also downloads the stats, so All Devices shows the new "Synced <date>"
     note and the other device's time without pressing Sync. Failure signs: a
     hang on sleep sync or manual sync, the same history counted twice on the
-    server, stale All Devices figures after a manual sync.
-12. **Header date** (X4 Pro, Settings > clock in header on). Expected on
+    server, stale All Devices figures after a manual sync. On the X4 with only
+    an estimated date, the upload still sends today's figures for the
+    estimated day; a reader who never synced sends anchor day 0 and no day
+    of its own.
+12. **Header clock and date** (Settings > clock in header on). Expected on
     Settings, a catalog (OPDS) screen and Home in each theme: time left, long
     date centered on the same baseline, battery right ("December 18, 2026"; in
     Spanish "18 de diciembre de 2026"; other languages in English). The Library
     list header shows the date too, between the time and the battery, when it
     fits. Turn the setting off: neither time nor date. Rotate through all four
-    orientations. On the X4: no clock and no date. Failure signs: the date over
-    the time, battery or title; a date with the clock hidden.
+    orientations. On the X4 the clock and the date show once Wi-Fi or a manual
+    set gave the time, also while the date is only estimated, and both stay
+    hidden while the time is never synced; the status bar clock follows the
+    same rule. Failure signs: the date over the time, battery or title; a date
+    with the clock hidden; a clock on the X4 before any time was given.
 13. **State files.** Delete `/.crosspoint/reading_stats.bin` and open This
     Device. Expected: the same figures after a slower first load. Never delete
     `reading_stats_upload.bin` on a real account (see State files).
@@ -219,3 +290,33 @@ never a real one.
     no Reading Statistics row or tab, a one-page Home menu, no header date, the
     upstream sleep screen and sync, and the state files left as they are. Flash
     the flag-on build again: the stats are back.
+15. **Clock screen on the X4** (no clock chip). Settings > Clock, with Wi-Fi
+    off at the start. Expected: "Sync Clock Now" waits for network time, dates
+    the held sessions and then shows the time. Set Time and Set Date each show
+    "Clock set; dated N sessions" when N held sessions were dated, or "Clock set;
+    sessions not dated yet" when none could be dated; when network time has
+    already set the clock, "Network time already set the clock". After the next
+    Wi-Fi sync the note shows "Clock checked by Wi-Fi; within 10 min" when the
+    manual time was within 10 minutes of network time, or "Clock was off by
+    <time>; corrected by Wi-Fi" when it was more than 10 minutes off, and the day
+    figures lose "Estimated" once the sync has run. Failure signs: the sync hangs
+    without network time, held sessions still undated after a successful sync,
+    no check note after the Wi-Fi sync, or a clock-chip reading shown on the X4.
+16. **Clock screen on the X4 Pro** (clock chip). Settings > Clock > "Sync Clock
+    Now" with Wi-Fi in range. Expected: it shows the network time, and the chip
+    keeps it after a restart. Still in this power-on, try Set Time: it shows
+    "Network time already set the clock". Restart with Wi-Fi off, then Set
+    Time about 1 hour off. Expected: the header clock and Today follow the
+    manual time. Read a few pages: the session reaches This Device only after
+    the next Wi-Fi sync. That sync shows the check note (see step 15) and puts
+    the clock back on network time. Restart again: the chip shows the network
+    time, not the manual time. Failure signs: the chip shows the manual time
+    after the check, the chip written before the check note shows, a manual
+    time left in place after a Wi-Fi sync, a session lost or counted twice.
+17. **Redraw after Sync On Sleep** (X4, test account). Choose a Statistics
+    sleep style and turn Sync On Sleep on. Restart, read a book without Wi-Fi
+    time, then sleep with Wi-Fi in range. Expected: the stats page draws, the
+    sync runs, then the page draws once more (a clean refresh and a page
+    refresh) with the dated figures. With nothing held, with Quick Resume or an
+    upstream sleep mode: no second drawing. Failure signs: a blank or white
+    page, a redraw on every sleep, figures that still miss the session.

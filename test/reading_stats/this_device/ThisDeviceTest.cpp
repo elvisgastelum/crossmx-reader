@@ -11,13 +11,14 @@
 #include "builtinFonts/ubuntu_12_bold.h"
 #include "builtinFonts/ubuntu_12_regular.h"
 
-// Which rows the This Device screen shows with and without a clock, and with no
+// Which rows the This Device screen shows by time state (trusted, estimated, never synced) and with no
 // sessions, through fillThisDevice() and the real I18n strings.
 
 namespace {
 
 using readingstats::BarChartData;
 using readingstats::ThisDeviceContent;
+using timeState::State;
 
 constexpr int32_t kToday = 9847;                                       // 2026-12-17, a Thursday
 constexpr int32_t kFirstDay = 9394;                                    // 2025-09-20
@@ -94,9 +95,9 @@ class ThisDeviceTest : public ::testing::Test {
   void SetUp() override { I18N.setLanguage(Language::EN); }
   void TearDown() override { I18N.setLanguage(Language::EN); }
 
-  RecordingView fill(const StatsCache::Summary& summary, bool hasClockChip, int32_t today) {
+  RecordingView fill(const StatsCache::Summary& summary, State state, int32_t today) {
     RecordingView view;
-    readingstats::fillThisDevice(view, summary, hasClockChip, today, content);
+    readingstats::fillThisDevice(view, summary, state, today, content);
     return view;
   }
 
@@ -117,9 +118,9 @@ std::vector<std::string> concat(std::vector<std::string> a, const std::vector<st
   return a;
 }
 
-TEST_F(ThisDeviceTest, WithClockShowsDayRowsChartAndTotals) {
+TEST_F(ThisDeviceTest, TrustedShowsDayRowsChartAndTotals) {
   const auto summary = sampleSummary();
-  const RecordingView view = fill(*summary, true, kToday);
+  const RecordingView view = fill(*summary, State::Trusted, kToday);
 
   EXPECT_EQ("", view.state);
   EXPECT_EQ(concat({"Today", "7-Day Avg", "Reading Streak", "Total Time", "Last 7 Days \xc2\xb7 minutes", "<chart>"},
@@ -150,43 +151,51 @@ TEST_F(ThisDeviceTest, WithClockShowsDayRowsChartAndTotals) {
   }
 }
 
-TEST_F(ThisDeviceTest, WithoutClockChipShowsOnlyTotals) {
-  const auto summary = sampleSummary();
-  // today is ignored without a clock chip.
-  for (const int32_t today : {kToday, StatsMath::NO_DAY}) {
-    const RecordingView view = fill(*summary, false, today);
-    EXPECT_EQ("", view.state);
-    EXPECT_EQ(concat({"Total Time"}, kTotalsRowsWithDate), view.labels()) << today;
+// Trusted shows the day rows and no date note, also with undated sessions in the log.
+TEST_F(ThisDeviceTest, TrustedHasNoDateNoteEvenWithUndatedSessions) {
+  auto summary = sampleSummary();
+  summary->undatedSessions = 12;
+  const RecordingView view = fill(*summary, State::Trusted, kToday);
+  for (const auto& item : view.items) {
+    EXPECT_NE(tr(STR_RS_ESTIMATED_NOTE), item.label);
+    EXPECT_NE(tr(STR_RS_NEVER_SYNCED_NOTE), item.label);
+    EXPECT_NE(tr(STR_RS_CLOCK_NOT_SET), item.label);
   }
 }
 
-TEST_F(ThisDeviceTest, WithoutClockChipUndatedSessionsAddTheClockNote) {
-  auto summary = sampleSummary();
-  summary->undatedSessions = 12;
-  const RecordingView view = fill(*summary, false, StatsMath::NO_DAY);
-  EXPECT_EQ(concat({"Total Time", tr(STR_RS_CLOCK_NOT_SET)}, kTotalsRowsWithDate), view.labels());
-  EXPECT_EQ("note", view.items[1].kind);
-}
-
-TEST_F(ThisDeviceTest, ClockChipWithoutDateHidesDayRowsAndAddsTheClockNote) {
+// An estimated date shows the same day rows and chart as a trusted one, with one note after Total Time.
+TEST_F(ThisDeviceTest, EstimatedShowsDayRowsChartAndTheEstimateNote) {
   const auto summary = sampleSummary();
-  const RecordingView view = fill(*summary, true, StatsMath::NO_DAY);
-  EXPECT_EQ(concat({"Total Time", tr(STR_RS_CLOCK_NOT_SET)}, kTotalsRowsWithDate), view.labels());
+  const RecordingView trusted = fill(*summary, State::Trusted, kToday);
+  const RecordingView view = fill(*summary, State::Estimated, kToday);
+  EXPECT_EQ("Estimated until Wi-Fi sync", std::string(tr(STR_RS_ESTIMATED_NOTE)));
+  std::vector<std::string> expected = trusted.labels();
+  expected.insert(expected.begin() + 4, tr(STR_RS_ESTIMATED_NOTE));
+  EXPECT_EQ(expected, view.labels());
+  EXPECT_EQ("note", view.items[4].kind);
+  EXPECT_EQ("42m", view.value("Today"));
+  EXPECT_EQ("7 days", view.value("Reading Streak"));
 }
 
-TEST_F(ThisDeviceTest, SetClockWithOldUndatedSessionsHasNoClockNote) {
-  auto summary = sampleSummary();
-  summary->undatedSessions = 12;
-  const RecordingView view = fill(*summary, true, kToday);
-  for (const auto& item : view.items) EXPECT_NE(tr(STR_RS_CLOCK_NOT_SET), item.label);
+// Never synced: no day rows and no chart, the never-synced note, totals still counted.
+TEST_F(ThisDeviceTest, NeverSyncedHidesDayRowsAndShowsTheNeverSyncedNote) {
+  const auto summary = sampleSummary();
+  for (const int32_t today : {kToday, StatsMath::NO_DAY}) {  // today is ignored while never synced
+    const RecordingView view = fill(*summary, State::NeverSynced, today);
+    EXPECT_EQ("", view.state);
+    EXPECT_EQ(concat({"Total Time", tr(STR_RS_NEVER_SYNCED_NOTE)}, kTotalsRowsWithDate), view.labels()) << today;
+    EXPECT_EQ("note", view.items[1].kind);
+    EXPECT_EQ("48h 12m", view.value("Total Time"));
+    EXPECT_EQ("214", view.value("Sessions"));
+  }
 }
 
-TEST_F(ThisDeviceTest, NoSessionsShowsTheEmptyStateOnEveryBoard) {
+TEST_F(ThisDeviceTest, NoSessionsShowsTheEmptyStateInEveryState) {
   const StatsCache::Summary empty;
-  for (const bool clock : {true, false}) {
-    const RecordingView view = fill(empty, clock, clock ? kToday : StatsMath::NO_DAY);
-    EXPECT_EQ(tr(STR_RS_NO_SESSIONS), view.state) << clock;
-    EXPECT_TRUE(view.items.empty()) << clock;
+  for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
+    const RecordingView view = fill(empty, state, state == State::NeverSynced ? StatsMath::NO_DAY : kToday);
+    EXPECT_EQ(tr(STR_RS_NO_SESSIONS), view.state) << static_cast<int>(state);
+    EXPECT_TRUE(view.items.empty()) << static_cast<int>(state);
   }
 }
 
@@ -196,11 +205,11 @@ TEST_F(ThisDeviceTest, MissingPageCountsAndDatesShowDashes) {
   summary->pagedSeconds = 0;
   summary->firstDay = StatsMath::NO_DAY;
   summary->dayCount = 0;
-  const RecordingView view = fill(*summary, false, StatsMath::NO_DAY);
+  const RecordingView view = fill(*summary, State::NeverSynced, StatsMath::NO_DAY);
   EXPECT_EQ("--", view.value("Pages Turned"));
   EXPECT_EQ("--", view.value("Pages / Min"));
   EXPECT_EQ("--", view.value("Reading Since"));
-  EXPECT_EQ(concat({"Total Time"}, kTotalsRows), view.labels());
+  EXPECT_EQ(concat({"Total Time", tr(STR_RS_NEVER_SYNCED_NOTE)}, kTotalsRows), view.labels());
 }
 
 // PagedStatsView puts a row's value in at most half the content width and the label
@@ -231,7 +240,7 @@ TEST_F(ThisDeviceTest, SpanishAndEnglishTextFitsWithoutTruncation) {
     I18N.setLanguage(language);
     for (int32_t day = 9862; day < 9862 + 365; day++) {  // 2027-01-01 .. 2027-12-31
       summary->firstDay = day;
-      const RecordingView view = fill(*summary, true, kToday);
+      const RecordingView view = fill(*summary, State::Trusted, kToday);
       for (const auto& item : view.items) {
         if (item.kind == "row") {
           const int valueWidth = width(regular, item.value);

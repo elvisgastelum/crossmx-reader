@@ -70,7 +70,12 @@ int16_t utcOffsetMinutesAt(const int64_t unixSeconds) {
 
 int32_t today(const bool hasClockChip, const int64_t nowUnixSeconds) {
   if (!hasClockChip) return NO_DAY;
-  return localDay(nowUnixSeconds, utcOffsetMinutesAt(nowUnixSeconds));
+  return today(nowUnixSeconds);
+}
+
+int32_t today(const int64_t knownNow) {
+  if (knownNow <= 0) return NO_DAY;
+  return localDay(knownNow, utcOffsetMinutesAt(knownNow));
 }
 
 TimeOfDay timeOfDay(const uint8_t hour) {

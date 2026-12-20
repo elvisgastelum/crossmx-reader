@@ -48,6 +48,9 @@ int16_t utcOffsetMinutesAt(int64_t unixSeconds);
 // hasClockChip: halClock.isAvailable(). nowUnixSeconds: readingSessionLog::clockNow().
 // NO_DAY without a clock chip or while the clock reads no date.
 int32_t today(bool hasClockChip, int64_t nowUnixSeconds);
+// Today from a known time, on any board: NO_DAY when knownNow is 0 (never synced, see
+// timeState::now) or reads no date. localStats::today() feeds it from the time state.
+int32_t today(int64_t knownNow);
 // Night 0-6, morning 6-12, afternoon 12-18, evening 18-24.
 TimeOfDay timeOfDay(uint8_t hour);
 // 0 = Monday .. 6 = Sunday. Day 0 (2000-01-01) was a Saturday.
@@ -109,7 +112,8 @@ class Accumulator {
   // only NO_DAY or a localDay() result.
   Accumulator(bool hasClockChip, int32_t today);
 
-  // Adds one session in log order. pagesKnown is false when PageSidecar has no
+  // Adds one session in log order. Dates need not rise inside the history window: a held session
+  // is logged late, and streaks and reading days come from the ring. pagesKnown is false when PageSidecar has no
   // record for it. Returns true when this session finished its book: the first
   // session of that doc with fromBp < 10000 and toBp == 10000.
   bool add(const SessionLogReader::Session& session, bool pagesKnown, uint16_t forwardPages);
@@ -135,7 +139,8 @@ class Accumulator {
   uint32_t tod_[TIME_OF_DAY_COUNT] = {};
   uint32_t dow_[7] = {};
   uint32_t lastDaysSeconds_[RECENT_DAYS] = {};
-  // Days in log order: a day newer than lastDay_ extends or restarts the run.
+  // Days in log order: a day newer than lastDay_ extends or restarts the run. A line dated late
+  // (older than lastDay_) counts through the history ring, which does not care about order.
   int32_t lastDay_ = NO_DAY;
   uint32_t run_ = 0;
   uint32_t longestRun_ = 0;

@@ -7,8 +7,19 @@ also downloads the stats (RST-44).
 | --- | --- | --- |
 | src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook. |
 | src/sync/SyncEngine.cpp | 45 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 163 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/main.cpp | 62 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
+| src/main.cpp | 534 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
+| src/main.cpp | 555 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
+| src/main.cpp | 655 | Clears the dated-session count before Sync On Sleep (IRS-15). |
+| src/main.cpp | 667 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
+| src/main.cpp | 862 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1369 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
+| src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9) and the manual clock check read by the first-join chip sync (IRS-18). |
+| src/activities/network/WifiSelectionActivity.cpp | 544 | On the first join, skips the chip sync while `manualClock::chipSyncAllowed()` is false; `trustedtime::startSync` and `dating::requestBackground` still run, and `clockHasBeenSynced` is unchanged (IRS-18). |
+| src/activities/network/WifiSelectionActivity.cpp | 559 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
 (`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
@@ -34,3 +45,202 @@ version keeps it and only its acknowledgements start over, and a file too
 short to hold it turns the upload off, because a new `counter_id` would make
 the server count this device's history twice. This is the one exception to
 the version rule in [../README.md](../README.md#state-files).
+
+## SNTP step record (IRS-6)
+
+`src/readingstats/time/SntpStep.cpp` defines `sntp_sync_time()`, which replaces
+the weak function of the pinned esp-idf (v5.5.5,
+`components/lwip/apps/sntp/sntp.c:40-63`; `sntp_sync_time` is a weak symbol in the
+prebuilt `liblwip.a`). lwIP calls it from its own task for every SNTP answer.
+The override does what the default does in immediate mode: it sets the clock,
+marks the sync `COMPLETED` and writes the time floor with `trustedtime::note()`,
+because the registered sync callback is bypassed. It also records the step in
+`src/readingstats/time/TimeSource.cpp`: the system time before and after, and a
+generation counter that grows with every step. A flag-off build has no override
+and links the weak default.
+
+The record lives in `RTC_NOINIT` memory beside a magic word, under a `portMUX`
+lock. The boot call (`timeSource::begin()`, the second hook above) clears it only
+when the magic word is missing, that is after a power loss; deep sleep and a
+software restart keep it. The reset reason is never read. Only the first step of
+a power-on is kept; a later step only raises the generation.
+
+The span id names one power-on. `timeSource::begin()` bumps a counter in NVS
+(namespace `rsspan`, key `span`) only when the magic word is missing, never
+because `time()` looks implausible: on a never-synced X4 every deep-sleep wake
+looks like a cold boot to `time()`, although the clock kept running. When NVS
+cannot be opened the span id is a random word, so two power-ons still differ.
+
+`timeState::now()` (`src/readingstats/time/TimeState.h`) is the only place later
+stories read the time state: trusted (SNTP since power-on, or a chip with a
+plausible date), estimated (the restored floor plus uptime) or never synced,
+with the raw `time()` as the known time (empty while never synced). The host
+stub `test/reading_stats/harness/TrustedTime.h` has `fake::now` (the floor),
+`fake::rawTime`, `fake::syncResult`, `fake::lastSyncTimeoutMs` and the call
+counters for tests of its readers.
+
+The main task reads `{generation, first step}` with `timeSource::snapshot()` and
+does its SD work only after it sees a new generation. The restore of the floor
+in `trustedtime::init()` calls `settimeofday()` itself and is not a step.
+
+## Held session store (IRS-7)
+
+`src/readingstats/held/HeldSessions.{h,cpp}` keeps the sessions that ended while
+the clock had no trusted date, in `/.crosspoint/reading_held_v1.bin`. It adds no
+hook: nothing in a non-fork file calls it yet (the reader flush is a later
+story). Each record carries what `ReaderActivity::flushReaderSession()` computes
+from the live reader (both document ids, title, path, progress, seconds, end,
+pages) plus the raw start, power-on span and step generation of
+`timeSource`, a provisional manual start with its offset generation, and the
+dated start once there is one.
+
+- **Format.** A 5-byte header (`RSHD`, version), then records framed as u16
+  length, payload, CRC-32. The version is also in the file name, so older or
+  flag-off firmware never opens it. A file with our magic and another version
+  byte is left byte for byte as it is and every call fails. A file with another
+  magic is moved to `reading_held_v1.bad` and the store starts over.
+- **Damage.** Reads step over a record that is not whole (bad CRC, or a length
+  that is out of range or reaches past the end) to the next whole one, found by
+  its length and CRC, so one bad length loses one record, not the rest. What
+  follows the last whole record is cut off by the next `append` and dropped by
+  the next rewrite; it holds nothing a CRC accepts.
+- **Changing records.** `applyManualStarts` and `commit` copy the file to a temp
+  file and move it over with `Storage.replaceFile`. Every record is old or new;
+  after a cut between the two moves only the `.bak` exists and every call takes
+  it back first. Nothing is replaced when no record changes.
+- **Commit.** One call takes at most `MAX_BATCH` (32) records: one rewrite stores
+  their dated starts, each record gets its `PageSidecar` line and then its log
+  line (each only if it is not there yet, found by its start and, in the log, its
+  document id), then one rewrite drops them. A record keeps the start it was
+  first dated with; a retry never asks the dating callback again. The log is read
+  once per batch with `SessionLogReader`, after its unfinished last line, if any,
+  is ended with a newline so a line written whole but for the newline is found.
+  When the log cannot be read to its end (`SessionLogReader::failed()`) the
+  batch stops, because a second line would count the session twice. A record
+  whose sidecar or log write fails stays held and the batch goes on with the
+  rest. It is the only use of the
+  sidecar and log for held sessions, so neither ever holds an undated session.
+- **Memory.** One record at a time, on the heap (about 1.3 KB per call plus 1.3 KB
+  for the batch); no vector. Run `commit` before TLS and the framebuffer loan.
+- **Overlay.** `forEach` gives held sessions and their pages to
+  readers at read time. They are never written into `StatsCache`.
+- **Size.** The file has no cap. A reader that never connects to Wi-Fi holds one
+  record (about 100 to 600 bytes) per session until it does.
+
+Host tests: `test/reading_stats/held/` sweeps a power cut over every write,
+truncate, create, remove and rename of a manual-offset pass and of a commit, with
+and without a half-written last write.
+
+## Dating before upload (IRS-9)
+
+`dating::dateBeforeUpload()` (`src/readingstats/dating/UploadDating.{h,cpp}`) runs
+before every upload path uploads. It does nothing when no session is held. When
+sessions are held and this power-on has no SNTP step yet, `networkTime::waitForStep`
+(`src/readingstats/time/NetworkTime.{h,cpp}`) restarts SNTP and waits up to 10 s
+for the step generation (`timeSource`, RTC memory, read under its lock) to move.
+With a step it dates and appends at once, no wait and no SNTP restart. On timeout
+the sessions stay held and are not in the session log, so the upload that follows
+sends none of them; a later sync dates them.
+
+- Sync On Sleep: `syncBookOnSleep` in `src/main.cpp`, after the Wi-Fi join, no screen text.
+- All Devices Sync: `StatsNetSession::refresh`, after the join, before the power-save guard,
+  render lock and loan; the activity draws the notice lines.
+- Manual book sync: `KOReaderSyncActivity::performSync`, after the first status line, before
+  the loan and `syncEngine::pull`. The notices use the status line.
+- Not inside `syncEngine::pull`: both its callers date before they take the loan.
+- Notice lines: `STR_RS_CLOCK_GETTING_TIME` before a wait, `STR_RS_CLOCK_TIME_TIMEOUT` after a timeout.
+- Background: `dating::pollBackground` in the main loop dates when a step arrived on any
+  connection (the step generation changed since the last finished pass), and a Wi-Fi screen
+  join calls `dating::requestBackground`. A pass dates one batch (`dating::BACKGROUND_PASSES`, 32 sessions) and
+  the next loop pass carries on at once, so a backlog never blocks the loop for long. A failed pass retries after 30 s. A boot in an
+  already trusted span dates once, because no generation is handled yet.
+- Plugin events (IRS-11): `heldSessions::commit` calls the `dating::setPublished` hook once per
+  session right after its log line (never for a line a cut call already wrote), which queues
+  `reader.session` with the dated start and end (`sessionEvent::emitDated`, only when the binary
+  document hash was stored, which needs a subscribed plugin or binary KOReader matching, and a
+  plugin subscribes). One dating run (a sync-path call, or all the background passes of one backlog) queues at most
+  `dating::MAX_ANNOUNCED_PER_CALL` events (6):
+  the outbox drops everything past 4 KB. Sync On Sleep and the background pass then
+  call `pluginevents::drain(nullptr, ...)` when they queued something and Wi-Fi is up: no
+  toasts. The other upload paths leave the event queued for the next drain. A session that was
+  never held keeps emitting at the reader flush. Ordering is the outbox's: emission order.
+- Known limits: the wait blocks the loop task for up to 10 s, in the foreground paths only
+  while the screen shows the notice; the background pass runs one batch on the loop
+  task, with the SD card and no screen. Its plugin event drain can block the loop up to 15 s
+  (`SLEEP_DRAIN_LIMITS`) inside whatever activity is open while Wi-Fi is up.
+
+## Sync clock now and the chip repair (IRS-17)
+
+- Sync clock now without a chip, or on a chip board while `manualClock::chipSyncAllowed()`
+  is false (a chip-board manual record waits for its check; chipRepair writes the chip):
+  `ClockSyncActivity::runSync` calls `clockSync::runWithoutChip`
+  (`src/readingstats/ui/ClockSync.cpp`), because `halClock.syncFromNTP()` returns false without
+  a chip. It calls `networkTime::waitForNewStep`: it restarts SNTP and waits up to 10 s for the
+  next step, even when this power-on already has one, since the clock drifts across weeks of
+  deep sleep. Then it calls `dating::dateAndPublish()`, drains the plugin events it queued, and
+  shows the time from `clockDisplay::formatTime`. A timeout shows the failure screen.
+  `clockHasBeenSynced` stays as it is: it only gates the chip sync on the first Wi-Fi join.
+- Chip repair: `chipRepair::poll()` (`src/readingstats/time/ChipRepair.{h,cpp}`) runs in
+  the main loop after `dating::pollBackground`. Once per step generation, after SNTP set the
+  clock and outside a step, it writes `time()` to the chip through `halClock.setUtc` when the
+  chip holds no plausible date (`timeState::chipEpoch`). It runs on the main task only
+  (HalClock has no lock and keeps a read cache), never in the SNTP override, and never calls
+  `syncFromNTP` (no 5 s block, no SNTP restart). A chip with a plausible date is never touched.
+
+## Dating entry (IRS-8)
+
+`dating::dateAndPublish()` (`src/readingstats/dating/Dating.{h,cpp}`) is the one
+entry that dates held sessions and publishes them: it reads the span, generation
+and first SNTP step from `timeSource` (RTC memory, never RAM), then calls
+`heldSessions::commit` until nothing dateable is left. When it returns, the
+sidecar and the log hold every session that could be dated, and the caller
+uploads. `dating::dateAndPublish(const Inputs&)` is the same with the inputs
+given, for host tests. The upload paths reach it through `dating::dateBeforeUpload`
+(IRS-9, below) and the reader flush holds sessions from IRS-10. `device_time` in the upload body is set by IRS-25 (hooks/reader.md, "device_time").
+
+How a held session gets its start (`raw` is its stored system-clock start):
+
+- Generation above 0, any span: `raw`. It was stamped after a step, so it is
+  network time already.
+- Generation 0, current span: `raw + (after - before)` of this power-on's first
+  step. This includes a session that began before the step and ended after it.
+  A second step changes nothing: only the first is kept.
+- Generation 0, earlier span: counted back. The step of that power-on died with
+  the RTC memory. Earlier spans, in span-id order, are laid end to end, the
+  newest ending at the earlier of the step time and the current span's first
+  session; inside a span the raw gaps are kept. A session starts at `end of its
+  span - (latest raw end of the span - raw)`. Spans beyond 32 are folded into the
+  oldest. A span that also holds sessions stamped after a step of its own
+  power-on ends no later than the first of those, which are in network time.
+
+Starts are made unique by adding 1 s while one matches another start of the same
+batch or one already in the sidecar. A record with a `manualStart` (a manual clock
+setting, IRS-18) stays held at that start, and the overlay shows it there. After the
+10-minute check (`dating::dateAndPublish`, `finalStart`) the start is final, moved by the
+check's difference when it corrected the clock, and publishing uses it as the date unless
+it is past its bound (`manualBound`: the step's network time, the first start of the
+current span, or the manual start of a later span); a start past the bound is ignored and
+the session is dated as if it had none. `dating::applyManual` writes `manualStart` through
+`heldSessions::applyManualStarts`, using the same span counting as a step at the
+manual time; `sessionStamp::flushSession` also writes it on a held append while an
+offset is active. With no step in
+this power-on (never synced, or the network time did not arrive) nothing is
+dated, `Result::waiting` is set and the sessions stay held.
+
+Counting back from the end of a span keeps a retry stable: the oldest sessions
+are published first, and a span's placement depends only on newer spans, so a cut
+between two batches never moves what is left (`ASpanSplitAcrossTwoBatches...`
+pins it, with a cut at every mutation and a deep-sleep wake plus a second step
+before the retry). Known limits:
+
+- After a power loss the time the device sat off is not known, so an earlier
+  span's dates are approximate (accepted in the epic).
+- Span ids are read as growing. When NVS fails `timeSource` falls back to a random
+  span id, and an NVS erase restarts the counter, so two spans may swap places or
+  share an id: their dates are approximate.
+- Uniqueness is checked against the sidecar and the same batch. A start dated by
+  a different step that equals one still held, dated but not yet published, in a
+  later batch is not seen.
+- A held session is placed by its span, so the held file must list a span's
+  sessions together, oldest first (the reader flush appends them as they end).
+- `PageSidecar::find` reads the whole sidecar, once per uniqueness probe.

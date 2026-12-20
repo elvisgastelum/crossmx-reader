@@ -16,6 +16,8 @@ developer machine, not on the device.
   GPIO, HalDisplay, HalGPIO). Targets that need them list it first in `INCLUDES` (see `headers/CMakeLists.txt`).
 - `headers/` compiles the unchanged Home and theme headers and pins the values later
   stories rely on.
+- `manual_clock/` tests the manual clock offset (storage, time state, clock display) and a manual set over
+  the held store and dating.
 - `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.
 
 ## Add a test

@@ -198,6 +198,44 @@ TEST_F(AllDevicesTest, WithoutClockServerDayFiguresStillShow) {
   EXPECT_EQ("1", view.value("Finished This Year"));
 }
 
+TEST_F(AllDevicesTest, TrustedHasNoDateNote) {
+  const RecordingView view = fill(okData());
+  for (const auto& item : view.items) {
+    EXPECT_NE(tr(STR_RS_ESTIMATED_NOTE), item.label);
+    EXPECT_NE(tr(STR_RS_NEVER_SYNCED_NOTE), item.label);
+  }
+}
+
+TEST_F(AllDevicesTest, EstimatedShowsTheSameFiguresWithTheEstimateNoteFirst) {
+  const RecordingView trusted = fill(okData());
+  AllDevicesData data = okData();
+  data.dateState = timeState::State::Estimated;
+  const RecordingView view = fill(data);
+
+  std::vector<std::string> expected = trusted.labels();
+  expected.insert(expected.begin(), tr(STR_RS_ESTIMATED_NOTE));
+  EXPECT_EQ(expected, view.labels());
+  EXPECT_EQ("note", view.items[0].kind);
+  EXPECT_EQ("58m", view.value("Today"));
+  EXPECT_EQ("9 days", view.value("Current Streak"));
+}
+
+TEST_F(AllDevicesTest, NeverSyncedShowsTheNoteAndDashesForDayFiguresButKeepsTotals) {
+  AllDevicesData data = okData();
+  data.dateState = timeState::State::NeverSynced;
+  data.today = StatsMath::NO_DAY;
+  const RecordingView view = fill(data);
+
+  EXPECT_EQ("note", view.items[0].kind);
+  EXPECT_EQ(tr(STR_RS_NEVER_SYNCED_NOTE), view.items[0].label);
+  EXPECT_EQ("--", view.value("Today"));
+  EXPECT_EQ("--", view.value("This Week"));
+  EXPECT_EQ("--", view.value("Current Streak"));
+  EXPECT_EQ("21 days", view.value("Longest Streak"));
+  EXPECT_EQ("120h 05m", view.value("Total Time"));
+  EXPECT_EQ("412", view.value("Sessions"));
+}
+
 TEST_F(AllDevicesTest, StaleOverviewShowsDashesForDayFiguresOnly) {
   AllDevicesData data = okData();
   data.today = kToday + 1;

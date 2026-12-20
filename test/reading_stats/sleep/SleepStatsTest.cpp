@@ -16,6 +16,7 @@
 #include "builtinFonts/ubuntu_12_bold.h"
 #include "builtinFonts/ubuntu_12_regular.h"
 #include "builtinFonts/ubuntu_8_regular.h"
+#include "readingstats/ui/DateNote.h"
 
 // The stored stats style, the Display > Sleep Screen option mapping, and which
 // figures the Full sleep page shows per clock and book case, through
@@ -49,10 +50,10 @@ std::unique_ptr<StatsCache::Summary> sampleSummary() {
   return s;
 }
 
-FullPage fill(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today, const char* title,
-              const int progress) {
+FullPage fill(const StatsCache::Summary& summary, const bool datesKnown, const int32_t today, const char* title,
+              const int progress, const char* note = nullptr) {
   auto page = std::make_unique<FullPage>();
-  SleepStats::fillFullPage(summary, hasClockChip, today, title, progress, *page);
+  SleepStats::fillFullPage(summary, datesKnown, today, title, progress, *page, note);
   return *page;
 }
 
@@ -265,6 +266,38 @@ TEST_F(SleepStatsTest, WithoutAClockChipOnlyTheFinishedCountAndBookAppear) {
   EXPECT_TRUE(page.hasBook);
 }
 
+// The Full page by time state: trusted and estimated show the same dated figures (an estimate adds its note),
+// never synced hides them with the never-synced note, and the finished count and book stay.
+TEST_F(SleepStatsTest, FullPageFollowsTheTimeState) {
+  using timeState::State;
+  const auto summary = sampleSummary();
+  for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
+    const bool known = readingstats::datesKnown(state);
+    const FullPage page = fill(*summary, known, known ? kToday : StatsMath::NO_DAY, "The Quiet Harbor", 64,
+                               readingstats::dateNote(state));
+    EXPECT_EQ(known, page.dated) << static_cast<int>(state);
+    EXPECT_EQ(known ? 3 : 1, page.boxCount) << static_cast<int>(state);
+    EXPECT_STREQ(known ? "42m" : "", page.todayValue) << static_cast<int>(state);
+    EXPECT_TRUE(page.hasBook);
+    switch (state) {
+      case State::Trusted:
+        EXPECT_EQ(nullptr, page.note);
+        break;
+      case State::Estimated:
+        EXPECT_STREQ("Estimated until Wi-Fi sync", page.note);
+        break;
+      case State::NeverSynced:
+        EXPECT_STREQ(tr(STR_RS_NEVER_SYNCED_NOTE), page.note);
+        break;
+    }
+  }
+}
+
+TEST_F(SleepStatsTest, NoteIsEmptyUnlessGiven) {
+  const auto summary = sampleSummary();
+  EXPECT_EQ(nullptr, fill(*summary, true, kToday, "Book", 10).note);
+}
+
 TEST_F(SleepStatsTest, AClockWithoutADateHidesTheDatedFigures) {
   const auto summary = sampleSummary();
   const FullPage page = fill(*summary, true, StatsMath::NO_DAY, "The Quiet Harbor", 64);
@@ -374,3 +407,26 @@ TEST_F(SleepStatsTest, SpanishAndEnglishSleepScreenChoicesFit) {
 }
 
 }  // namespace
+
+// Sync On Sleep dated sessions after the sleep screen was drawn: the stats page is drawn again only then.
+TEST(SleepStatsRedraw, DatedSessionsRedrawEveryStatsStyle) {
+  for (const Style style : {Style::Full, Style::CoverBand, Style::CustomBand}) {
+    EXPECT_TRUE(SleepStats::redrawAfterDating(3, false, SleepStats::kUpstreamDark, style));
+  }
+}
+
+TEST(SleepStatsRedraw, NothingDatedIsNeverRedrawn) {
+  EXPECT_FALSE(SleepStats::redrawAfterDating(0, false, SleepStats::kUpstreamDark, Style::Full));
+}
+
+TEST(SleepStatsRedraw, SleepWithoutAStatsPageIsNeverRedrawn) {
+  EXPECT_FALSE(SleepStats::redrawAfterDating(3, false, SleepStats::kUpstreamCover, Style::Off));
+}
+
+TEST(SleepStatsRedraw, QuickResumeIsNeverRedrawn) {
+  // Quick Resume chosen as the mode, or after a timeout, keeps its frame and shows no stats.
+  EXPECT_FALSE(SleepStats::redrawAfterDating(3, true, SleepStats::kUpstreamDark, Style::Full));
+  for (uint8_t mode = SleepStats::kFirstModeWithoutStats; mode < SleepStats::kUpstreamModeCount; ++mode) {
+    EXPECT_FALSE(SleepStats::redrawAfterDating(3, false, mode, Style::Full)) << int(mode);
+  }
+}

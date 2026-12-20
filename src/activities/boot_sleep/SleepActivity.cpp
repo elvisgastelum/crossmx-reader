@@ -801,34 +801,7 @@ void SleepActivity::onEnter() {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   // A stats style (Display > Sleep Screen) replaces the modes below; Off, or a
   // page that cannot be drawn, keeps them.
-  const auto statsStyle = readingstats::SleepStats::load();
-  switch (statsStyle) {
-    case readingstats::SleepStats::Style::Full:
-      if (readingstats::drawSleepStyleFull(renderer, [this] { renderBlankSleepScreen(); })) {
-        return renderer.displayBuffer(kSleepClean);
-      }
-      break;
-    case readingstats::SleepStats::Style::CoverBand:
-    case readingstats::SleepStats::Style::CustomBand: {
-      const bool cover = statsStyle == readingstats::SleepStats::Style::CoverBand;
-      const auto band = readingstats::drawSleepStyleBand(
-          renderer, cover ? readingstats::SleepBandImage::Cover : readingstats::SleepBandImage::Custom,
-          APP_STATE.openEpubPath,
-          [this, cover] {
-            if (cover) {
-              renderCoverSleepScreen();
-            } else {
-              renderCustomSleepScreen();
-            }
-          },
-          [this] { renderBlankSleepScreen(); });
-      if (band == readingstats::SleepBandResult::Shown) return;
-      if (band == readingstats::SleepBandResult::Drawn) return renderer.displayBuffer(kSleepClean);
-      break;
-    }
-    default:
-      break;
-  }
+  if (renderStatsSleepScreen()) return;
 #endif
 
   switch (SETTINGS.sleepScreen) {
@@ -848,6 +821,46 @@ void SleepActivity::onEnter() {
       return renderDefaultSleepScreen();
   }
 }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+bool SleepActivity::renderStatsSleepScreen() const {
+  const auto statsStyle = readingstats::SleepStats::load();
+  switch (statsStyle) {
+    case readingstats::SleepStats::Style::Full:
+      if (readingstats::drawSleepStyleFull(renderer, [this] { renderBlankSleepScreen(); })) {
+        renderer.displayBuffer(kSleepClean);
+        return true;
+      }
+      break;
+    case readingstats::SleepStats::Style::CoverBand:
+    case readingstats::SleepStats::Style::CustomBand: {
+      const bool cover = statsStyle == readingstats::SleepStats::Style::CoverBand;
+      const auto band = readingstats::drawSleepStyleBand(
+          renderer, cover ? readingstats::SleepBandImage::Cover : readingstats::SleepBandImage::Custom,
+          APP_STATE.openEpubPath,
+          [this, cover] {
+            if (cover) {
+              renderCoverSleepScreen();
+            } else {
+              renderCustomSleepScreen();
+            }
+          },
+          [this] { renderBlankSleepScreen(); });
+      if (band == readingstats::SleepBandResult::Shown) return true;
+      if (band == readingstats::SleepBandResult::Drawn) {
+        renderer.displayBuffer(kSleepClean);
+        return true;
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return false;
+}
+
+void SleepActivity::redrawStatsSleepScreen() const { (void)renderStatsSleepScreen(); }
+#endif
 
 bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
   HalFile file;

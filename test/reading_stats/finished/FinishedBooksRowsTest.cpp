@@ -5,9 +5,10 @@
 #include <cstring>
 #include <string>
 
+#include "DateNote.h"
 #include "FinishedBooksRows.h"
 
-// Finished Books list order, titles, summary and Book Stats rows per clock case.
+// Finished Books list order, titles, summary and Book Stats rows per time state.
 
 namespace {
 
@@ -199,6 +200,32 @@ TEST_F(FinishedRowsTest, BookStatsWithoutClockShowsTotalsOnly) {
   buildBookStats(fullBook(), false, r);
   EXPECT_EQ("Reading Time,Sessions,Avg Session,Pages Turned", labels(r));
   EXPECT_EQ(0u, r.weeks);
+}
+
+// Trusted and estimated dates both show book dates; only never synced hides them.
+TEST_F(FinishedRowsTest, BookDatesFollowTheTimeState) {
+  using timeState::State;
+  for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
+    const bool known = state != State::NeverSynced;
+    ListRow row{};
+    makeListRow(fullBook(), 0, datesKnown(state), row);
+    EXPECT_STREQ(known ? "December 3, 2026 \xC2\xB7 9h 40m \xC2\xB7 23 days" : "9h 40m", row.detail)
+        << static_cast<int>(state);
+    BookStatsRows r;
+    buildBookStats(fullBook(), datesKnown(state), r);
+    EXPECT_EQ(known ? 8u : 4u, r.count) << static_cast<int>(state);
+    EXPECT_EQ(known ? 4u : 0u, r.weeks) << static_cast<int>(state);
+  }
+}
+
+TEST_F(FinishedRowsTest, DateNoteIsEstimatedOrNeverSyncedOnly) {
+  using timeState::State;
+  EXPECT_EQ(nullptr, dateNote(State::Trusted));
+  EXPECT_STREQ("Estimated until Wi-Fi sync", dateNote(State::Estimated));
+  EXPECT_STREQ(tr(STR_RS_NEVER_SYNCED_NOTE), dateNote(State::NeverSynced));
+  I18N.setLanguage(Language::ES);
+  EXPECT_STREQ(tr(STR_RS_ESTIMATED_NOTE), dateNote(State::Estimated));
+  EXPECT_STRNE("Estimated until Wi-Fi sync", dateNote(State::Estimated));
 }
 
 TEST_F(FinishedRowsTest, BookStatsOmitsEmptyRowsAndChart) {

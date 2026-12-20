@@ -89,6 +89,14 @@ constexpr Style styleForSleepImage(const uint8_t sleepScreen, const Style style)
   return optionFor(sleepScreen, style) >= kStatsOption ? Style::CustomBand : Style::Off;
 }
 
+// Sync On Sleep dates held sessions after the sleep screen is drawn, and its framebuffer loans hand back a
+// white buffer. Redraw the stats page once, after the last loan, only when dating moved sessions into the
+// log and a stats page is what this sleep shows: never for Quick Resume or the modes that hide stats.
+constexpr bool redrawAfterDating(const uint16_t published, const bool quickResume, const uint8_t sleepScreen,
+                                 const Style style) {
+  return published > 0 && !quickResume && style != Style::Off && sleepScreen < kFirstModeWithoutStats;
+}
+
 // Call before "Set as sleep screen" sets Custom, whenever upstream sets it.
 // Saves styleForSleepImage() when it differs from the stored style.
 void keepStatsWithSleepImage(uint8_t sleepScreen);
@@ -108,7 +116,7 @@ struct FullPage {
     const char* label = nullptr;
   };
 
-  // Today, streak, 7-day avg and this week: only with a clock that reads a date.
+  // Today, streak, 7-day avg and this week: only while the date is known.
   bool dated = false;
   char todayLabel[kTextBytes] = {};  // "Today · December 18, 2026"
   char todayValue[kValueBytes] = {};
@@ -120,14 +128,17 @@ struct FullPage {
   char title[SessionLogReader::MAX_TITLE_BYTES + 1] = {};
   int8_t progress = -1;  // 0-99, or -1 when unknown
   char progressText[kValueBytes] = {};
+  // One line for an estimated or unknown date; a translation, nullptr for none.
+  const char* note = nullptr;
 };
 
 // Fills page from the stats cache and the current book.
-// hasClockChip: halClock.isAvailable(). today: StatsMath::today(), or NO_DAY.
-// bookTitle: nullptr or empty when no book was opened. bookProgress: 0-100, or
-// -1 when unknown; a book at 100% is finished, not in progress.
+// hasClockChip: whether the date is known (readingstats::datesKnown). today:
+// localStats::today().day, or NO_DAY. bookTitle: nullptr or empty when no book was
+// opened. bookProgress: 0-100, or -1 when unknown; a book at 100% is finished, not
+// in progress. note: readingstats::dateNote(), kept in page.note.
 void fillFullPage(const StatsCache::Summary& summary, bool hasClockChip, int32_t today, const char* bookTitle,
-                  int bookProgress, FullPage& page);
+                  int bookProgress, FullPage& page, const char* note = nullptr);
 
 }  // namespace readingstats::SleepStats
 #endif

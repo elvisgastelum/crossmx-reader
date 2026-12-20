@@ -2,6 +2,7 @@
 #include <HalClock.h>
 #include <HalStorage.h>
 #include <KOReaderCredentialStore.h>
+#include <Preferences.h>
 #include <SecureHttpClient.h>
 #include <TrustedTime.h>
 #include <esp_random.h>
@@ -19,6 +20,9 @@
 #include "StatsSyncClient.h"
 #include "StatsUploader.h"
 #include "UploadState.h"
+#include "readingstats/time/ManualClock.h"
+#include "readingstats/time/TimeSource.h"
+#include "readingstats/time/TimeState.h"
 #include "sync/SyncRequest.h"
 
 namespace {
@@ -147,6 +151,11 @@ class StatsUpload : public ::testing::Test {
     fake::reset();
     fake::chipNow = 0;
     fake::now = 1800000000;
+    fake::rawTime = 500;  // Estimated, but time() reads no date, so today is NO_DAY
+    fake_nvs::clearKeyed();
+    manualClock::detail::reset();
+    timeSource::detail::rtc = timeSource::Record{};
+    timeSource::begin();
     fakehttp::reset();
     syncCredentials = SyncCredentials{};
     fake::nextRandom = 0;
@@ -171,6 +180,70 @@ TEST_F(StatsUpload, X4GlobalSnapshotMatchesFixture) {
   EXPECT_EQ(actual["anchor_day"], DAY_2);
   EXPECT_EQ(actual["streak"], 2);
   EXPECT_NE(std::string(actual["history_b64"] | ""), std::string(124, 'A'));
+}
+
+// The day the global snapshot is anchored to, or -1 when no request was made.
+int globalAnchorDay() {
+  for (const auto& request : fakehttp::requests) {
+    if (request.url == GLOBAL_URL) return parse(request.body)["anchor_day"] | -1;
+  }
+  return -1;
+}
+
+TEST_F(StatsUpload, EstimatedTodayIsSent) {
+  writeX4Log();
+  ackAll();
+  fake::rawTime = at(DAY_2 + 5, 9);  // floor known, no SNTP, no chip: Estimated
+  ASSERT_EQ(timeState::now().state, timeState::State::Estimated);
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_EQ(globalAnchorDay(), DAY_2 + 5);
+}
+
+TEST_F(StatsUpload, TrustedTodayIsSentAsBefore) {
+  writeX4Log();
+  ackAll();
+  fake::chipNow = at(DAY_2 + 3, 9);  // a clock chip with a plausible date
+  fake::rawTime = at(DAY_2 + 1, 9);  // time() behind it: the chip's day is sent, as before
+  ASSERT_EQ(timeState::now().state, timeState::State::Trusted);
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_EQ(globalAnchorDay(), DAY_2 + 3);
+}
+
+TEST_F(StatsUpload, CheckedManualRecordWithTheChipNotYetWrittenSendsTheNetworkDay) {
+  writeX4Log();
+  ackAll();
+  fake::chipNow = at(DAY_2 + 1, 9);  // the chip reads a wrong day
+  fake::now = at(DAY_2 + 1, 9);
+  fake::rawTime = at(DAY_2 + 1, 9);
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(at(DAY_2 + 5, 9) - 30, generation), manualClock::Set::SET);
+  fake::now = at(DAY_2 + 5, 9);
+  fake::rawTime = at(DAY_2 + 5, 9);
+  timeSource::recordStep(at(DAY_2 + 1, 9), at(DAY_2 + 5, 9));  // network time, not yet written to the chip
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  manualClock::finishCheck(due);
+  ASSERT_TRUE(manualClock::chipWriteDue());
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_EQ(globalAnchorDay(), DAY_2 + 5);
+}
+
+TEST_F(StatsUpload, SyncHookSendsAnEstimatedToday) {
+  writeX4Log();
+  ackAll();
+  fake::rawTime = at(DAY_2 + 5, 9);
+  SyncRequest sync;
+  StatsUploader::uploadAfterSessions(sync);
+  EXPECT_EQ(globalAnchorDay(), DAY_2 + 5);
+}
+
+TEST_F(StatsUpload, NeverSyncedTodayFallsBackToTheNewestSessionDay) {
+  writeX4Log();
+  ackAll();
+  fake::now = 0;  // no floor, no SNTP, no chip
+  ASSERT_EQ(timeState::now().state, timeState::State::NeverSynced);
+  EXPECT_EQ(runUpload(), Outcome::OK);
+  EXPECT_EQ(globalAnchorDay(), DAY_2);
 }
 
 TEST_F(StatsUpload, X4BooksMatchFixture) {

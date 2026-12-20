@@ -328,6 +328,17 @@ inline bool isHiddenOnDevice(const SettingInfo& s) {
     // must not drop the saved value.
     case StrId::STR_TILT_PAGE_TURN:
       return !halTiltSensor.isAvailable();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    // Clock settings show on every board: local days split at local midnight.
+    case StrId::STR_CLOCK:
+    case StrId::STR_CLOCK_FORMAT:
+    case StrId::STR_TIMEZONE:
+    case StrId::STR_CLOCK_DST:
+    case StrId::STR_CLOCK_IN_HEADER:
+      return false;
+    case StrId::STR_CLOCK_SYNCED:
+      return !halClock.isAvailable();
+#else
     // Clock settings need the RTC, as on the device (ClockSettingsActivity).
     case StrId::STR_CLOCK:
     case StrId::STR_CLOCK_FORMAT:
@@ -336,6 +347,7 @@ inline bool isHiddenOnDevice(const SettingInfo& s) {
     case StrId::STR_CLOCK_IN_HEADER:
     case StrId::STR_CLOCK_SYNCED:
       return !halClock.isAvailable();
+#endif
     // Hidden on touch boards: the Home button actions (X4 Pro) or the short
     // power click (other touch boards) cover these shortcuts.
     case StrId::STR_LONG_PRESS_MENU:

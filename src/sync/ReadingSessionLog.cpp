@@ -97,6 +97,14 @@ bool chipEpoch(int64_t& out) {
 }
 }  // namespace
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+namespace {
+readingSessionLog::RawDeviceTimeFn rawDeviceTime = nullptr;
+}
+
+void readingSessionLog::setRawDeviceTime(const RawDeviceTimeFn fn) { rawDeviceTime = fn; }
+#endif
+
 int64_t readingSessionLog::clockNow(bool* fromChip) {
   // Sessions follow the status bar clock where there is one. The trusted clock never steps back,
   // so once it ran ahead it kept stamping sessions ahead after the chip and SNTP were right (#4641).
@@ -247,6 +255,10 @@ bool readingSessionLog::upload(SyncRequest& sync) {
       int64_t deviceTime = 0;
       if (!chipBatch) {
         deviceTime = trustedtime::trustedNow();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+        int64_t raw = 0;
+        if (rawDeviceTime && rawDeviceTime(raw)) deviceTime = raw;
+#endif
       } else if (!chipEpoch(deviceTime)) {
         deviceTime = 0;
       }

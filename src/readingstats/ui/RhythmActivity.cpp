@@ -2,7 +2,6 @@
 #include "RhythmActivity.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <HalDisplay.h>
 #include <I18n.h>
 #include <Memory.h>
@@ -10,13 +9,14 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "DateNote.h"
 #include "MappedInputManager.h"
 #include "RhythmModel.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsSource.h"
-#include "sync/ReadingSessionLog.h"
 
 namespace {
 
@@ -89,19 +89,20 @@ void RhythmActivity::load() {
   int32_t today = StatsMath::NO_DAY;
   StatsSource::Scope scope = StatsSource::Scope::THIS_DEVICE;
   uint32_t readingDays = 0;
+  const localStats::Today now = localStats::today();
 
-  if (!halClock.isAvailable()) {
-    state = tr(STR_RS_NEEDS_CLOCK);
+  if (!readingstats::datesKnown(now.state)) {
+    state = readingstats::dateNote(now.state);  // the never-synced note
   } else if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
     state = tr(STR_FILE_OPEN_FAILED);
   } else {
     // About 4.5 KB and 0.5 KB: too big for the task stack, freed before the screen shows.
     auto summary = makeUniqueNoThrow<StatsCache::Summary>();
     auto source = makeUniqueNoThrow<StatsSource::View>();
-    today = StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow());
+    today = now.day;
     if (!summary || !source) {
       state = tr(STR_MEMORY_ERROR);
-    } else if (!StatsCache::load(*summary)) {
+    } else if (!localStats::load(*summary)) {
       state = tr(STR_FILE_OPEN_FAILED);
     } else if (summary->sessions == 0) {
       state = tr(STR_RS_NO_SESSIONS);
@@ -134,11 +135,11 @@ void RhythmActivity::load() {
   if (scope == StatsSource::Scope::ALL_DEVICES) {
     snprintf(readingDaysValue_, sizeof(readingDaysValue_), "%u", static_cast<unsigned>(readingDays));
   }
-  build(days, today, shares);
+  build(days, today, shares, readingstats::dateNote(now.state));
 }
 
 void RhythmActivity::build(const StatsMath::ScreenDays& days, const int32_t today,
-                           const uint8_t (&shares)[readingstats::RhythmModel::kBuckets]) {
+                           const uint8_t (&shares)[readingstats::RhythmModel::kBuckets], const char* dateNote) {
   using readingstats::RhythmModel::kBuckets;
 
   // Headline: reader type and the share of its hours.
@@ -150,6 +151,7 @@ void RhythmActivity::build(const StatsMath::ScreenDays& days, const int32_t toda
   snprintf(range, sizeof(range), "%u:00–%u:00", static_cast<unsigned>(from), static_cast<unsigned>(to));
   snprintf(shareText_, sizeof(shareText_), tr(STR_RS_RHYTHM_SHARE), static_cast<unsigned>(shares[top]), range);
   view.addNote(scopeText_);
+  if (dateNote != nullptr) view.addNote(dateNote);  // dateNote outlives the view: a translation
   view.addHeading(readerType(top));
   view.addNote(shareText_);
 

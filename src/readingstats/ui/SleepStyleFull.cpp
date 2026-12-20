@@ -2,7 +2,6 @@
 #include "SleepStyleFull.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -11,15 +10,16 @@
 #include <string>
 #include <vector>
 
+#include "DateNote.h"
 #include "HeatMap.h"
 #include "RecentBooksStore.h"
 #include "RhythmModel.h"
 #include "fontIds.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMath.h"
 #include "readingstats/StatsSource.h"
-#include "sync/ReadingSessionLog.h"
 #include "util/BookProgress.h"
 
 namespace readingstats {
@@ -44,6 +44,7 @@ constexpr int kHeatGap = 28;  // around the heat map block
 constexpr int kHeatMaxCell = 22;
 constexpr int kHeatCellGap = 4;
 constexpr int kHeatLabelGap = 6;  // between its label and the grid
+constexpr int kNoteGap = 10;      // above the date note
 
 void drawBoxes(const GfxRenderer& renderer, const FullPage& page, const int margin, const int y, const int boxHeight) {
   const int width = renderer.getScreenWidth();
@@ -127,7 +128,13 @@ void drawPage(const GfxRenderer& renderer, const FullPage& page, const StatsSour
   }
   const int boxHeight = 2 * kBoxPadding + line12 + 4 + kBoxLabelLines * renderer.getLineHeight(SMALL_FONT_ID);
   drawBoxes(renderer, page, margin, y, boxHeight);
-  y += boxHeight + 44;
+  y += boxHeight;
+  if (page.note != nullptr) {
+    const std::string note = renderer.truncatedText(SMALL_FONT_ID, page.note, width - 2 * margin);
+    renderer.drawCenteredText(SMALL_FONT_ID, y + kNoteGap, note.c_str());
+    y += kNoteGap + renderer.getLineHeight(SMALL_FONT_ID);
+  }
+  y += 44;
   y = drawBook(renderer, page, margin, y);
 
   const int sleepingY = height - kBottomGap - renderer.getLineHeight(SMALL_FONT_ID);
@@ -146,7 +153,8 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
   }
   // Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and page text
   // on the heap: held through the clean refresh, freed before the page refresh.
-  // StatsSource::load adds about 1.3 KB, freed on return; it uses no network.
+  // localStats::load adds about 2 KB for the held sessions, and StatsSource::load
+  // about 1.3 KB, each freed on return; they use no network.
   struct Work {
     StatsCache::Summary summary;
     StatsSource::View view;
@@ -157,7 +165,7 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
     LOG_ERR("RSSLP", "OOM: sleep stats");
     return false;
   }
-  if (!StatsCache::load(work->summary)) {
+  if (!localStats::load(work->summary)) {
     LOG_ERR("RSSLP", "Stats cache load failed");
     return false;
   }
@@ -170,10 +178,11 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
     title = book.title.empty() ? book.path.substr(book.path.find_last_of('/') + 1) : book.title;
     progress = loadBookProgress(book.path);
   }
-  const bool hasClock = halClock.isAvailable();
-  const int32_t today = StatsMath::today(hasClock, readingSessionLog::clockNow());
+  const localStats::Today now = localStats::today();
+  const int32_t today = now.day;
   StatsSource::load(work->summary, today, work->view);
-  SleepStats::fillFullPage(work->summary, hasClock, today, title.c_str(), progress, work->page);
+  SleepStats::fillFullPage(work->summary, datesKnown(now.state), today, title.c_str(), progress, work->page,
+                           dateNote(now.state));
   if (work->view.hasDays) applySleepDays(work->view.days, work->page);
 
   cleanScreen();
