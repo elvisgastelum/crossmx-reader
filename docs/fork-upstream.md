@@ -51,8 +51,12 @@ long-lived.
 Releases are cut from `crossmx-releases` and built locally, not by
 `Compile Release`, which is disabled on the fork.
 
-- `crossmx-vX.Y.Z`: a stable release. `X.Y.Z` is the upstream version it is
-  based on (`[crosspoint] version` in `platformio.ini`).
+- `crossmx-vX.Y.Z`: the first stable release on an upstream version. `X.Y.Z` is
+  that upstream version (`[crosspoint] version` in `platformio.ini`).
+- `crossmx-vX.Y.Z.N`: a later stable release on the same upstream version. `N`
+  is the fork revision and starts at 1: `crossmx-v2.1.0`, `crossmx-v2.1.0.1`,
+  `crossmx-v2.1.0.2`. A new upstream version starts again without a revision
+  (`crossmx-v2.2.0`).
 - `crossmx-dev-<hash>`: a development build, marked as a prerelease. `<hash>`
   is the first 5 characters of the release commit.
 
@@ -65,8 +69,34 @@ version = crossmx-dev-02aea
 
 Build `gh_release` (X4 and X3) and `x4pro-gh_release` (X4 Pro). Attach
 `<tag>-x3-x4.bin`, `<tag>-x4pro.bin` and `<tag>-SHA256SUMS.txt` to the release.
-A `crossmx-*` version does not parse as `X.Y.Z`, so the device never offers an
-upstream update over a fork build (`src/network/OtaVersion.h`).
+The tag, the `version` value and the asset names must match exactly, because the
+device uses them to find updates.
+
+### Updates on the device
+
+X4, X3 and X4 Pro fork builds check the latest release of
+`elvisgastelum/crossmx-reader`, never upstream, and download
+`<tag>-x3-x4.bin` or `<tag>-x4pro.bin`. GitHub leaves prereleases out of
+"latest", so only stable releases are found; do not mark a dev build as latest.
+
+- Versions are compared by upstream `X.Y.Z` first, then by fork revision. A
+  missing revision counts as 0. Only a strictly newer release is offered.
+- A tag that is not exactly `crossmx-vX.Y.Z` or `crossmx-vX.Y.Z.N` is never
+  offered, so an upstream version (`2.2.0`) never replaces a fork build.
+- Only a stable build is offered updates. A `crossmx-dev-<hash>` build never is:
+  hashes have no order. The same goes for `default` and `x4pro` builds, whose
+  version ends in `-dev-<branch>-<sha>`, and for release candidates. Flash those
+  by hand.
+- `crossmx-v2.1.0` and older do not have this check. Flash the first release
+  that has it by hand once; later releases then arrive over the air.
+
+The rules are in `src/network/ForkOta.h`, tested by
+`test/ota_version/ForkOtaTest.cpp`. `CROSSMX_FORK_OTA` in `platformio.fork.ini`
+turns them on. The hooks in `src/network/OtaUpdater.cpp` are marked
+`// crossmx: fork-ota` and keep the upstream code in `#else`. The `-rs-off` envs
+turn the flag off, and other board envs leave it undefined; those builds use the
+upstream check. The hook checker does not cover this flag, so check these hooks
+by hand after an upstream merge that changes that file.
 
 ## Fork checks
 
@@ -141,7 +171,7 @@ more than the recorded string bytes plus 512 bytes (plan decision 37).
   in bytes.
 
 Release envs (`gh_release`, `x4pro-gh_release` and the RC envs) build with the
-flag on and have no flag-off twin, so the size check covers the dev envs only.
+flags on and have no flag-off twin, so the size check covers the dev envs only.
 
 The string bytes are an accepted exception: `STR_RS_*` strings ship also with
 the flag off. [src/readingstats/README.md](../src/readingstats/README.md#string-flash-exception)
