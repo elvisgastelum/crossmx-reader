@@ -8,8 +8,8 @@ Forward page turns and the page sidecar (RST-12, RST-35).
 | src/activities/reader/ReaderSession.cpp | 16 | Counts each successful forward turn, the call XTC and single EPUB turns make. |
 | src/activities/reader/ReaderSession.cpp | 21 | Adds `noteTurns`, which counts every successful forward turn of a queued run. |
 | src/activities/reader/ReaderSession.cpp | 69 | Clears the forward page counter when the session resets. |
-| src/activities/reader/EpubReaderActivity.cpp | 1101 | Keeps the length of a queued turn run before it is drained. |
-| src/activities/reader/EpubReaderActivity.cpp | 1110 | Reports every successful turn of a queued run to `noteTurns`. |
+| src/activities/reader/EpubReaderActivity.cpp | 1102 | Keeps the length of a queued turn run before it is drained. |
+| src/activities/reader/EpubReaderActivity.cpp | 1111 | Reports every successful turn of a queued run to `noteTurns`. |
 | src/activities/reader/ReaderActivity.cpp | 22 | Includes the page sidecar. |
 | src/activities/reader/ReaderActivity.cpp | 147 | Writes the session's page count to the sidecar when the session is flushed. |
 

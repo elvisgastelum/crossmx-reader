@@ -10,9 +10,9 @@ settings file and the web settings page are not changed: they keep upstream
 | --- | --- | --- |
 | src/activities/settings/SettingsActivity.cpp | 44 | Includes the sleep-stats style and its option mapping. |
 | src/activities/settings/SettingsActivity.cpp | 51 | Checks the mapping against SLEEP_SCREEN_MODE and holds the stored style for the row. |
-| src/activities/settings/SettingsActivity.cpp | 246 | Reads the stored stats style when the screen opens. |
-| src/activities/settings/SettingsActivity.cpp | 327 | Sleep Screen opens the popup with the upstream modes and the three stats options. |
-| src/activities/settings/SettingsActivity.cpp | 708 | Sleep Screen shows the chosen stats option as its value. |
+| src/activities/settings/SettingsActivity.cpp | 249 | Reads the stored stats style when the screen opens. |
+| src/activities/settings/SettingsActivity.cpp | 330 | Sleep Screen opens the popup with the upstream modes and the three stats options. |
+| src/activities/settings/SettingsActivity.cpp | 713 | Sleep Screen shows the chosen stats option as its value. |
 
 ## Mapping
 
