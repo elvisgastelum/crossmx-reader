@@ -12,10 +12,6 @@
 namespace manualClock {
 
 namespace {
-// The window timeState and lib/TrustedTime accept as a date: 2025-01-01 UTC to 2100-01-01 UTC.
-constexpr int64_t MIN_PLAUSIBLE = 1735689600LL;
-constexpr int64_t MAX_PLAUSIBLE = 4102444800LL;
-
 constexpr char NVS_SPACE[] = "rsmanual";
 constexpr char NVS_KEY[] = "rec";
 constexpr char GEN_KEY[] = "gen";
@@ -141,7 +137,7 @@ bool activeNvsRecord(NvsRecord& rec) { return copyRecord(rec) && rec.phase == PH
 
 Set store(const int64_t utc, uint32_t& offsetGeneration) {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
-  if (snapshot.trusted || snapshot.stepping || utc < MIN_PLAUSIBLE || utc >= MAX_PLAUSIBLE) return Set::REJECTED;
+  if (snapshot.trusted || snapshot.stepping || !timeState::plausible(utc)) return Set::REJECTED;
   const uint32_t generation = timeSource::nextId(NVS_SPACE, GEN_KEY);
   const CheckRecord pending{CHECK_VERSION, static_cast<uint8_t>(Outcome::PENDING), {}, generation, 0, 0};
 

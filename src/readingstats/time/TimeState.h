@@ -42,6 +42,9 @@ Info classify(const Inputs& in);
 // Reads the inputs from the clock, the chip, the floor and the SNTP record, then classifies them.
 Info now();
 
+// A plausible date: from 2025-01-01 UTC to 2100-01-01 UTC, the window lib/TrustedTime accepts.
+bool plausible(int64_t epoch);
+
 // The clock chip's UTC epoch while it holds a plausible date. False without a chip or with an unset one.
 bool chipEpoch(int64_t& out);
 

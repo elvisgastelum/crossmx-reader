@@ -14,8 +14,10 @@ Forward page turns and the page sidecar (RST-12, RST-35).
 | src/activities/reader/EpubReaderActivity.cpp | 1102 | Keeps the length of a queued turn run before it is drained. |
 | src/activities/reader/EpubReaderActivity.cpp | 1111 | Reports every successful turn of a queued run to `noteTurns`. |
 | src/activities/reader/ReaderActivity.cpp | 22 | Includes the page sidecar and the session stamp. |
-| src/activities/reader/ReaderActivity.cpp | 32 | Stamps each finished render with the chip date or raw clock, plus span and step generation, in place of `readingSessionLog::clockNow` (IRS-10). |
-| src/activities/reader/ReaderActivity.cpp | 171 | At the flush, holds a session whose start was no date yet; otherwise writes the page count to the sidecar and the session on as before (IRS-10). |
+| src/activities/reader/ReaderActivity.cpp | 29 | `stampRender`: stamps a finished render with the chip date or raw clock, plus span and step generation (IRS-10). |
+| src/activities/reader/ReaderActivity.cpp | 165 | At the flush, holds a session whose start was no date yet; otherwise writes the page count to the sidecar and the session on as before (IRS-10). |
+| src/activities/reader/ReaderActivity.cpp | 324 | The end-of-book render calls `stampRender` in place of `readingSessionLog::clockNow` (IRS-10). |
+| src/activities/reader/ReaderActivity.cpp | 335 | The page render calls `stampRender` in place of `readingSessionLog::clockNow` (IRS-10). |
 | src/sync/ReadingSessionLog.h | 32 | Declares `setRawDeviceTime`, the hook that lets the upload take `device_time` from the fork's time state (IRS-25). |
 | src/sync/ReadingSessionLog.cpp | 100 | Holds the `setRawDeviceTime` function pointer (IRS-25). |
 | src/sync/ReadingSessionLog.cpp | 258 | In a trusted span, a non-chip upload batch sends `device_time` from raw `time()` instead of the floor-clamped trusted clock (IRS-25). |

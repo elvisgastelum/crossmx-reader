@@ -548,27 +548,6 @@ size_t count() {
   return ok ? total : 0;
 }
 
-bool findPages(const int64_t start, uint16_t& pages) {
-  if (start <= 0) return false;
-  struct Search {
-    int64_t start;
-    uint16_t pages = 0;
-    bool found = false;
-  } search{start};
-  const bool ok = forEach(
-      [](void* context, const Held& held) {
-        auto& s = *static_cast<Search*>(context);
-        if (held.datedStart == s.start || held.manualStart == s.start) {
-          s.pages = held.pages;
-          s.found = true;
-        }
-        return true;
-      },
-      &search);
-  if (ok && search.found) pages = search.pages;
-  return ok && search.found;
-}
-
 bool applyManualStarts(const DateFn start, void* const context, const uint32_t generation) {
   return rewrite([&](Held& held) {
     int64_t chosen = 0;

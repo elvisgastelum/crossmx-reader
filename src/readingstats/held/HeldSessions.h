@@ -84,10 +84,6 @@ bool forEach(Visit visit, void* context);
 // Number of intact records, or 0 when the file cannot be read.
 size_t count();
 
-// The page count a held record would add to the sidecar, found by the start a reader may show for it:
-// its dated start, or its manual start. The overlay for held sidecar pages. The last match wins.
-bool findPages(int64_t start, uint16_t& pages);
-
 // Chooses the start for an undated record, without side effects and cheap to call. Return false to
 // leave the record held. A start outside 2000-01-01..UINT32_MAX is treated as false.
 using DateFn = bool (*)(void* context, const Held& held, int64_t& datedStart);

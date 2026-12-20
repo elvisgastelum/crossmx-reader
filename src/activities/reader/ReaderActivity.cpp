@@ -26,21 +26,17 @@
 #include "sync/ReadingSessionLog.h"
 #include "util/PluginEvents.h"
 
-namespace {
-// Stamps the render that just finished and hands the stamp to the session.
-void stampRender(ReaderSession& session, const int progressBp) {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Chip date or raw clock, with the span and step generation: the flush holds what has no date yet.
+namespace {
+// Stamps the render that just finished with the chip date or raw clock, plus the span and step generation:
+// the flush holds what has no date yet.
+void stampRender(ReaderSession& session, const int progressBp) {
   const sessionStamp::Stamp stamp = sessionStamp::take();
   session.setNextTag(stamp.tag);
   session.onRenderComplete(millis(), stamp.epoch, stamp.fromChip, progressBp);
-#else
-  bool fromChip = false;
-  const int64_t epoch = readingSessionLog::clockNow(&fromChip);
-  session.onRenderComplete(millis(), epoch, fromChip, progressBp);
-#endif
 }
 }  // namespace
+#endif
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
                                std::string bookPath, const bool allowFastInitialRefresh)
@@ -166,9 +162,9 @@ void ReaderActivity::flushReaderSession() {
   const bool subscribed = pluginevents::anySubscriber(pluginevents::Event::ReaderSession);
   const bool binaryMatch = KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::BINARY;
   const std::string document = (subscribed || binaryMatch) ? KOReaderDocumentId::calculate(bookPath) : std::string();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   const std::string logDocument = binaryMatch ? document : KOReaderDocumentId::calculateFromFilename(bookPath);
   const std::string title = getBookTitle();
-#if CROSSMX_READING_STATS  // crossmx: reading-stats
   {
     // A session whose start was no date yet is held with its span and step generation until dating;
     // only a start that was a date (chip, or a trusted span with no step since) appends now.
@@ -190,10 +186,15 @@ void ReaderActivity::flushReaderSession() {
     }
   }
   PageSidecar::append(readerSession.startTime(), readerSession.forwardPages());
-#endif
   readingSessionLog::append(logDocument, bookPath, title, readerSession.startTime(), readerSession.startFromChip(),
                             readerSession.durationSeconds(), readerSession.startProgressBp(),
                             readerSession.endProgressBp());
+#else
+  readingSessionLog::append(binaryMatch ? document : KOReaderDocumentId::calculateFromFilename(bookPath), bookPath,
+                            getBookTitle(), readerSession.startTime(), readerSession.startFromChip(),
+                            readerSession.durationSeconds(), readerSession.startProgressBp(),
+                            readerSession.endProgressBp());
+#endif
 
   const bool validDocument =
       document.size() == 32 && std::all_of(document.begin(), document.end(), [](const unsigned char c) {
@@ -320,12 +321,24 @@ void ReaderActivity::render(RenderLock&&) {
     renderer.displayBuffer();
     onEndOfBookRendered();
     markPageRendered();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
     stampRender(readerSession, getProgressBasisPoints());
+#else
+    bool fromChip = false;
+    const int64_t epoch = readingSessionLog::clockNow(&fromChip);
+    readerSession.onRenderComplete(millis(), epoch, fromChip, getProgressBasisPoints());
+#endif
     return;
   }
 
   renderBook();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   stampRender(readerSession, getProgressBasisPoints());
+#else
+  bool fromChip = false;
+  const int64_t epoch = readingSessionLog::clockNow(&fromChip);
+  readerSession.onRenderComplete(millis(), epoch, fromChip, getProgressBasisPoints());
+#endif
 }
 
 bool ReaderActivity::handleForcedRefresh() {

@@ -13,7 +13,6 @@
 namespace timeState {
 
 namespace {
-// A plausible date: from 2025-01-01 UTC to 2100-01-01 UTC, the window lib/TrustedTime accepts.
 constexpr int64_t MIN_PLAUSIBLE = 1735689600LL;
 constexpr int64_t MAX_PLAUSIBLE = 4102444800LL;
 
@@ -31,9 +30,11 @@ int64_t rawTime() {
 #endif
 }
 
+bool plausible(const int64_t epoch) { return epoch >= MIN_PLAUSIBLE && epoch < MAX_PLAUSIBLE; }
+
 bool chipEpoch(int64_t& out) {
   time_t chip;
-  if (!halClock.utcNow(chip) || chip < MIN_PLAUSIBLE || chip >= MAX_PLAUSIBLE) return false;
+  if (!halClock.utcNow(chip) || !plausible(static_cast<int64_t>(chip))) return false;
   out = static_cast<int64_t>(chip);
   return true;
 }

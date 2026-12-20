@@ -245,3 +245,10 @@ TEST_F(TimeStateTest, AChipHeldBackByAVoidManualRecordIsNotTrusted) {
   ASSERT_TRUE(timeState::dateEpoch(out));
   EXPECT_EQ(out, SYNCED_TIME);
 }
+
+TEST(TimeStatePlausible, TheWindowIsFrom2025UpTo2100) {
+  EXPECT_FALSE(timeState::plausible(1735689599LL));  // 2024-12-31 23:59:59 UTC
+  EXPECT_TRUE(timeState::plausible(1735689600LL));   // 2025-01-01 00:00:00 UTC
+  EXPECT_TRUE(timeState::plausible(4102444799LL));   // 2099-12-31 23:59:59 UTC
+  EXPECT_FALSE(timeState::plausible(4102444800LL));  // 2100-01-01 00:00:00 UTC
+}

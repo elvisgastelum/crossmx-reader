@@ -3,6 +3,8 @@
 #include "SessionStamp.h"
 
 #include <Arduino.h>
+#include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -95,7 +97,13 @@ Disposition flushSession(const Facts& facts) {
     return Disposition::APPEND;
   }
 
-  heldSessions::Held held;
+  // About 580 B with the title and path: on the heap, off the loop task stack the reader exit and sleep share.
+  auto record = makeUniqueNoThrow<heldSessions::Held>();
+  if (!record) {
+    LOG_ERR("RSH", "No memory to hold the session");
+    return Disposition::DROPPED;
+  }
+  heldSessions::Held& held = *record;
   if (facts.logDocument == nullptr || !heldSessions::docFromHex(facts.logDocument->c_str(), held.logDoc)) {
     return Disposition::DROPPED;  // the session log refuses this id too
   }

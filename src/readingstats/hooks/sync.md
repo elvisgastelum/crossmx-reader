@@ -122,7 +122,7 @@ dated start once there is one.
   sidecar and log for held sessions, so neither ever holds an undated session.
 - **Memory.** One record at a time, on the heap (about 1.3 KB per call plus 1.3 KB
   for the batch); no vector. Run `commit` before TLS and the framebuffer loan.
-- **Overlay.** `forEach` and `findPages` give held sessions and their pages to
+- **Overlay.** `forEach` gives held sessions and their pages to
   readers at read time. They are never written into `StatsCache`.
 - **Size.** The file has no cap. A reader that never connects to Wi-Fi holds one
   record (about 100 to 600 bytes) per session until it does.
