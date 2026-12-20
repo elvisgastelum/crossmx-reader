@@ -52,16 +52,24 @@ class ClockDisplayTest : public ::testing::Test {
 };
 }  // namespace
 
-TEST(ClockDisplayPredicateTest, NoChipShowsTrustedAndEstimatedAndHidesNeverSynced) {
-  EXPECT_TRUE(clockDisplay::shouldShow(false, State::Trusted));
-  EXPECT_TRUE(clockDisplay::shouldShow(false, State::Estimated));
-  EXPECT_FALSE(clockDisplay::shouldShow(false, State::NeverSynced));
+TEST(ClockDisplayPredicateTest, NoChipShowsTheHourOnlyForATimeGivenThisPowerOn) {
+  EXPECT_TRUE(clockDisplay::shouldShowTime(false, timeState::Info{State::Trusted, 1}));
+  EXPECT_TRUE(clockDisplay::shouldShowTime(false, timeState::Info{State::Estimated, 1, true}));  // manual set
+  EXPECT_FALSE(clockDisplay::shouldShowTime(false, timeState::Info{State::Estimated, 1}));       // restored floor
+  EXPECT_FALSE(clockDisplay::shouldShowTime(false, timeState::Info{State::NeverSynced, 0}));
+}
+
+TEST(ClockDisplayPredicateTest, NoChipShowsTheDateWhileTrustedOrEstimated) {
+  EXPECT_TRUE(clockDisplay::shouldShowDate(false, State::Trusted));
+  EXPECT_TRUE(clockDisplay::shouldShowDate(false, State::Estimated));
+  EXPECT_FALSE(clockDisplay::shouldShowDate(false, State::NeverSynced));
 }
 
 TEST(ClockDisplayPredicateTest, ChipBoardIsShownInEveryState) {
-  EXPECT_TRUE(clockDisplay::shouldShow(true, State::Trusted));
-  EXPECT_TRUE(clockDisplay::shouldShow(true, State::Estimated));
-  EXPECT_TRUE(clockDisplay::shouldShow(true, State::NeverSynced));
+  for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
+    EXPECT_TRUE(clockDisplay::shouldShowTime(true, timeState::Info{state, 0}));
+    EXPECT_TRUE(clockDisplay::shouldShowDate(true, state));
+  }
 }
 
 TEST_F(ClockDisplayTest, NeverSyncedNoChipIsHiddenAndWritesNothing) {
@@ -73,14 +81,39 @@ TEST_F(ClockDisplayTest, NeverSyncedNoChipIsHiddenAndWritesNothing) {
   EXPECT_FALSE(clockDisplay::localTime(tm));
 }
 
-TEST_F(ClockDisplayTest, EstimatedNoChipShowsRawTime) {
+// An X4 on battery is powered off in sleep: the wake restores the last-known time, which may be hours old.
+TEST_F(ClockDisplayTest, EstimatedNoChipHidesTheHourAndKeepsTheDate) {
   fake::now = JAN_15_2027_0800_UTC - 100;  // the restored floor: a last-known time
   fake::rawTime = JAN_15_2027_0800_UTC;
   ASSERT_EQ(timeState::now().state, State::Estimated);
+  EXPECT_FALSE(clockDisplay::shown());
+  char buf[12] = "untouched";
+  EXPECT_FALSE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "untouched");
+  EXPECT_TRUE(clockDisplay::dateShown());
+  struct tm tm{};
+  ASSERT_TRUE(clockDisplay::localTime(tm));
+  EXPECT_EQ(tm.tm_year + 1900, 2027);
+  EXPECT_EQ(tm.tm_mon + 1, 1);
+  EXPECT_EQ(tm.tm_mday, 15);
+}
+
+// The span survives deep sleep and a restart, so a time SNTP gave this power-on keeps the hour shown.
+TEST_F(ClockDisplayTest, HourStaysShownAcrossAWakeInTheSamePowerOn) {
+  sntpSet(JAN_15_2027_0800_UTC);
+  timeSource::begin();  // a deep-sleep wake: the record is kept
   EXPECT_TRUE(clockDisplay::shown());
   char buf[12];
   ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
   EXPECT_STREQ(buf, "08:00");
+}
+
+TEST_F(ClockDisplayTest, HourHidesAfterAPowerLoss) {
+  sntpSet(JAN_15_2027_0800_UTC);
+  powerLoss();
+  ASSERT_EQ(timeState::now().state, State::Estimated);
+  EXPECT_FALSE(clockDisplay::shown());
+  EXPECT_TRUE(clockDisplay::dateShown());
 }
 
 TEST_F(ClockDisplayTest, TrustedNoChipFormatsBothClockFormats) {
