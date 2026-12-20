@@ -5,6 +5,7 @@
 #include <string>
 
 #include "FakeState.h"
+#include "readingstats/ui/DateNote.h"
 #include "readingstats/ui/SleepStyleBand.h"
 #include "readingstats/ui/SleepStyleFull.h"
 
@@ -110,6 +111,35 @@ TEST_F(SleepDaysTest, BandWithoutAClockShowsNoDayFigures) {
   EXPECT_STREQ("", band.dateLine);
   EXPECT_EQ(0, band.cellCount);
   EXPECT_STREQ(tr(STR_SLEEPING), band.message);
+}
+
+// Band by time state: an estimate shows today and the streak with its note; never synced shows only the book
+// percent with the never-synced note; trusted has no note.
+TEST_F(SleepDaysTest, BandNoteFollowsTheTimeState) {
+  using timeState::State;
+  const auto summary = sampleSummary();
+  for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
+    const bool known = readingstats::datesKnown(state);
+    auto scratch = std::make_unique<FullPage>();
+    readingstats::SleepBand band;
+    readingstats::fillSleepBand(*summary, known, known ? kToday : StatsMath::NO_DAY, true, 40, *scratch, band, nullptr,
+                                readingstats::dateNote(state));
+    EXPECT_EQ(known ? 3 : 1, band.cellCount) << static_cast<int>(state);  // today, streak, book percent
+    EXPECT_EQ(nullptr, band.message) << static_cast<int>(state);
+    if (state == State::Trusted) EXPECT_EQ(nullptr, band.note);
+    if (state == State::Estimated) EXPECT_STREQ("Estimated until Wi-Fi sync", band.note);
+    if (state == State::NeverSynced) EXPECT_STREQ(tr(STR_RS_NEVER_SYNCED_NOTE), band.note);
+  }
+}
+
+TEST_F(SleepDaysTest, BandWithoutImageDropsTheNote) {
+  const auto summary = sampleSummary();
+  auto scratch = std::make_unique<FullPage>();
+  readingstats::SleepBand band;
+  readingstats::fillSleepBand(*summary, true, kToday, true, 40, *scratch, band, nullptr, tr(STR_RS_ESTIMATED_NOTE));
+  ASSERT_NE(nullptr, band.note);
+  readingstats::setSleepBandNoImage(band, readingstats::SleepBandImage::Cover);
+  EXPECT_EQ(nullptr, band.note);
 }
 
 TEST_F(SleepDaysTest, UndatedPageIsUntouched) {

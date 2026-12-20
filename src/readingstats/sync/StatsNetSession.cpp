@@ -62,7 +62,8 @@ bool joinWifi() {
 }
 }  // namespace
 
-StatsPull::State StatsNetSession::refresh([[maybe_unused]] GfxRenderer& renderer) {
+StatsPull::State StatsNetSession::refresh([[maybe_unused]] GfxRenderer& renderer, const dating::NoticeFn notice,
+                                          void* const noticeContext) {
   const StatsPull::State gate = StatsPull::precheck();
   if (gate != StatsPull::State::OK) return gate;
 
@@ -72,6 +73,9 @@ StatsPull::State StatsNetSession::refresh([[maybe_unused]] GfxRenderer& renderer
     WiFi.mode(WIFI_OFF);
     return StatsPull::State::FAILED;
   }
+
+  // Before the power-save guard, the render lock and the loan: it waits and uses the SD card.
+  (void)dating::dateBeforeUpload(notice, noticeContext);
 
   StatsPull::State state;
   {

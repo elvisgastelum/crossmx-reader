@@ -2,12 +2,13 @@
 #include "BookStatsActivity.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
 
+#include "DateNote.h"
 #include "MappedInputManager.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 
 namespace rsf = readingstats::finished;
@@ -73,11 +74,13 @@ void BookStatsActivity::fillView(const StatsMerge::MergedBook* book, const Stats
   if (book == nullptr) {
     view.setStateMessage(error);
   } else {
-    StatsMerge::buildBookStats(*book, halClock.isAvailable(), content);
+    const localStats::Today today = localStats::today();
+    StatsMerge::buildBookStats(*book, readingstats::datesKnown(today.state), content);
     char title[readingstats::PagedStatsView::kLabelBytes];  // cut here with "…", not silently by the view
     rsf::copyTitle(title, sizeof(title), book->book.title, book->book.doc);
     view.addHeading(title);
     view.addNote(StatsMerge::scopeText(scope));
+    if (const char* note = readingstats::dateNote(today.state)) view.addNote(note);
     for (uint8_t i = 0; i < content.count; i++) {
       const rsf::StatRow& row = content.rows[i];
       if (row.valueBelow) {

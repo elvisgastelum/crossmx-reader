@@ -9,6 +9,7 @@
 #include <cstring>
 #include <memory>
 
+#include "DateNote.h"
 #include "FinishedBooksRows.h"
 #include "PagedStatsView.h"
 #include "activities/Activity.h"
@@ -149,9 +150,11 @@ struct AllDevicesData {
   const statsParsers::Summary* summary = nullptr;
   const statsParsers::Overview* overview = nullptr;
   FinishedCounts finished;
-  int32_t today = StatsMath::NO_DAY;  // StatsMath::today()
-  bool hasThisDevice = false;         // the local summary loaded
-  uint32_t thisDeviceSeconds = 0;     // local total reading time
+  int32_t today = StatsMath::NO_DAY;  // localStats::today().day
+  // localStats::today().state. Trusted by default: no note.
+  timeState::State dateState = timeState::State::Trusted;
+  bool hasThisDevice = false;      // the local summary loaded
+  uint32_t thisDeviceSeconds = 0;  // local total reading time
   // This device's local stats plus every other device's snapshot; nullptr when not built.
   const StatsSource::View* source = nullptr;
   UploadState::LastUpload lastUpload;  // this device's last stats upload
@@ -168,10 +171,10 @@ struct AllDevicesContent {
 // account-wide figures. Day figures and totals come from StatsSource (this device's
 // local log plus each other device's snapshot) when it covers all devices, else from
 // the server's account figures. Server day figures (Today, This Week, streaks) show
-// on every board, so the X4 without a clock gets them too. With a set clock, a
-// cached overview from another day shows "--" for Today, This Week and Current
-// Streak: Sync brings them up to date. Without an overview, the streaks come
-// from the summary.
+// on every board. When the date is known, a cached overview from another day shows
+// "--" for Today, This Week and Current Streak: Sync brings them up to date. Never
+// synced, those three show "--" too. Without an overview, the streaks come from the
+// summary. A note says when the date is estimated or not known yet.
 template <typename View>
 void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& content) {
   const statsParsers::Summary* summary = data.summary;
@@ -184,6 +187,9 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
   }
 
   if (const char* note = stateText(data.state)) view.addNote(note);
+  if (const char* note = dateNote(data.dateState)) view.addNote(note);
+  // The overview's day figures are as old as the date is unknown: dashes while never synced.
+  const bool noDate = !datesKnown(data.dateState);
   const StatsSource::View* src =
       data.source != nullptr && data.source->scope == StatsSource::Scope::ALL_DEVICES ? data.source : nullptr;
 
@@ -222,14 +228,14 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
     view.addRow(tr(STR_RS_CURRENT_STREAK), days(src->days.currentStreak));
     view.addRow(tr(STR_RS_LONGEST_STREAK), days(src->days.longestStreak));
   } else if (overview != nullptr) {
-    const bool stale = data.today != StatsMath::NO_DAY && overview->anchorDay != data.today;
+    const bool stale = noDate || (data.today != StatsMath::NO_DAY && overview->anchorDay != data.today);
     view.addRow(tr(STR_RS_TODAY), stale ? "--" : duration(overview->todaySeconds));
     view.addRow(tr(STR_RS_THIS_WEEK), stale ? "--" : duration(overview->weekSeconds));
     view.addRow(tr(STR_RS_CURRENT_STREAK), stale ? "--" : days(overview->currentStreak));
     view.addRow(tr(STR_RS_LONGEST_STREAK), days(overview->longestStreak));
   } else if (summary != nullptr) {
     // The overview GET failed: the summary still has both streaks (streak is the longest).
-    const bool stale = data.today != StatsMath::NO_DAY && summary->anchorDay != data.today;
+    const bool stale = noDate || (data.today != StatsMath::NO_DAY && summary->anchorDay != data.today);
     view.addRow(tr(STR_RS_CURRENT_STREAK), stale ? "--" : days(summary->currentStreak));
     view.addRow(tr(STR_RS_LONGEST_STREAK), days(summary->streak));
   }
@@ -251,7 +257,7 @@ void fillAllDevices(View& view, const AllDevicesData& data, AllDevicesContent& c
   view.addRow(tr(STR_RS_BOOKS_FINISHED), data.finished.known ? number(data.finished.total) : "--");
   view.addRow(tr(STR_RS_FINISHED_THIS_YEAR), data.finished.thisYearKnown ? number(data.finished.thisYear) : "--");
 
-  // Page items: 3 notes, 4 day rows, 7 totals, 3 devices = 17 of PagedStatsView::kMaxItems.
+  // Page items: 4 notes, 4 day rows, 7 totals, 3 devices = 18 of PagedStatsView::kMaxItems.
   view.addHeading(tr(STR_RS_DEVICES));
   view.addRow(tr(STR_RS_SCOPE_THIS_DEVICE), data.hasThisDevice ? duration(data.thisDeviceSeconds) : "--");
   // The source sums local plus every other device, so the others are the difference.

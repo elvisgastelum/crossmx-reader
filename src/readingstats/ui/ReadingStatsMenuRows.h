@@ -8,15 +8,12 @@ namespace readingstats {
 // Rows of the Reading Statistics menu, in display order.
 enum class MenuRow : uint8_t { ThisDevice, AllDevices, Rhythm, FinishedBooks, Count };
 
-// Without a clock chip Rhythm has nothing to show, so the menu leaves it out.
-constexpr int menuRowCount(const bool hasClockChip) {
-  return static_cast<int>(MenuRow::Count) - (hasClockChip ? 0 : 1);
-}
+// Every board lists every row: Rhythm explains itself while the time is not known.
+constexpr int menuRowCount() { return static_cast<int>(MenuRow::Count); }
 
 // The row shown at a list position, or Count when the position is outside the list.
-constexpr MenuRow menuRowAt(int position, const bool hasClockChip) {
-  if (position < 0 || position >= menuRowCount(hasClockChip)) return MenuRow::Count;
-  if (!hasClockChip && position >= static_cast<int>(MenuRow::Rhythm)) ++position;
+constexpr MenuRow menuRowAt(const int position) {
+  if (position < 0 || position >= menuRowCount()) return MenuRow::Count;
   return static_cast<MenuRow>(position);
 }
 

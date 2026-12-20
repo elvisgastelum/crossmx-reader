@@ -133,8 +133,8 @@ more than the recorded string bytes plus 512 bytes (plan decision 37).
   built with the same env name (`default` or `x4pro`); the upstream tree has no
   `platformio.fork.ini`, so its env is plain upstream.
 - **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 11,862 B gives a limit of
-  12,374 B.
+  `src/readingstats/hooks/i18n.md`. For example, 14,194 B gives a limit of
+  14,706 B.
   Keep that line a list item: the hook checker reads every table in
   `src/readingstats/hooks/*.md` as hook rows.
 - **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,
@@ -175,3 +175,48 @@ scripts/upstream_merge_check.sh merge --only develop --skip-builds   # quick mer
 so the script warns when one exists. `merge` tests the committed `HEAD`;
 uncommitted changes are not included. A `board` run builds up to three firmware
 images; each takes a few minutes.
+
+## Fork fixes to upstream code
+
+A few fixes and small additions change upstream code in place, with no crossmx flag and no hook,
+because the code lives in `lib/` and cannot see the fork flag. They are never
+sent upstream. `scripts/check_crossmx_hooks.sh` still passes; the fix adds no
+hook.
+
+| Fix | Where | Effect |
+| --- | --- | --- |
+| `trustedtime::syncNow()` false failure | `lib/TrustedTime/TrustedTime.cpp` | Returns true after a good SNTP sync. |
+| `HalClock::setUtc()` added | `lib/hal/HalClock.h`, `lib/hal/HalClock.cpp` | Writes the RTC chip with no blocking NTP wait. |
+
+`syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
+The pinned framework returns `COMPLETED` once and then sets the status back to
+`RESET` (esp-idf v5.5.5, `components/lwip/apps/sntp/sntp.c:82-95`; the pinned
+platform is in `platformio.ini`), so the second read saw `RESET` and the call
+reported failure after a successful sync. It now reads the status once per
+loop pass and keeps that result.
+
+User-visible effect: the protected-book loan time sync in
+`src/activities/reader/EpubReaderActivity.cpp` (the `syncNow(5000)` call near
+line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
+
+Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
+`COMPLETED` once and then `RESET`.
+
+### `HalClock::setUtc()`
+
+`HalClock::syncFromNTP()` only writes the chip after a blocking SNTP wait of up
+to about 5 s. `setUtc(time_t)` writes a UTC epoch to the chip and nothing else,
+so a caller that already holds a trusted time can repair an unset chip without
+that wait. Unflagged and unused in `lib/` itself; it adds no crossmx hook.
+
+Caller contract:
+
+- Chip only: it returns false when no chip is present, the epoch is outside
+  2000-01-01 to 2099-12-31 UTC, or the write fails. Nothing is written for the
+  first two, and `HalClock` keeps its state in all three. It has no `time()`
+  fallback and does not move the system clock.
+- It never starts SNTP and never waits for Wi-Fi.
+- Call it from the main task: the write uses the I2C bus.
+- On success it drops the read cache, so the next read comes from the chip.
+
+Test: `test/reading_stats/halclock_set_utc/`.

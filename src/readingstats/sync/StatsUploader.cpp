@@ -2,7 +2,6 @@
 
 #include "StatsUploader.h"
 
-#include <HalClock.h>
 #include <Logging.h>
 #include <Memory.h>
 
@@ -17,6 +16,7 @@
 #include "readingstats/SessionLogReader.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMath.h"
+#include "readingstats/time/TimeState.h"
 #include "sync/ReadingSessionLog.h"
 #include "sync/SyncRequest.h"
 
@@ -472,16 +472,23 @@ StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClien
   return run(sync, client, today, 0);
 }
 
+namespace {
+// Today from the time state: trusted or estimated, so an estimated day is sent too. NO_DAY while never synced.
+// The day of the date epoch, as the stats screens read it: the manual time, else a chip that counts as a date.
+int32_t todayNow() {
+  int64_t epoch = 0;
+  return timeState::dateEpoch(epoch) ? StatsMath::today(epoch) : StatsMath::NO_DAY;
+}
+}  // namespace
+
 StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClient& client) {
-  return upload(sync, client, StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow()));
+  return upload(sync, client, todayNow());
 }
 
 void StatsUploader::uploadAfterSessions(SyncRequest& sync) {
   StatsSyncClient client(sync, true, StatsSyncClient::Mode::SLEEP);
   // SLEEP skips marked endpoints, so their snapshots are not built either.
-  [[maybe_unused]] const Outcome outcome =
-      run(sync, client, StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow()),
-          StatsSyncClient::Unsupported::load());
+  [[maybe_unused]] const Outcome outcome = run(sync, client, todayNow(), StatsSyncClient::Unsupported::load());
   LOG_INF("RSU", "Stats upload after sessions: outcome=%d", static_cast<int>(outcome));
 }
 

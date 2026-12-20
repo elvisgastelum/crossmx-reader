@@ -14,6 +14,10 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/time/ManualClock.h"
+#include "readingstats/ui/ClockSync.h"
+#endif
 
 void ClockSyncActivity::onEnter() {
   Activity::onEnter();
@@ -63,6 +67,14 @@ void ClockSyncActivity::runSync() {
     requestUpdate();
     return;
   }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (!halClock.isAvailable() || !manualClock::chipSyncAllowed()) {
+    state = clockSync::runWithoutChip(renderer, syncedTime, sizeof(syncedTime)) ? SUCCESS : FAILED;
+    requestUpdate();
+    return;
+  }
+#endif
 
   const bool ok = halClock.syncFromNTP();
   if (!ok) {

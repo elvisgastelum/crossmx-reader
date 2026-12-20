@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "BarChart.h"
+#include "DateNote.h"
 #include "PagedStatsView.h"
 #include "activities/Activity.h"
 #include "readingstats/DateFormat.h"
@@ -38,11 +39,11 @@ constexpr StrId kThisDeviceWeekdays[7] = {StrId::STR_RS_WEEKDAY_1, StrId::STR_RS
 // Fills a PagedStatsView (or a test double with the same add calls) with the
 // This Device figures from the stats cache. Rows that need today's date
 // (Today, 7-Day Avg, Reading Streak and the Last 7 Days chart) appear only when
-// the board has a clock chip and the clock reads a date.
-// hasClockChip: halClock.isAvailable(). today: StatsMath::localDay() of now, or
-// NO_DAY. Formats every text here, once, so a repaint never formats or allocates.
+// the time is known. A note says when the date is estimated or not known yet.
+// state and today: localStats::today(). Formats every text here, once, so a
+// repaint never formats or allocates.
 template <typename View>
-void fillThisDevice(View& view, const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today,
+void fillThisDevice(View& view, const StatsCache::Summary& summary, const timeState::State state, const int32_t today,
                     ThisDeviceContent& content) {
   const StatsMath::Totals totals = summary.totals();
   if (totals.sessions == 0) {
@@ -62,7 +63,7 @@ void fillThisDevice(View& view, const StatsCache::Summary& summary, const bool h
   };
 
   StatsMath::ScreenDays days;
-  const bool dated = summary.screenDays(hasClockChip, today, days);
+  const bool dated = summary.screenDays(datesKnown(state), today, days);
   if (dated) {
     view.addRow(tr(STR_RS_TODAY), duration(days.todaySeconds));
     view.addRow(tr(STR_RS_AVG_7_DAY), duration(days.sevenDayAvgSeconds));
@@ -70,10 +71,7 @@ void fillThisDevice(View& view, const StatsCache::Summary& summary, const bool h
     view.addRow(tr(STR_RS_READING_STREAK), value);
   }
   view.addRow(tr(STR_RS_TOTAL_TIME), duration(totals.seconds));
-  // A clock chip that has no date yet, or older sessions logged without one.
-  if (hasClockChip ? today == StatsMath::NO_DAY : totals.undatedSessions > 0) {
-    view.addNote(tr(STR_RS_CLOCK_NOT_SET));
-  }
+  if (const char* note = dateNote(state)) view.addNote(note);
 
   if (dated) {
     for (size_t i = 0; i < StatsMath::RECENT_DAYS; i++) {
@@ -125,7 +123,7 @@ void fillThisDevice(View& view, const StatsCache::Summary& summary, const bool h
 }  // namespace readingstats
 
 // Reading stats for this device: totals on every board, day figures and the
-// Last 7 Days chart only with a set clock.
+// Last 7 Days chart once the time is known.
 class ThisDeviceActivity final : public Activity {
  public:
   // nullptr when out of memory.

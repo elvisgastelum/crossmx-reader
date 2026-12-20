@@ -9,12 +9,15 @@ keeps its values 0..8.
 
 | File | Line | Why |
 | --- | --- | --- |
+| src/activities/boot_sleep/SleepActivity.h | 14 | Declares the redraw of the stats page after Sync On Sleep dated sessions (IRS-15). |
+| src/activities/boot_sleep/SleepActivity.h | 32 | Declares the stats page drawing shared by `onEnter` and the redraw (IRS-15). |
 | src/activities/boot_sleep/SleepActivity.cpp | 35 | Includes the sleep-stats style, the Full stats page and the band styles. |
 | src/activities/boot_sleep/SleepActivity.cpp | 801 | Draws the chosen stats page instead of the Sleep Screen mode; Off keeps the upstream mode. |
-| src/activities/boot_sleep/SleepActivity.cpp | 914 | Custom + band: without a custom image, only cleans to white so the band page follows. |
-| src/activities/boot_sleep/SleepActivity.cpp | 979 | Band styles: draw the band into the B/W image frame before any refresh. |
-| src/activities/boot_sleep/SleepActivity.cpp | 1037 | Band styles: keep the band black and white in each gray-plane pass. |
-| src/activities/boot_sleep/SleepActivity.cpp | 1170 | Cover + band: without a cover, only cleans to white so the band page follows. |
+| src/activities/boot_sleep/SleepActivity.cpp | 825 | The stats page drawing, shared by `onEnter` and the redraw after Sync On Sleep dated sessions (IRS-15). |
+| src/activities/boot_sleep/SleepActivity.cpp | 927 | Custom + band: without a custom image, only cleans to white so the band page follows. |
+| src/activities/boot_sleep/SleepActivity.cpp | 992 | Band styles: draw the band into the B/W image frame before any refresh. |
+| src/activities/boot_sleep/SleepActivity.cpp | 1050 | Band styles: keep the band black and white in each gray-plane pass. |
+| src/activities/boot_sleep/SleepActivity.cpp | 1183 | Cover + band: without a cover, only cleans to white so the band page follows. |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
@@ -28,6 +31,20 @@ the upstream modes, the page is drawn after a clean to white
 (`renderBlankSleepScreen`), so the previous page does not ghost through.
 
 A new style adds its `case` to the hook's `switch`.
+
+## Redraw after Sync On Sleep (IRS-15)
+
+Sync On Sleep runs after the sleep screen is drawn, and dates the held
+sessions first, so the page can show figures from before the dating. When
+dating moved sessions into the log (`dating::Result::published`),
+`enterDeepSleep` draws the stats page once more, after `syncBookOnSleep`
+returned and Wi-Fi is off, so after every `FrameBufferLoan` scope on every board (a loan hands
+back a white buffer, so the whole page is drawn). It builds a `SleepActivity`
+on the stack and calls `redrawStatsSleepScreen()` under the render lock: the
+same drawing as `onEnter`, without the popup. `SleepStats::redrawAfterDating`
+decides it: never when nothing moved, never for Quick Resume (chosen, or after a
+timeout), and never for a mode or style that shows no stats page. It costs a
+clean refresh and a page refresh, only on those sleeps.
 
 ## Cover + band and Custom + band
 
@@ -54,8 +71,12 @@ these hooks add it:
 Custom + band needs no book: without one the band shows today and the streak,
 with no book percent. Without an open book Cover + band does not try the cover:
 the screen is cleaned to white and the band says `STR_RS_SLEEP_NO_BOOK`.
-Without a clock the band hides today and the streak and shows only the book
-percent; with no figure at all it shows `STR_SLEEPING`. The transparent Sleep
+Today and the streak need a known time, on every board: trusted, or estimated
+from the restored last-known time (IRS-14). While the time is estimated, the
+Full page and the band add one line, `STR_RS_ESTIMATED_NOTE`. Never synced,
+they hide today and the streak, show only the book percent and add
+`STR_RS_NEVER_SYNCED_NOTE`; with no figure at all the band shows
+`STR_SLEEPING`. The transparent Sleep
 Screen modes return before the hook, so the band never meets the overlay gray
 passes. The band covers the bottom of the image: the image keeps upstream's
 placement.

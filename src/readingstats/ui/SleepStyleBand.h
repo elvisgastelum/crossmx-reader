@@ -34,12 +34,14 @@ struct SleepBand {
   uint8_t cellCount = 0;  // today, streak, book %
   // Shown alone instead of the date and cells: no book, no image, or nothing to show.
   const char* message = nullptr;
+  // One line under the cells for an estimated or unknown date; nullptr for none.
+  const char* note = nullptr;
 };
 
 // What the band is drawn over.
 enum class SleepBandImage : uint8_t { Cover, Custom };
 
-// Fills band from the stats cache. hasClockChip and today as in fillFullPage().
+// Fills band from the stats cache. hasClockChip, today and note as in fillFullPage().
 // showFigures: false shows only STR_RS_SLEEP_NO_BOOK (Cover + band without an
 // open book); the custom image needs no book. bookProgress: 0-100, or -1 when
 // unknown or no book is open. scratch holds the Full page figures the band reuses.
@@ -47,7 +49,7 @@ enum class SleepBandImage : uint8_t { Cover, Custom };
 // the Full page; nullptr keeps this device's figures from summary.
 inline void fillSleepBand(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today,
                           const bool showFigures, const int bookProgress, SleepStats::FullPage& scratch,
-                          SleepBand& band, const StatsMath::ScreenDays* days = nullptr) {
+                          SleepBand& band, const StatsMath::ScreenDays* days = nullptr, const char* note = nullptr) {
   band = SleepBand{};
   if (!showFigures) {
     band.message = tr(STR_RS_SLEEP_NO_BOOK);
@@ -73,6 +75,7 @@ inline void fillSleepBand(const StatsCache::Summary& summary, const bool hasCloc
              bookProgress > 100 ? 100 : bookProgress);
     band.cells[band.cellCount++].label = tr(STR_RS_OF_THIS_BOOK);
   }
+  band.note = note;
   if (band.cellCount == 0) band.message = tr(STR_SLEEPING);
 }
 
@@ -80,6 +83,7 @@ inline void fillSleepBand(const StatsCache::Summary& summary, const bool hasCloc
 inline void setSleepBandNoImage(SleepBand& band, const SleepBandImage image) {
   band.dateLine[0] = '\0';
   band.cellCount = 0;
+  band.note = nullptr;
   band.message = image == SleepBandImage::Cover ? tr(STR_RS_SLEEP_NO_COVER) : tr(STR_RS_SLEEP_NO_IMAGE);
 }
 

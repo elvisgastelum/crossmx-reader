@@ -64,6 +64,7 @@ bool SessionLogReader::open(const size_t offset) {
   close();
   skipped_ = 0;
   restarted_ = false;
+  failed_ = false;
   size_ = 0;
   offset_ = 0;
   line_ = makeUniqueNoThrow<char[]>(MAX_LINE + 1);
@@ -104,6 +105,7 @@ bool SessionLogReader::readLine() {
   bool overlong = false;
   while (file_.seek(next)) {
     const int got = file_.read(line, MAX_LINE);
+    if (got < 0) failed_ = true;
     if (got <= 0) return false;
     if (const void* newline = memchr(line, '\n', got)) {
       const size_t length = static_cast<const char*>(newline) - line;
@@ -115,6 +117,7 @@ bool SessionLogReader::readLine() {
     overlong = true;
     next += got;
   }
+  failed_ = true;
   return false;
 }
 

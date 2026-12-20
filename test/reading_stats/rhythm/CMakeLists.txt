@@ -1,7 +1,8 @@
 rs_add_test(ReadingStatsRhythmTest
   SOURCES RhythmModelTest.cpp
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
-  INCLUDES ${REPO_ROOT}/src/readingstats/ui ${REPO_ROOT}/src/readingstats)
+  INCLUDES ${REPO_ROOT}/src/readingstats/ui ${REPO_ROOT}/src/readingstats
+  LIBS rs_i18n)
 
 # Measures real built-in fonts with EpdFont, like ReadingStatsMenuLabelFitTest.
 rs_add_test(ReadingStatsRhythmLabelFitTest

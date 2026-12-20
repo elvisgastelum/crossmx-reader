@@ -1,5 +1,8 @@
 #pragma once
 #include "activities/UiListActivity.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/ui/ClockSetModel.h"
+#endif
 
 // Clock configuration under System settings: timezone, 12/24-hour format,
 // home-header display, and manual NTP sync. Only reachable when
@@ -8,7 +11,11 @@ class ClockSettingsActivity final : public UiListActivity {
  public:
   explicit ClockSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
+#if CROSSMX_READING_STATS               // crossmx: reading-stats
+  static constexpr int ITEM_COUNT = 7;  // upstream rows, then Set Time and Set Date (IRS-20)
+#else
   static constexpr int ITEM_COUNT = 5;
+#endif
 
   void onEnter() override;
 
@@ -23,4 +30,11 @@ class ClockSettingsActivity final : public UiListActivity {
   // pointer stays valid across the frame. Fits "HH:MM PM" + NUL.
   char syncTime_[9] = {0};
   freeink::ui::ListItem rowItems_[ITEM_COUNT]{};
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // The note line: what the last manual set did, else the last Wi-Fi check. Read on enter and when a set screen
+  // returns, never on every render.
+  void refreshCheckNote();
+  clockSet::Applied applied_{};
+  char note_[96] = {0};
+#endif
 };

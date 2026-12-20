@@ -65,6 +65,8 @@ class SessionLogReader {
   bool restarted() const { return restarted_; }
   // Lines skipped as bad since open().
   size_t skippedLines() const { return skipped_; }
+  // A read or seek failed since open(): next() then stopped before the end of the log.
+  bool failed() const { return failed_; }
 
  private:
   bool readLine();
@@ -75,6 +77,7 @@ class SessionLogReader {
   size_t size_ = 0;
   size_t skipped_ = 0;
   bool restarted_ = false;
+  bool failed_ = false;
 };
 
 #endif

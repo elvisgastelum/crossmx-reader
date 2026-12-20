@@ -2,12 +2,11 @@
 #include "ThisDeviceActivity.h"
 
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <I18n.h>
 #include <Memory.h>
 
 #include "MappedInputManager.h"
-#include "sync/ReadingSessionLog.h"
+#include "readingstats/LocalStats.h"
 
 std::unique_ptr<Activity> ThisDeviceActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput) {
   return makeUniqueNoThrow<ThisDeviceActivity>(renderer, mappedInput);
@@ -20,7 +19,7 @@ void ThisDeviceActivity::onEnter() {
   // Summary is about 4.5 KB: on the heap, freed before the screen shows.
   std::unique_ptr<StatsCache::Summary> summary;
   if (updated) summary = makeUniqueNoThrow<StatsCache::Summary>();
-  const bool loaded = summary && StatsCache::load(*summary);
+  const bool loaded = summary && localStats::load(*summary);
   {
     RenderLock lock;
     view.clear();
@@ -29,8 +28,8 @@ void ThisDeviceActivity::onEnter() {
     } else if (!loaded) {
       view.setStateMessage(tr(STR_FILE_OPEN_FAILED));
     } else {
-      readingstats::fillThisDevice(view, *summary, halClock.isAvailable(),
-                                   StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow()), content);
+      const localStats::Today today = localStats::today();
+      readingstats::fillThisDevice(view, *summary, today.state, today.day, content);
     }
   }
   requestUpdate();

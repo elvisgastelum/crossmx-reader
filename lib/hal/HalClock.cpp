@@ -26,6 +26,24 @@ time_t epochFromUtc(const Rtc::DateTime& dt) {
   const long days = static_cast<long>(era) * 146097L + static_cast<long>(doe) - 719468L;
   return static_cast<time_t>(days) * 86400 + dt.hour * 3600L + dt.minute * 60L + dt.second;
 }
+
+// The RTC chip's calendar runs 2000-01-01 to 2099-12-31 UTC.
+constexpr time_t CHIP_MIN_EPOCH = 946684800;
+constexpr time_t CHIP_END_EPOCH = 4102444800;
+
+Rtc::DateTime chipDateFromUtc(const time_t utc) {
+  struct tm timeinfo;
+  gmtime_r(&utc, &timeinfo);
+  Rtc::DateTime dt;
+  dt.year = static_cast<uint16_t>(timeinfo.tm_year + 1900);
+  dt.month = static_cast<uint8_t>(timeinfo.tm_mon + 1);
+  dt.day = static_cast<uint8_t>(timeinfo.tm_mday);
+  dt.hour = static_cast<uint8_t>(timeinfo.tm_hour);
+  dt.minute = static_cast<uint8_t>(timeinfo.tm_min);
+  dt.second = static_cast<uint8_t>(timeinfo.tm_sec);
+  dt.weekday = static_cast<uint8_t>(timeinfo.tm_wday);
+  return dt;
+}
 }  // namespace
 
 void HalClock::setTimezone(const char* posixTz) {
@@ -135,4 +153,16 @@ bool HalClock::syncFromNTP() {
   LOG_ERR("CLK", "NTP sync timed out");
   setTimezone(savedTz);
   return false;
+}
+
+bool HalClock::setUtc(const time_t utc) {
+  if (!_available || utc < CHIP_MIN_EPOCH || utc >= CHIP_END_EPOCH) return false;
+
+  const Rtc::DateTime dt = chipDateFromUtc(utc);
+  if (!_sdkRtc.set(dt)) return false;
+  _cachedUtc = epochFromUtc(dt);
+  _hasCachedTime = true;
+  _lastReadMs = millis();  // the chip now holds this reading
+  _lastPollMs = 0;         // the next read polls the chip
+  return true;
 }

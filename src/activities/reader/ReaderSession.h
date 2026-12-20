@@ -2,6 +2,10 @@
 
 #include <cstdint>
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/session/SessionStamp.h"
+#endif
+
 // Fixed-scalar active-reading summary. The owner reports turn outcomes before
 // render and completed pages after render; no allocation or I/O occurs here.
 class ReaderSession {
@@ -41,8 +45,15 @@ class ReaderSession {
   // A run of turns applied before one render: tracks activity like noteTurn
   // and adds one page per successful forward turn.
   void noteTurns(bool forward, int succeededTurns);
+  // The span and step generation of the stamp the next onRenderComplete carries. The session start takes
+  // the tag of its anchor, as it takes the anchor's time.
+  void setNextTag(const sessionStamp::Tag& tag) { nextTag = tag; }
+  const sessionStamp::Tag& startTag() const { return startTagValue; }
 
  private:
   uint16_t forwardPageCount = 0;
+  sessionStamp::Tag nextTag;
+  sessionStamp::Tag anchorTag;
+  sessionStamp::Tag startTagValue;
 #endif
 };

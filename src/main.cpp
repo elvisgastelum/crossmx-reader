@@ -59,6 +59,17 @@
 #include "fontIds.h"
 #include "network/CrossPointWebServer.h"
 #include "platform/UsbSerialJtagHandoff.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "activities/boot_sleep/SleepActivity.h"
+#include "readingstats/SleepStats.h"
+#include "readingstats/dating/UploadDating.h"
+#include "readingstats/session/SessionEvent.h"
+#include "readingstats/time/ChipRepair.h"
+#include "readingstats/time/DeviceTime.h"
+#include "readingstats/time/ManualClock.h"
+#include "readingstats/time/TimeSource.h"
+#include "sync/ReadingSessionLog.h"
+#endif
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -520,6 +531,11 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
   if (joinWifiForSleep(true)) pluginevents::drain(&renderer, 4, SLEEP_DRAIN_LIMITS);
 }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+// Sessions that Sync On Sleep moved from held into the log this sleep: the stats sleep page is drawn again.
+static uint16_t sleepDatedSessions = 0;
+#endif
+
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
 // screen is up, so the reader's memory is free and nothing is drawn afterwards.
 static void syncBookOnSleep(const bool allowNetwork) {
@@ -536,6 +552,14 @@ static void syncBookOnSleep(const bool allowNetwork) {
   }
 #endif
   if (!joinWifiForSleep(false)) return;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Network time (up to 10 s), then date and append the held sessions, before TLS and the loan. The plugin
+  // events of the sessions just dated are delivered now, while Wi-Fi is up and without toasts: the drain of
+  // this sleep ran before their dating.
+  const dating::Result dated = dating::dateBeforeUpload().result;
+  sleepDatedSessions = dated.published;
+  if (dated.announced > 0) pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
+#endif
   {
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
@@ -628,6 +652,9 @@ void enterDeepSleep(bool fromTimeout = false) {
     Storage.remove(SLEEP_FRAME_FILE);
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  sleepDatedSessions = 0;
+#endif
   syncBookOnSleep(bluetoothStopped);
 
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.
@@ -636,6 +663,16 @@ void enterDeepSleep(bool fromTimeout = false) {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
   }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // After every loan of the sleep sync (each hands back a white buffer), so the whole page is drawn again,
+  // and after the Wi-Fi teardown, so the page and cover buffers do not compete with the Wi-Fi heap.
+  if (readingstats::SleepStats::redrawAfterDating(sleepDatedSessions, isQuickResumeSleep, SETTINGS.sleepScreen,
+                                                  readingstats::SleepStats::load())) {
+    RenderLock lock;
+    SleepActivity(renderer, mappedInputManager, fromTimeout).redrawStatsSleepScreen();
+  }
+#endif
 
 #if FREEINK_DEVICE_PICCO
   const bool wakeOnHeldButton = holdSleepWhileUsbPowered();
@@ -822,6 +859,13 @@ void setup() {
   // Restore the monotonic clock floor before anything reads time() (event
   // timestamps, loan-expiry checks).
   trustedtime::init();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // After the floor restore, before SNTP can run: a power-on starts a new span and clears the SNTP step record.
+  timeSource::begin();
+  manualClock::begin();                           // load the NVS record here so the render task never opens NVS
+  dating::setPublished(sessionEvent::emitDated);  // a dated session queues its reader.session event
+  readingSessionLog::setRawDeviceTime(deviceTime::forSystemClockBatch);  // upload device_time from raw time()
+#endif
   bleturner::begin(pageturner::host, SETTINGS.ble);
 
   switch (wakeupReason) {
@@ -1321,6 +1365,15 @@ void loop() {
   if (gpio.wasUsbStateChanged() && !activityManager.isReaderActivity()) {
     activityManager.requestUpdate();
   }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Network time that arrived on any connection dates the held sessions, without waiting for a sync.
+  if (dating::pollBackground(millis()) > 0 && WiFi.status() == WL_CONNECTED) {
+    pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);  // the plugin events of the sessions just dated
+  }
+  chipRepair::poll();   // network time writes a chip that holds no plausible date
+  manualClock::poll();  // stores UNCHECKED for a manual setting lost to a power loss
+#endif
 
   const unsigned long activityStartTime = millis();
   activityManager.loop();

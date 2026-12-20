@@ -132,9 +132,9 @@ void serverOnlyBook(const ServerBook& server, MergedBook& out);
 constexpr uint32_t SERVER_ROW = 0x80000000u;
 
 // makeListRow for a merged book; without known time the detail leaves the time out.
-void makeListRow(const MergedBook& book, uint32_t index, bool hasClockChip, readingstats::finished::ListRow& out);
+void makeListRow(const MergedBook& book, uint32_t index, bool datesKnown, readingstats::finished::ListRow& out);
 // buildBookStats for a merged book, without the rows the merge cannot know.
-void buildBookStats(const MergedBook& book, bool hasClockChip, readingstats::finished::BookStatsRows& out);
+void buildBookStats(const MergedBook& book, bool datesKnown, readingstats::finished::BookStatsRows& out);
 
 }  // namespace StatsMerge
 

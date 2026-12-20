@@ -3,7 +3,6 @@
 
 #include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
-#include <HalClock.h>
 #include <HalDisplay.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -14,9 +13,9 @@
 #include "activities/settings/KOReaderSettingsActivity.h"
 #include "components/CatalogScreens.h"
 #include "components/icons/listIcons.h"
+#include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/sync/StatsNetSession.h"
-#include "sync/ReadingSessionLog.h"
 #include "sync/SyncRequest.h"
 
 namespace fui = freeink::ui;
@@ -55,10 +54,12 @@ void AllDevicesActivity::onSyncEvent(const fui::ActionEvent&, void* user) {
 }
 
 void AllDevicesActivity::load(const StatsPull::State shown) {
-  const int32_t today = StatsMath::today(halClock.isAvailable(), readingSessionLog::clockNow());
+  const localStats::Today now = localStats::today();
+  const int32_t today = now.day;
   readingstats::AllDevicesData data;
   data.state = shown;
   data.today = today;
+  data.dateState = now.state;
   StatsPull::Info info;
   const bool cached = StatsPull::loadInfo(info);
   if (cached) data.syncedAt = info.syncedAt;
@@ -73,7 +74,7 @@ void AllDevicesActivity::load(const StatsPull::State shown) {
   if (StatsCache::update() != StatsCache::UpdateResult::FAILED) {
     auto local = makeUniqueNoThrow<StatsCache::Summary>();
     source = makeUniqueNoThrow<StatsSource::View>();
-    if (local && source && StatsCache::load(*local)) {
+    if (local && source && localStats::load(*local)) {
       data.hasThisDevice = true;
       data.thisDeviceSeconds = local->seconds > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(local->seconds);
       StatsSource::load(*local, today, *source);
@@ -130,7 +131,19 @@ void AllDevicesActivity::refresh() {
   }
   // The progress line must reach the panel before the framebuffer is lent.
   requestUpdateAndWait();
-  const StatsPull::State result = StatsNetSession::refresh(renderer);
+  const StatsPull::State result = StatsNetSession::refresh(
+      renderer,
+      [](void* self, const dating::Notice notice) {
+        auto* const activity = static_cast<AllDevicesActivity*>(self);
+        {
+          RenderLock lock;
+          activity->view.setStateMessage(notice == dating::Notice::GETTING_TIME ? tr(STR_RS_CLOCK_GETTING_TIME)
+                                         : notice == dating::Notice::TIMED_OUT  ? tr(STR_RS_CLOCK_TIME_TIMEOUT)
+                                                                                : tr(STR_RS_SYNCING));
+        }
+        activity->requestUpdateAndWait();
+      },
+      this);
   settingsVisited = false;
   load(result);
   requestUpdate();

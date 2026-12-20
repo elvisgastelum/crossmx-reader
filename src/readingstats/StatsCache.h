@@ -14,16 +14,18 @@
 //
 // File /.crosspoint/reading_stats.bin, written as reading_stats.tmp and then moved
 // over the old file (Storage.replaceFile). Layout, little-endian:
-//   Header, HEADER_SIZE (120) bytes:
+//   Header, HEADER_SIZE (124) bytes:
 //     0 u8 VERSION, 1..3 zero
 //     4 u32 log offset consumed (end of the last complete line read)
 //     8 u32 log size at that read
 //    12 u32 sessions        16 u64 seconds        24 u32 longest session seconds
 //    28 u32 pages           32 u64 paged seconds  40 u32 undated sessions
 //    44 u32 books finished  48 u32 reading days   52 i32 first day
-//    56 i32 last day, 60 u32 run, 64 u32 longest run: streak state in log order
+//    56 i32 newest day, 60 u32 run of kept days ending at it, 64 u32 longest run
+//       (a line dated late, older than the newest day, counts again from the kept days)
 //    68 u32 tod[4]          84 u32 dow[7]
 //   112 u32 book count     116 u16 day count     118 u16 zero
+//   120 u32 timezone rule: tzRule() when the cache was built
 //   Day records, day count x 6 bytes, days ascending: u16 day, u32 seconds.
 //     The newest MAX_DAYS reading days. Every session dated 2000-01-01 to
 //     2099-12-31 (StatsMath::localDay) counts, on every board: the cache never
@@ -38,8 +40,10 @@
 // Days are StatsMath::localDay() numbers; NO_DAY (-1) means none.
 //
 // Rebuild rule: update() starts again from log offset 0 when the file is missing,
-// has another version byte or an inconsistent size, or when the log is now
-// smaller than the stored log size (the log was replaced). Otherwise it reads only
+// has another version byte or an inconsistent size, when the log is now
+// smaller than the stored log size (the log was replaced), or when the timezone
+// rule differs from the stored one. Older firmware sees another version byte and
+// rebuilds its own layout; neither ever reads the held sessions file. Otherwise it reads only
 // the log bytes after the stored offset. Bump VERSION whenever the layout changes
 // or a StatsMath rule stored here changes (localDay, localHour, timeOfDay,
 // weekday, FINISHED_BP).
@@ -50,8 +54,8 @@ namespace StatsCache {
 
 constexpr char PATH[] = "/.crosspoint/reading_stats.bin";
 constexpr char TEMP_PATH[] = "/.crosspoint/reading_stats.tmp";
-constexpr uint8_t VERSION = 1;
-constexpr size_t HEADER_SIZE = 120;
+constexpr uint8_t VERSION = 2;
+constexpr size_t HEADER_SIZE = 124;
 constexpr size_t DAY_RECORD_SIZE = 6;
 constexpr size_t BOOK_RECORD_SIZE = 180;
 // Enough for the 730-day history bitmap, the 12-week calendar and the 7-day chart.
@@ -102,6 +106,7 @@ struct Summary {
   uint16_t dayCount = 0;
   uint16_t days[MAX_DAYS] = {};
   uint32_t daySeconds[MAX_DAYS] = {};
+  uint32_t tzRule = 0;  // tzRule() the cache was built under
 
   // Same meaning as StatsMath::Accumulator::totals(), screenDays() and snapshot()
   // over the whole log, with hasClockChip and today passed the same way.
@@ -129,8 +134,17 @@ enum class UpdateResult : uint8_t { UNCHANGED, UPDATED, REBUILT, FAILED };
 // sidecar records appended after a rebuild starts.
 UpdateResult update();
 
+// FNV-1a hash of the TZ environment rule the process runs under (HalClock::setTimezone).
+uint32_t tzRule();
+
 // Reads the header and day records. False when the file is missing or invalid.
 bool load(Summary& out);
+
+// Adds one session that is not in the log (a held session, see localStats) to a loaded Summary in RAM,
+// by the same rules as a log line. start 0 counts it as undated. Never write such a Summary back:
+// update() loads its own.
+void addOverlay(Summary& summary, int64_t start, uint32_t seconds, int16_t utcOffsetMinutes, bool pagesKnown,
+                uint16_t pages);
 // Book record at index (0 .. bookCount - 1).
 bool readBook(size_t index, Book& out);
 // Book whose doc id matches, in either hex case.

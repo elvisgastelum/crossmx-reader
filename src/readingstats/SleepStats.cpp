@@ -85,8 +85,9 @@ void longDate(char* out, const size_t size, const int32_t day) {
 }  // namespace
 
 void fillFullPage(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today,
-                  const char* bookTitle, const int bookProgress, FullPage& page) {
+                  const char* bookTitle, const int bookProgress, FullPage& page, const char* note) {
   page = FullPage{};
+  page.note = note;
 
   StatsMath::ScreenDays days;
   page.dated = summary.screenDays(hasClockChip, today, days);

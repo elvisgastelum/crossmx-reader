@@ -16,6 +16,10 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/dating/UploadDating.h"
+#include "readingstats/time/ManualClock.h"
+#endif
 #include "util/PluginEvents.h"
 
 namespace fui = freeink::ui;
@@ -537,7 +541,12 @@ void WifiSelectionActivity::checkConnectionStatus() {
     // Sync RTC from NTP on the first successful WiFi connection only. The DS3231
     // drifts ~2 ppm so one sync is enough; users can force a re-sync from
     // Settings > System > Clock > Sync clock now.
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    // A pending manual check reads the chip as it was at the set: chipRepair writes it after the check.
+    if (halClock.isAvailable() && !SETTINGS.clockHasBeenSynced && manualClock::chipSyncAllowed()) {
+#else
     if (halClock.isAvailable() && !SETTINGS.clockHasBeenSynced) {
+#endif
       if (halClock.syncFromNTP()) {
         SETTINGS.clockHasBeenSynced = 1;
         SETTINGS.saveToFile();
@@ -547,6 +556,9 @@ void WifiSelectionActivity::checkConnectionStatus() {
     // Every station join is a chance to snap the loan-clock floor to real
     // time (non-blocking; see TrustedTime).
     trustedtime::startSync();
+#if CROSSMX_READING_STATS         // crossmx: reading-stats
+    dating::requestBackground();  // the main loop dates the held sessions once network time is in
+#endif
 
     // Save this as the last connected network - SD card operations need lock as
     // we use SPI for both
