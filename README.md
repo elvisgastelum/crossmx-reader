@@ -1,4 +1,4 @@
-# crossmx-reader
+# CrossMX Reader
 
 A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). It adds a few features I want on my own Xteink devices. It is meant to stay in sync with upstream CrossPoint: upstream changes are pulled in regularly, and fork changes are kept small and easy to merge.
 
