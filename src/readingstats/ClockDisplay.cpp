@@ -13,7 +13,12 @@ namespace clockDisplay {
 bool shown() {
   // A chip board never needs the time state: no extra chip read on every status bar draw.
   if (halClock.isAvailable()) return true;
-  return shouldShow(false, timeState::now().state);
+  return shouldShowTime(false, timeState::now());
+}
+
+bool dateShown() {
+  if (halClock.isAvailable()) return true;
+  return shouldShowDate(false, timeState::now().state);
 }
 
 namespace {
@@ -33,7 +38,7 @@ bool localTime(struct tm& out) {
     if (!manualClock::chipOverridden()) return halClock.localTime(out);
   }
   const timeState::Info info = timeState::now();
-  if (!shouldShow(false, info.state)) return false;
+  if (!shouldShowDate(false, info.state)) return false;
   const time_t known = static_cast<time_t>(info.knownNow);
   return localtime_r(&known, &out) != nullptr;
 }
@@ -45,6 +50,7 @@ bool formatTime(char* buf, size_t bufSize, bool use12Hour) {
     return halClock.formatTime(buf, bufSize, use12Hour);
   }
   if (bufSize < (use12Hour ? 9u : 6u)) return false;
+  if (!chip && !shouldShowTime(false, timeState::now())) return false;
   if (!localTime(local)) return false;
   if (use12Hour) {
     int hour12 = local.tm_hour % 12;

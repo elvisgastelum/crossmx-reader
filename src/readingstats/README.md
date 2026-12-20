@@ -278,11 +278,15 @@ one.
     Spanish "18 de diciembre de 2026"; other languages in English). The Library
     list header shows the date too, between the time and the battery, when it
     fits. Turn the setting off: neither time nor date. Rotate through all four
-    orientations. On the X4 the clock and the date show once Wi-Fi or a manual
-    set gave the time, also while the date is only estimated, and both stay
-    hidden while the time is never synced; the status bar clock follows the
-    same rule. Failure signs: the date over the time, battery or title; a date
-    with the clock hidden; a clock on the X4 before any time was given.
+    orientations. On the X4 the clock shows once Wi-Fi or a manual set gave
+    the time since the device was last powered on. On battery the X4 is
+    powered off in sleep, so after a wake the time is only the last-known one:
+    the clock hides and the date shows that estimate alone, centered on the
+    clock's baseline, until the next Wi-Fi sync or manual set. With USB power the X4
+    stays in deep sleep and keeps the clock. Both stay hidden while the time is
+    never synced; the status bar clock follows the clock. Failure signs: the
+    date over the time, battery or title; a clock on the X4 before any time
+    was given; the old hour after a battery sleep.
 13. **State files.** Delete `/.crosspoint/reading_stats.bin` and open This
     Device. Expected: the same figures after a slower first load. Never delete
     `reading_stats_upload.bin` on a real account (see State files).

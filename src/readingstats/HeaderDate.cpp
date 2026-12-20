@@ -13,7 +13,8 @@ namespace fui = freeink::ui;
 namespace HeaderDate {
 
 void draw(fui::DrawTarget& target, const fui::Rect& band, const fui::HeaderStatusProps& status) {
-  if (!shouldShow(SETTINGS.clockShowInHeader, clockDisplay::shown(), status.clockText != nullptr)) return;
+  const bool clockDrawn = status.clockText != nullptr;
+  if (!shouldShow(SETTINGS.clockShowInHeader, clockDisplay::dateShown(), clockDisplay::shown(), clockDrawn)) return;
 
   struct tm tm{};
   if (!clockDisplay::localTime(tm)) return;
@@ -29,7 +30,9 @@ void draw(fui::DrawTarget& target, const fui::Rect& band, const fui::HeaderStatu
   if (status.clockCentered || status.batteryLeft || status.edgeInset < 0) return;
   const fui::TextStyle& style = status.battery.text;
   const int inset = status.edgeInset;
-  const int clockWidth = target.measureText(style.font, status.clockText, style).width;
+  // Without a clock the date stays centered on the clock's baseline, measured on a stand-in clock text.
+  const char* clockText = clockDrawn ? status.clockText : "00:00";
+  const int clockWidth = clockDrawn ? target.measureText(style.font, clockText, style).width : 0;
   int batteryReserve = 0;
   if (status.showBattery) {
     batteryReserve = status.battery.glyphWidth + 2;
@@ -42,7 +45,7 @@ void draw(fui::DrawTarget& target, const fui::Rect& band, const fui::HeaderStatu
   if (!fitsCentered(layout, dateWidth)) return;
 
   // Share the clock's baseline: center its ink on the strip.
-  const fui::Rect ink = target.inkBounds(style.font, status.clockText, style);
+  const fui::Rect ink = target.inkBounds(style.font, clockText, style);
   const int y = band.y + (status.stripHeight - ink.height) / 2 - ink.y;
   const int x = band.x + (band.width - dateWidth) / 2;
   target.text(fui::Rect{static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(dateWidth),

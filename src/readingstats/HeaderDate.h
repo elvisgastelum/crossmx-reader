@@ -21,10 +21,11 @@ struct StripLayout {
   int batteryStart;
 };
 
-// The date shows only when the header setting is on, the clock is shown (clockDisplay::shown())
-// and the theme actually set the clock text.
-constexpr bool shouldShow(bool clockShowInHeader, bool clockShown, bool clockDrawn) {
-  return clockShowInHeader && clockShown && clockDrawn;
+// The date shows when the header setting is on and the date is known (clockDisplay::dateShown()). While the
+// hour is shown (clockDisplay::shown()) the theme must also have set the clock text; a hidden hour leaves
+// the date alone on the strip (an X4 woken from a battery sleep, its time only estimated).
+constexpr bool shouldShow(bool clockShowInHeader, bool dateShown, bool clockShown, bool clockDrawn) {
+  return clockShowInHeader && dateShown && (clockDrawn || !clockShown);
 }
 
 // True when the date, centered on the strip, keeps kGap from clock and battery.
