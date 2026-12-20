@@ -120,6 +120,12 @@ event is queued like any other, in the order of queuing: behind `reader.exit`,
 arrives before the `reader.exit` of the same reading turn, nor in order of
 `start_time`.
 
+A time set by hand on the clock screen does not queue held sessions. They get
+the manual time as their start, and they stay held until the next network time
+checks it: within 10 minutes the manual start is kept, otherwise it moves by
+the difference. Only then is `reader.session` queued, as above. A session read
+after the manual set is held the same way.
+
 When the dating happens in Sync On Sleep or in the background with Wi-Fi up,
 the queued events are delivered at once, without toasts. A device with a clock
 chip, or a session read after the device already had a date, queues the event

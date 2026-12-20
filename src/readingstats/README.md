@@ -129,7 +129,7 @@ again through the version byte rule above.
 generator keeps a key when its name appears anywhere under `src/` or `lib/`,
 and that scan ignores `#if`. This cost is accepted. The flag-off size check
 allows it: the flag-off `firmware.bin` may be larger than upstream by the
-recorded string bytes plus 512 B, that is 13,634 + 512 = 14,146 B. The figures
+recorded string bytes plus 512 B, that is 14,194 + 512 = 14,706 B. The figures
 are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 [docs/fork-upstream.md](../../docs/fork-upstream.md#size-check-rule).
 
@@ -172,8 +172,8 @@ follow the time state: after Wi-Fi has set the time they show as on the X4 Pro;
 while the date is only estimated from the restored last-known time they show with
 the note "Estimated until Wi-Fi sync"; a reader who never synced sees the
 "first network or manual time" note instead of day figures, with the totals still
-counted. The header clock and date are not part of this list. Steps that need a sync account use a test account,
-never a real one.
+counted. Steps that need a sync account use a test account, never a real
+one.
 
 1. **Home row.** Home > "Reading Statistics" ("Estadísticas de lectura"),
    after the Plugins or OPDS slot and before File Transfer, in every theme.
@@ -266,15 +266,21 @@ never a real one.
     then also downloads the stats, so All Devices shows the new "Synced <date>"
     note and the other device's time without pressing Sync. Failure signs: a
     hang on sleep sync or manual sync, the same history counted twice on the
-    server, stale All Devices figures after a manual sync.
-12. **Header date** (X4 Pro, Settings > clock in header on). Expected on
+    server, stale All Devices figures after a manual sync. On the X4 with only
+    an estimated date, the upload still sends today's figures for the
+    estimated day; a reader who never synced sends anchor day 0 and no day
+    of its own.
+12. **Header clock and date** (Settings > clock in header on). Expected on
     Settings, a catalog (OPDS) screen and Home in each theme: time left, long
     date centered on the same baseline, battery right ("December 18, 2026"; in
     Spanish "18 de diciembre de 2026"; other languages in English). The Library
     list header shows the date too, between the time and the battery, when it
     fits. Turn the setting off: neither time nor date. Rotate through all four
-    orientations. On the X4: no clock and no date. Failure signs: the date over
-    the time, battery or title; a date with the clock hidden.
+    orientations. On the X4 the clock and the date show once Wi-Fi or a manual
+    set gave the time, also while the date is only estimated, and both stay
+    hidden while the time is never synced; the status bar clock follows the
+    same rule. Failure signs: the date over the time, battery or title; a date
+    with the clock hidden; a clock on the X4 before any time was given.
 13. **State files.** Delete `/.crosspoint/reading_stats.bin` and open This
     Device. Expected: the same figures after a slower first load. Never delete
     `reading_stats_upload.bin` on a real account (see State files).
@@ -294,3 +300,21 @@ never a real one.
     figures lose "Estimated" once the sync has run. Failure signs: the sync hangs
     without network time, held sessions still undated after a successful sync,
     no check note after the Wi-Fi sync, or a clock-chip reading shown on the X4.
+16. **Clock screen on the X4 Pro** (clock chip). Settings > Clock > "Sync Clock
+    Now" with Wi-Fi in range. Expected: it shows the network time, and the chip
+    keeps it after a restart. Still in this power-on, try Set Time: it shows
+    "Network time already set the clock". Restart with Wi-Fi off, then Set
+    Time about 1 hour off. Expected: the header clock and Today follow the
+    manual time. Read a few pages: the session reaches This Device only after
+    the next Wi-Fi sync. That sync shows the check note (see step 15) and puts
+    the clock back on network time. Restart again: the chip shows the network
+    time, not the manual time. Failure signs: the chip shows the manual time
+    after the check, the chip written before the check note shows, a manual
+    time left in place after a Wi-Fi sync, a session lost or counted twice.
+17. **Redraw after Sync On Sleep** (X4, test account). Choose a Statistics
+    sleep style and turn Sync On Sleep on. Restart, read a book without Wi-Fi
+    time, then sleep with Wi-Fi in range. Expected: the stats page draws, the
+    sync runs, then the page draws once more (a clean refresh and a page
+    refresh) with the dated figures. With nothing held, with Quick Resume or an
+    upstream sleep mode: no second drawing. Failure signs: a blank or white
+    page, a redraw on every sleep, figures that still miss the session.
