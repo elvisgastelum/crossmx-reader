@@ -9,7 +9,7 @@ them; `test/reading_stats/header/HeaderDateTest.cpp` checks this.
 | File | Line | Why |
 | --- | --- | --- |
 | src/components/themes/BaseTheme.cpp | 29 | Includes the header date helper. |
-| src/components/themes/BaseTheme.cpp | 513 | Draws the date after `fui::header()` in `BaseTheme::drawHeader`. |
+| src/components/themes/BaseTheme.cpp | 512 | Draws the date after `fui::header()` in `BaseTheme::drawHeader`. |
 | src/components/CatalogScreens.cpp | 14 | Includes the header date helper. |
 | src/components/CatalogScreens.cpp | 71 | Draws the date after `fui::header()` in `catalogScreenHeader`. |
 | src/activities/library/LibraryListActivity.cpp | 29 | Includes the header date helper. |
