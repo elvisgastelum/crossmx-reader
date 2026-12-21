@@ -175,3 +175,78 @@ TEST_F(ClockLogTest, APowerLossStartsOver) {
   EXPECT_EQ(events(), "NSS") << "no wake line: the cut ended that sleep";
   EXPECT_TRUE(std::isnan(lines()[2].hoursSinceSync));
 }
+
+TEST_F(ClockLogTest, SummaryShowsASyncMadeSinceTheLastSleepBeforeAnyWrite) {
+  const int64_t now = time(nullptr);
+  timeSource::recordStep(now - 3660, now - 3600);
+  const int before = fake::mutations;
+  driftLog::Summary summary;
+  ASSERT_TRUE(clockLog::summary(summary));
+  EXPECT_TRUE(summary.hasSync);
+  EXPECT_EQ(summary.lastSync, now - 3600);
+  EXPECT_EQ(fake::mutations, before);
+  EXPECT_EQ(events(), "");
+}
+
+TEST_F(ClockLogTest, SummaryShowsTheWakeJustNoted) {
+  sleepAt(60);
+  powerManager.level = 58;
+  clockLog::wake();
+  driftLog::Summary summary;
+  ASSERT_TRUE(clockLog::summary(summary));
+  EXPECT_TRUE(summary.hasBatteryUsed);
+  EXPECT_EQ(summary.batteryUsed, 2);
+  EXPECT_EQ(events(), "S") << "the wake is not written yet";
+}
+
+TEST_F(ClockLogTest, SummaryShowsTheLoggedLinesAfterTheNextSleep) {
+  sleepAt(60);
+  powerManager.level = 58;
+  clockLog::wake();
+  sleepAt(55);
+  ASSERT_EQ(events(), "SWS");
+  driftLog::Summary summary;
+  ASSERT_TRUE(clockLog::summary(summary));
+  EXPECT_TRUE(summary.hasBatteryUsed);
+  EXPECT_EQ(summary.batteryUsed, 2);
+}
+
+TEST_F(ClockLogTest, AskingForTheSummaryChangesNothingThatIsWrittenLater) {
+  auto run = [](const bool ask) {
+    fake::reset();
+    fake::resetCut();
+    powerManager.level = 50;
+    powerOn();
+    const int64_t now = time(nullptr);
+    sleepAt(60);
+    timeSource::recordStep(now - 3660, now - 3600);
+    powerManager.level = 58;
+    clockLog::wake();
+    driftLog::Summary summary;
+    if (ask) {
+      const int before = fake::mutations;
+      EXPECT_TRUE(clockLog::summary(summary));
+      EXPECT_TRUE(clockLog::summary(summary));
+      EXPECT_EQ(fake::mutations, before);
+    }
+    sleepAt(55);
+    return lines();
+  };
+  const auto plain = run(false);
+  const auto asked = run(true);
+  ASSERT_EQ(plain.size(), asked.size());
+  for (size_t i = 0; i < plain.size(); ++i) {
+    EXPECT_EQ(plain[i].event, asked[i].event);
+    EXPECT_EQ(plain[i].realTime, asked[i].realTime);
+    EXPECT_EQ(plain[i].batteryUsed, asked[i].batteryUsed);
+    EXPECT_EQ(plain[i].hasDrift, asked[i].hasDrift);
+  }
+}
+
+TEST_F(ClockLogTest, NoLogGivesAnEmptySummaryAndTrue) {
+  driftLog::Summary summary;
+  summary.hasSync = true;
+  ASSERT_TRUE(clockLog::summary(summary));
+  EXPECT_FALSE(summary.hasSync);
+  EXPECT_FALSE(summary.hasBatteryUsed);
+}

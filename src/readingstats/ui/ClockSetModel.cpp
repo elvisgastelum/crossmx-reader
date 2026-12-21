@@ -5,10 +5,13 @@
 #include <HalClock.h>
 #include <I18n.h>
 
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 
 #include "readingstats/ClockDisplay.h"
+#include "readingstats/DateFormat.h"
 
 namespace clockSet {
 
@@ -16,6 +19,39 @@ namespace {
 int wrap(int value, int lo, int hi) {
   const int span = hi - lo + 1;
   return lo + ((value - lo) % span + span) % span;
+}
+
+// "14:03" or "2:03 PM", like clockDisplay::formatTime without the "~".
+void formatHour(char* buf, size_t bufSize, const Fields& local, bool use12Hour) {
+  if (use12Hour) {
+    const int hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    snprintf(buf, bufSize, "%d:%02d %s", hour12, local.minute, local.hour >= 12 ? "PM" : "AM");
+  } else {
+    snprintf(buf, bufSize, "%02d:%02d", local.hour, local.minute);
+  }
+}
+
+void formatSyncLine(char* buf, size_t bufSize, const driftLog::Summary& summary, bool use12Hour) {
+  buf[0] = '\0';
+  Fields local{};
+  if (!toLocal(summary.lastSync, local)) return;
+  char date[48];
+  DateFormat::formatLongDate(date, sizeof(date), static_cast<uint16_t>(local.year), static_cast<uint8_t>(local.month),
+                             static_cast<uint8_t>(local.day));
+  char hour[12];
+  formatHour(hour, sizeof(hour), local, use12Hour);
+  if (!summary.hasDrift || !std::isfinite(summary.driftPerHour)) {
+    snprintf(buf, bufSize, tr(STR_RS_CLOCK_LAST_SYNC), date, hour);
+    return;
+  }
+  const int64_t drift = summary.driftSeconds < 0 ? -summary.driftSeconds : summary.driftSeconds;
+  constexpr int64_t MAX_SECONDS = 0xFFFFFFFFll - 60;
+  const int64_t minutes = (drift > MAX_SECONDS ? MAX_SECONDS : drift + 30) / 60;
+  char off[24];
+  DateFormat::formatDuration(off, sizeof(off), static_cast<uint32_t>(minutes * 60));
+  char rate[16];
+  snprintf(rate, sizeof(rate), "%.1f", static_cast<double>(std::fabs(summary.driftPerHour)));
+  snprintf(buf, bufSize, tr(STR_RS_CLOCK_LAST_SYNC_OFF), date, hour, off, rate);
 }
 }  // namespace
 
@@ -167,6 +203,35 @@ void formatNote(char* buf, size_t bufSize, const Applied& applied, bool hasCheck
     }
     snprintf(buf, bufSize, tr(STR_RS_CLOCK_CHECK_CORRECTED), span);
   }
+}
+
+void formatUsage(char* buf, size_t bufSize, const driftLog::Summary& summary, bool use12Hour) {
+  if (bufSize == 0) return;
+  buf[0] = '\0';
+  char sync[160];
+  char sleep[96];
+  sync[0] = '\0';
+  sleep[0] = '\0';
+  if (summary.hasSync) formatSyncLine(sync, sizeof(sync), summary, use12Hour);
+  if (summary.hasBatteryUsed && summary.batteryUsed >= 0 && std::isfinite(summary.batteryPerHour)) {
+    char rate[16];
+    snprintf(rate, sizeof(rate), "%.1f", static_cast<double>(summary.batteryPerHour));
+    snprintf(sleep, sizeof(sleep), tr(STR_RS_CLOCK_SLEEP_BATTERY), static_cast<unsigned>(summary.batteryUsed), rate);
+  }
+  const size_t syncLen = strlen(sync);
+  const size_t sleepLen = strlen(sleep);
+  if (syncLen > 0 && sleepLen > 0 && syncLen + 1 + sleepLen < bufSize) {
+    snprintf(buf, bufSize, "%s\n%s", sync, sleep);
+    return;
+  }
+  const char* only = syncLen > 0 ? sync : sleep;
+  size_t length = strlen(only);
+  if (length >= bufSize) {
+    length = bufSize - 1;
+    while (length > 0 && (static_cast<unsigned char>(only[length]) & 0xC0) == 0x80) --length;  // not mid-character
+  }
+  memcpy(buf, only, length);
+  buf[length] = '\0';
 }
 
 }  // namespace clockSet
