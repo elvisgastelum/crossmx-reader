@@ -9,9 +9,10 @@
 
 namespace readingstats {
 
-// The "Syncing device" page of a power-button wake: the clock sync runs on the loop task behind it, then the wake
-// target opens through a silent restart that keeps the panel as it is. It is not a reader activity and opens no
-// session.
+// The "Syncing device" page of a power-button wake: the clock sync runs on the loop task behind it, then, when the
+// wake goes to a book with a sync server set up, the same Wi-Fi session syncs that book (progress, then reading
+// data). The wake target then opens through a silent restart that keeps the panel as it is. It is not a reader
+// activity and opens no session.
 class SyncSplashActivity final : public Activity {
  public:
   SyncSplashActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool toBook);
@@ -21,10 +22,14 @@ class SyncSplashActivity final : public Activity {
   void loop() override;
   void render(RenderLock&&) override;
 
+  // Shows `text` on the status line and waits for the paint. Loop task only.
+  void showStatus(const char* text);
+
  private:
   enum class State : uint8_t { Paint, AwaitRelease, PowerPress };
 
   void leave();
+  void enterPowerPress();
 
   const bool toBook_;
   State state_ = State::Paint;

@@ -51,15 +51,19 @@ Result attempt(const Options& options, const unsigned long began) {
 }
 }  // namespace
 
+void radioOff() {
+  if (WiFi.getMode() != WIFI_MODE_NULL) {
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  }
+}
+
 Result run(const Options& options) {
   const unsigned long began = millis();
   const Result result = attempt(options, began);
 
   // The radio goes first: the SD card write below must not run beside it.
-  if (WiFi.getMode() != WIFI_MODE_NULL) {
-    WiFi.disconnect(true);
-    WiFi.mode(WIFI_OFF);
-  }
+  if (!(options.keepRadio && result == Result::SYNCED)) radioOff();
   // Also after a result without a step: one that came in late is still queued.
   stepLog::save();
   LOG_INF(options.logTag, "Clock sync result %d after %lu ms", static_cast<int>(result),

@@ -415,7 +415,8 @@ Wi-Fi and cannot loop, that `clockSyncRun::run()` scans, stops on a stop request
 radio off before it saves the correction and leaves held sessions held, and that the stop is checked
 within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, its 20 s
 limit, that it dates the held sessions, what a power press and a crash leave behind, and that with the policy off it
-touches neither the SD card nor the radio.
+touches neither the SD card nor the radio. `wake_sync` proves the book sync of that page: the order of its phases, the
+shared limit, the stop and memory checks before each phase, and that unsent data stays queued.
 
 Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
 and how much battery the sleep uses:
@@ -468,3 +469,7 @@ and how much battery the sleep uses:
   page shows, then start it. Expected: the book opens without the page and without Wi-Fi, and the device does not go
   back to sleep. Failure signs: the page again at that start, a crash screen, a loop.
 - **Power during "Syncing device".** Hold power. Expected: the device sleeps, and the next wake opens the book.
+- **Book sync on a slow network.** On a slow or throttled network, with a sync account and an EPUB open, wake with an
+  untrusted time. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
+  uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
+  bookmark is missing or doubled on the server, the server's progress moved back.

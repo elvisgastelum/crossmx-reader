@@ -32,6 +32,10 @@ inline size_t chunksDelivered = 0;
 // Fake clock: only a wait inside a request advances it. Tests set it to start near a wrap.
 inline uint32_t nowMs = 0;
 inline unsigned long clock() { return nowMs; }
+// Both are off by default. onRequest runs when a request is recorded, before its response is chosen: it may queue
+// one. onTick runs once per millisecond a request waits, so a test can move its own clock along with nowMs.
+inline std::function<void(const Request&)> onRequest;
+inline void (*onTick)() = nullptr;
 
 inline void reset() {
   nowMs = 0;
@@ -39,6 +43,8 @@ inline void reset() {
   responses.clear();
   invalidUrl.clear();
   chunksDelivered = 0;
+  onRequest = nullptr;
+  onTick = nullptr;
 }
 inline void reply(const int status, std::string body = "", const bool complete = true, const size_t chunk = 0) {
   responses.push_back({status, std::move(body), complete, chunk});
@@ -76,6 +82,7 @@ class SecureHttpClient {
     fakehttp::requests.push_back({method, url_,
                                   std::string(reinterpret_cast<const char*>(payload), payload ? length : 0), headers_,
                                   timeoutSet_ ? timeoutMs_ : 0, static_cast<bool>(shouldAbort)});
+    if (fakehttp::onRequest) fakehttp::onRequest(fakehttp::requests.back());
     complete_ = false;
     aborted_ = false;
     status_ = 0;
@@ -107,6 +114,7 @@ class SecureHttpClient {
     for (uint32_t waited = 0; waited < ms; ++waited) {
       if (waited >= timeoutMs_) return false;
       ++fakehttp::nowMs;
+      if (fakehttp::onTick) fakehttp::onTick();
       if (shouldAbort && shouldAbort()) {
         aborted_ = true;
         return false;

@@ -19,6 +19,8 @@ developer machine, not on the device.
 - `manual_clock/` tests the manual clock offset (storage, time state, clock display) and a manual set over
   the held store and dating.
 - `clock_policy/` tests the clock policy: the setting AND a confirmed X4.
+- `wake_sync/` tests the book sync of the "Syncing device" page at wake: phase order, the shared time limit and the
+  checks before each phase.
 - `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.
 
 ## Add a test

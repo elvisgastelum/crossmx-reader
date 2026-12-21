@@ -92,15 +92,18 @@ bool start(const bool userWake) {
   return true;
 }
 
-clockSyncRun::Result sync(const uint32_t startedAt, const wifiJoin::StopFn stop, void* const stopContext) {
+clockSyncRun::Result sync(const uint32_t startedAt, const wifiJoin::StopFn stop, void* const stopContext,
+                          const bool keepRadio) {
   const uint32_t spent = static_cast<uint32_t>(millis()) - startedAt;
   if (spent >= LIMIT_MS) return clockSyncRun::Result::TIME_LIMIT;
   const clockSyncRun::Result result = clockSyncRun::run({.logTag = "CLK",
                                                          .limitMs = LIMIT_MS - spent,
                                                          .timeWaitMs = TIME_WAIT_MS,
                                                          .stop = stop,
-                                                         .stopContext = stopContext});
-  // The radio is off now, so the SD card is free for the dating.
+                                                         .stopContext = stopContext,
+                                                         .keepRadio = keepRadio});
+  // With the radio off the SD card is free for the dating; with keepRadio the dating runs with Wi-Fi up, as Sync On
+  // Sleep does.
   if (result == clockSyncRun::Result::SYNCED) dating::dateAndPublish(DATING_PASSES);
   return result;
 }

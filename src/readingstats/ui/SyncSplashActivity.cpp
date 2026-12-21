@@ -13,12 +13,18 @@
 #include "activities/ActivityManager.h"
 #include "readingstats/power/SplashRun.h"
 #include "readingstats/ui/SleepStyleFull.h"
+#include "sync/WakeSync.h"
 #include "util/PowerButtonClickInput.h"
 
 namespace readingstats {
 
 namespace {
 bool powerPressed(void*) { return gpio.isPowerButtonPhysicallyPressed(); }
+
+void showPhase(void* context, const wakeSync::Phase phase) {
+  auto* const self = static_cast<SyncSplashActivity*>(context);
+  self->showStatus(phase == wakeSync::Phase::PROGRESS ? tr(STR_SYNC_PROGRESS) : tr(STR_RS_SYNCING));
+}
 }  // namespace
 
 SyncSplashActivity::SyncSplashActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const bool toBook)
@@ -57,19 +63,38 @@ void SyncSplashActivity::loop() {
     case State::AwaitRelease: {
       // The press that woke the device may still be held; the main loop must see its release.
       if (mappedInput.isPowerHeld() && millis() - startedAt_ < splashRun::LIMIT_MS) return;
-      const auto result = splashRun::sync(startedAt_, powerPressed, nullptr);
+      // A book sync follows the clock sync with Wi-Fi kept up.
+      const bool withBook = toBook_ && wakeSync::wanted(APP_STATE.openEpubPath);
+      const auto result = splashRun::sync(startedAt_, powerPressed, nullptr, withBook);
       if (result == clockSyncRun::Result::STOPPED) {
-        state_ = State::PowerPress;
-        lastHeld_ = millis();
+        enterPowerPress();
         return;
       }
+      const bool synced = result == clockSyncRun::Result::SYNCED;
       {
         RenderLock lock;
-        const bool synced = result == clockSyncRun::Result::SYNCED;
-        status_ = synced ? tr(STR_CLOCK_SYNC_OK) : tr(STR_CLOCK_SYNC_FAIL);
         if (synced && !loadSyncSplashPage(toBook_ ? APP_STATE.openEpubPath : std::string(), page_)) {
           LOG_ERR("SPL", "Splash page did not reload");
         }
+      }
+      if (synced && withBook) {
+        const auto bookResult = wakeSync::run({.renderer = renderer,
+                                               .bookPath = APP_STATE.openEpubPath,
+                                               .startedAt = startedAt_,
+                                               .limitMs = splashRun::LIMIT_MS,
+                                               .stop = powerPressed,
+                                               .onPhase = showPhase,
+                                               .context = this});
+        clockSyncRun::radioOff();
+        if (bookResult == wakeSync::Result::STOPPED) {
+          enterPowerPress();
+          return;
+        }
+      }
+      // The last line is about the clock only: data the book sync did not send stays queued for the next sync.
+      {
+        RenderLock lock;
+        status_ = synced ? tr(STR_CLOCK_SYNC_OK) : tr(STR_CLOCK_SYNC_FAIL);
       }
       requestUpdateAndWait();
       leave();
@@ -86,6 +111,19 @@ void SyncSplashActivity::loop() {
       if (millis() - lastHeld_ >= PowerButtonClickInput::DOUBLE_CLICK_MS + 100) leave();
       return;
   }
+}
+
+void SyncSplashActivity::showStatus(const char* text) {
+  {
+    RenderLock lock;
+    status_ = text;
+  }
+  requestUpdateAndWait();
+}
+
+void SyncSplashActivity::enterPowerPress() {
+  state_ = State::PowerPress;
+  lastHeld_ = millis();
 }
 
 void SyncSplashActivity::leave() {

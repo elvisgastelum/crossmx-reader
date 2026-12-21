@@ -38,6 +38,8 @@ inline std::vector<unsigned long> beginTicks;
 inline int touches = 0;  // every call that changes the radio
 inline int scanStarts = 0;
 inline int scanDeletes = 0;
+inline int sleepCalls = 0;      // setSleep() calls
+inline bool modemSleep = true;  // the last setSleep() argument; true until one is made
 inline bool scanning = false;
 inline unsigned long scanBegan = 0;
 inline bool joining = false;
@@ -62,6 +64,8 @@ inline void reset() {
   touches = 0;
   scanStarts = 0;
   scanDeletes = 0;
+  sleepCalls = 0;
+  modemSleep = true;
   scanning = false;
   joining = false;
   joiningSsid.clear();
@@ -88,6 +92,11 @@ struct FakeWiFi {
     ++fake_wifi::touches;
     fake_wifi::currentMode = newMode;
     fake_wifi::note("mode");
+  }
+  bool setSleep(bool on) {
+    ++fake_wifi::sleepCalls;
+    fake_wifi::modemSleep = on;
+    return true;
   }
   wifi_mode_t getMode() const { return fake_wifi::currentMode; }
   void persistent(bool on) {

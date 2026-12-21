@@ -7,6 +7,8 @@ also downloads the stats (RST-44).
 | --- | --- | --- |
 | src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook. |
 | src/sync/SyncEngine.cpp | 45 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
+| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14). |
+| src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run`: progress first, then `syncEngine::syncExtensions`, all under one `SyncDeadline` (APC-14). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
@@ -27,7 +29,8 @@ also downloads the stats (RST-44).
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
 (`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
-`syncExtensions`, so both reach the second hook. On both paths the serial log
+`syncExtensions`, so both reach the second hook. The wake sync (APC-14, below) calls
+`syncEngine::syncExtensions` itself, so it reaches the second hook too. On every path the serial log
 shows `[RSU] Stats upload after sessions: outcome=N` just before
 `[SYNC] Bookmarks and reading sessions done`.
 
@@ -66,8 +69,10 @@ start or stop between two checks can add to that.
 
 `clockSyncRun::run()` (`src/readingstats/power/ClockSyncRun.h`) is the one caller of `SCAN_ALWAYS`,
 `limitMs` and `stop`. It joins with a scan, waits for a new SNTP step (`networkTime::waitForNewStep`
-takes the same `stop` function and ends with `STOPPED`), and always turns the radio off. Only then
-it moves the queued correction to the SD card with `stepLog::save()`. It needs the SD card mounted
+takes the same `stop` function and ends with `STOPPED`), and turns the radio off. Only the option
+`keepRadio` changes this: after `SYNCED` the radio then stays on, and the caller must call
+`radioOff()` (the wake book sync, APC-14, is the one caller that does). After any other result the
+radio is always off. Then it moves the queued correction to the SD card with `stepLog::save()`. It needs the SD card mounted
 and starts no screen, session, dating, upload or plugin event. It does not depend on the silent
 wake: the "Syncing device" page of a normal wake uses it too, with 5 s for the time request
 (`timeWaitMs`) instead of 10 s. The silent wake is described in
@@ -80,6 +85,60 @@ already runs from an earlier join in the same wake. The Wi-Fi screen keeps its o
 it runs from the activity loop, and calls the same function.
 
 Host tests: `test/reading_stats/wifi_join/`.
+
+## Book sync at wake (APC-14)
+
+After the "Syncing device" page has set the clock (`SYNCED`) and dated the held sessions, it can
+also sync the book that the wake opens. `wakeSync::run` (`src/sync/WakeSync.{h,cpp}`) does it,
+with the radio kept on (`keepRadio`) and the same Wi-Fi connection.
+
+When it runs. All of these must be true:
+
+- The time sync ended with `SYNCED`. Without network time there is no book sync.
+- The wake opens a book (`APP_STATE.openEpubPath`), and it is an EPUB.
+- A sync account is set up.
+
+It ignores the Sync On Sleep setting. The setting is not read.
+
+Order:
+
+1. Phase 1, progress: GET the server position, then PUT ours, unless the server is further
+   ahead. The position comes from the saved `progress.bin`, not from a reader.
+2. Phase 2, `syncEngine::syncExtensions`: clippings (only if Sync Clippings is on), the
+   extensions probe, bookmarks, reading sessions (with the sessions that were just dated), and
+   the statistics upload.
+
+This is the opposite of `syncEngine::pull()`, which runs the extensions first and then the
+progress. The order differs because this sync has a time limit: the progress goes first, so the
+limit cannot cut it off. `pull()`, `syncOnSleep()` and the manual sync keep their
+order and have no time limit. `syncEngine::syncExtensions` is the step `pull()` runs, and
+`syncEngine::uploadUnlessBehind` is the upload rule of `syncOnSleep()`; the wake sync calls both.
+
+Limit. All requests share the 20 s that began with the page, through `SyncDeadline` (see
+[sync_request.md](sync_request.md)): at most 5 s for one request, and no new request after 20 s.
+Unsent data stays queued, and the next sync sends it.
+
+Guard. Before each phase, and again after the book was loaded for its position, the run checks:
+
+- Power pressed: stop.
+- Time over: end.
+- Less than 40000 bytes of free heap, or no free block of 20000 bytes: end.
+
+A power press during a request is seen only after that phase ends, because a request cannot be
+stopped in the middle.
+
+Page text. The text changes only between the phases ("Sync Progress", then "Syncing…"), because
+the framebuffer is lent while a request runs. The last line still tells only about the clock
+("Clock synced" or "Sync failed"), not about the book.
+
+Not done:
+
+- The reader's page does not move, even when the server is ahead. That is a later ticket.
+- Nothing downloads statistics. The statistics are only uploaded.
+
+The page is described in [sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
+
+Host tests: `test/reading_stats/wake_sync`.
 
 ## SNTP step record (IRS-6)
 

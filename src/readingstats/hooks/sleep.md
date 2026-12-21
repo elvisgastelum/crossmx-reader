@@ -158,16 +158,24 @@ The order:
 3. `SyncSplashActivity` draws the statistics page without cover or heat map: figures, book, sync icon and
    "Syncing device". Waking to Home leaves the book out. When the statistics cannot be read, only the last line shows.
 4. When the power button is released, `splashRun::sync()` runs `clockSyncRun::run()` on the loop task: scan, join, time
-   (5 s), radio off, correction saved. One limit of 20 s counts from the start of the page.
+   (5 s), correction saved. The radio is turned off, except when the book sync below will run (`keepRadio`). One
+   limit of 20 s counts from the start of the page.
 5. After a sync the held sessions are dated, at most 4 batches of 32. The main loop dates the rest after the restart.
    Plugin events they queue wait for the next delivery. The clock log gets its sync line at the next sleep.
-6. The page is drawn once more with the result, the marker is removed, and `silentRestartKeepingScreen()` restarts
+6. Book sync (APC-14), only when the time sync ended with `SYNCED`, the wake opens a book
+   (`APP_STATE.openEpubPath`), it is an EPUB and a sync account exists. The page keeps Wi-Fi on and runs
+   `wakeSync::run`: progress, then clippings, bookmarks, reading sessions and statistics, also when Sync On Sleep is
+   off. It shares the same 20 s. Then the radio is turned off. The details are in
+   [sync.md](sync.md#book-sync-at-wake-apc-14).
+7. The page is drawn once more with the result, the marker is removed, and `silentRestartKeepingScreen()` restarts
    into the target. The restart gives the Wi-Fi memory back, as after every other Wi-Fi screen. The picture stays until
    the target draws. No loading popup shows.
 
-The page is an Activity, not a reader: it opens no session, and a book never starts a sync of its own.
+The page is an Activity, not a reader: it opens no session. The book sync is started by the page, not by the book,
+and the reader's page does not move, even when the server is ahead (a later ticket).
 
-Power press: it ends the sync within one check, 100 ms in the scan and join and 50 ms in the wait. The main loop then
+Power press: it ends the sync within one check, 100 ms in the scan and join and 50 ms in the wait. During a book sync
+request the press is seen only after that phase ends, so the page can stay up to the rest of the limit. The main loop then
 handles the press as on any screen: a hold sleeps, and the book stays the target of the next wake, because
 `prepareForSleep()` sets `lastSleepFromReader`. Any other press opens the target. A click that starts and ends before
 the main loop runs again only ends the sync, also when a click means sleep.
@@ -177,10 +185,11 @@ removes it and opens the target without the page, the crash screen or Wi-Fi. `cr
 never sleeps again by itself, because only `silentSync` turns a crash into a silent start and a normal wake cleared it.
 
 Limits: 20 s is not a hard bound. A Wi-Fi driver call cannot be stopped in the middle, and dating many held sessions
-comes on top.
+comes on top. The same holds for the book sync: a request is cut at 5 s or at the limit, but a DNS lookup, a TCP
+connect or a blocked upload cannot be interrupted. Data that did not fit is sent at the next sync.
 
-Host tests: `test/reading_stats/wake_splash`, the page text in `test/reading_stats/sleep`, the order in
-`test/test_sleep_paths.py`.
+Host tests: `test/reading_stats/wake_splash`, the book sync in `test/reading_stats/wake_sync`, the page text in
+`test/reading_stats/sleep`, the order in `test/test_sleep_paths.py`.
 
 ## Order in `SleepActivity::onEnter`
 
