@@ -23,7 +23,7 @@ With the push URL set to `no-push`, a mistaken `git push upstream` fails.
 
 | Branch | Purpose |
 | --- | --- |
-| `develop` | Read-only mirror of upstream `develop`. It only takes upstream changes; no fork work lands here. It stays the GitHub default branch. |
+| `develop` | Read-only mirror of upstream `develop`. It only takes upstream changes; no fork work lands here. It is not the GitHub default branch; `crossmx-development` is. |
 | `crossmx-development` | All fork work. Feature and fix branches merge here, and upstream is merged in from `develop`. |
 | `crossmx-releases` | Release branch. `crossmx-development` merges into it when a release is cut. |
 
@@ -155,9 +155,10 @@ With the `upstream_merge` input set:
   check it opens an issue titled "Upstream merge check failed" on this fork, or
   comments on the open one. This job has `issues: write`; no job can push.
 
-The workflow file lives on `crossmx-development`, not on `develop`, so the
-Actions tab may not list it. Start it with `gh workflow run ... --ref <branch>`
-as above, or run the same checks locally (below).
+The workflow file lives on `crossmx-development`, the default branch, and not
+on `develop`, so the Actions tab lists it. Start it there or with
+`gh workflow run ... --ref <branch>` as above, or run the same checks locally
+(below).
 
 ### Size check rule
 
