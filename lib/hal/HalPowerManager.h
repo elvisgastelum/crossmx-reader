@@ -60,6 +60,11 @@ class HalPowerManager {
   // getBatteryPercentage() reports as its last value or 0.
   bool readBatteryPercentage(uint16_t& percent) const;
 
+  // Battery level in 1% steps, from the median of several voltage readings. False when the
+  // voltage cannot be read (0 mV): the level is unknown and `percent` is left unchanged.
+  // Uses the SDK's standard Li-ion curve, so only for boards with that cell, such as the X4.
+  bool readBatteryLevel(uint8_t& percent) const;
+
   // RAII helper class to manage power saving locks
   // Usage: create an instance of Lock in a scope to disable power saving, for example when running a task that needs
   // full performance. When the Lock instance is destroyed (goes out of scope), power saving will be re-enabled.

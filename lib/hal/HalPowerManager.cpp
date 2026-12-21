@@ -7,6 +7,8 @@
 #include <esp_sleep.h>
 #include <soc/soc_caps.h>
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 
 #include "HalGPIO.h"
@@ -203,6 +205,60 @@ bool HalPowerManager::holdWhileUsbPowered(HalGPIO& gpio, void (*onStatus)(bool c
 bool HalPowerManager::readBatteryPercentage(uint16_t& percent) const {
   static const BatteryMonitor battery;
   return battery.readPercentageChecked(percent);
+}
+
+namespace {
+// The SDK keeps its curve private and only reports 10% notches that switch at the midpoint between
+// two curve points. The curve points are recovered from those switch voltages, so this follows an
+// SDK curve change; only the 3740 mV = 20% anchor is fixed.
+constexpr int32_t ANCHOR_MV = 3740;
+constexpr int32_t ANCHOR_PERCENT = 20;
+
+// Lowest millivolt reading at which the SDK reports at least `percent`.
+int32_t notchBoundary(const int32_t percent) {
+  int32_t low = 0;
+  int32_t high = 5000;
+  while (low < high) {
+    const int32_t mid = (low + high) / 2;
+    if (BatteryMonitor::percentageFromMillivolts(static_cast<uint16_t>(mid)) >= percent) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return low;
+}
+
+// Linear interpolation between the curve points, floored to whole percent.
+uint8_t interpolatePercent(const int32_t mv) {
+  int32_t lo = ANCHOR_MV;
+  if (mv >= ANCHOR_MV) {
+    for (int32_t pct = ANCHOR_PERCENT; pct < 100; pct += 10) {
+      const int32_t hi = 2 * notchBoundary(pct + 10) - lo;
+      if (mv < hi) return static_cast<uint8_t>(pct + (mv - lo) * 10 / (hi - lo));
+      lo = hi;
+    }
+    return 100;
+  }
+  int32_t hi = ANCHOR_MV;
+  for (int32_t pct = ANCHOR_PERCENT; pct >= 10; pct -= 10) {
+    lo = 2 * notchBoundary(pct) - hi;
+    if (mv >= lo) return static_cast<uint8_t>(pct - 10 + (mv - lo) * 10 / (hi - lo));
+    hi = lo;
+  }
+  return 0;
+}
+}  // namespace
+
+bool HalPowerManager::readBatteryLevel(uint8_t& percent) const {
+  const BatteryMonitor battery;
+  std::array<uint16_t, 5> samples{};
+  for (auto& sample : samples) sample = battery.readMillivolts();
+  std::sort(samples.begin(), samples.end());
+  const uint16_t median = samples[samples.size() / 2];
+  if (median == 0) return false;
+  percent = interpolatePercent(median);
+  return true;
 }
 
 uint16_t HalPowerManager::getBatteryPercentage() const {

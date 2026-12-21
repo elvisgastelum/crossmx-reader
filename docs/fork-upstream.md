@@ -226,6 +226,7 @@ hook.
 | `trustedtime::syncNow()` false failure | `lib/TrustedTime/TrustedTime.cpp` | Returns true after a good SNTP sync. |
 | `HalClock::setUtc()` added | `lib/hal/HalClock.h`, `lib/hal/HalClock.cpp` | Writes the RTC chip with no blocking NTP wait. |
 | `trustedtime::init()` option | `lib/TrustedTime/TrustedTime.h`, `lib/TrustedTime/TrustedTime.cpp` | Off by default. With it, the floor is restored into the clock only when the clock was lost, and `init()` returns true then. |
+| `HalPowerManager::readBatteryLevel()` added | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | Reads the battery level in 1% steps; the level shown on screen is unchanged. |
 
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
 The pinned framework returns `COMPLETED` once and then sets the status back to
@@ -270,3 +271,14 @@ Caller contract:
 - On success it drops the read cache, so the next read comes from the chip.
 
 Test: `test/reading_stats/halclock_set_utc/`.
+
+### `HalPowerManager::readBatteryLevel()`
+
+Takes the median of five voltage readings and interpolates between the points of
+the SDK's Li-ion curve. The SDK does not expose those points, only a level rounded
+to 10%, so they are worked out from the voltages where that level changes, starting
+from 3740 mV = 20%. It returns false when the voltage cannot be read. For boards with
+the standard cell, such as the X4. An SDK bump that changes the curve fails the test;
+check the 3740 mV starting point then.
+
+Test: `test/reading_stats/battery_level/`.
