@@ -18,12 +18,16 @@ keeps its values 0..8.
 | src/activities/boot_sleep/SleepActivity.cpp | 992 | Band styles: draw the band into the B/W image frame before any refresh. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1050 | Band styles: keep the band black and white in each gray-plane pass. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1183 | Cover + band: without a cover, only cleans to white so the band page follows. |
-| src/main.cpp | 558 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
-| src/main.cpp | 569 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
-| src/main.cpp | 694 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
-| src/main.cpp | 728 | A silent start (timer wake, or the restart after a crash in a silent wake) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
-| src/main.cpp | 749 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
-| src/main.cpp | 784 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
+| src/main.cpp | 572 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
+| src/main.cpp | 583 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
+| src/main.cpp | 708 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
+| src/main.cpp | 742 | A silent start (timer wake, or the restart after a crash in a silent wake) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
+| src/main.cpp | 763 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
+| src/main.cpp | 798 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
+| src/SilentRestart.h | 23 | Declares the silent restart that keeps the picture on the panel, for the end of the "Syncing device" page (APC-13). |
+| src/main.cpp | 233 | The silent restart to the book or Home without the loading popup (APC-13). |
+| src/main.cpp | 986 | X4: a "Syncing device" page that ended in a crash or a reset is not shown again, and the wake target opens instead of the crash screen (APC-13). |
+| src/main.cpp | 1015 | X4: after the silent-restart targets and before Home or the book, shows the "Syncing device" page when the time is not trusted (APC-13). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
@@ -127,6 +131,56 @@ and never asks the clock policy.
 own those start rules.
 
 Host tests: `test/reading_stats/silent_sync`, `test/reading_stats/wake_route`.
+
+## "Syncing device" page at wake (APC-13)
+
+When the reader wakes an X4 whose time is not trusted, a short page corrects the clock, and then the book or Home
+opens by itself. There is no Skip button. With the clock policy off none of it runs: no page, no marker file, no
+extra SD card access.
+
+`power/SplashRule.h` decides. The page shows only when every line is true:
+
+- The start is a power-button wake. A silent restart, a flash, a crash and a timer wake never show it.
+- "Keep clock during sleep" is on and the board is a confirmed X4.
+- The time is drifting, estimated, set by hand or never synced (`timeState::now()`).
+- The last page was 3 hours ago or more (`splashRule::INTERVAL_S`), whether it worked or not. Failed silent syncs do
+  not count. The record is in RTC memory and belongs to one power-on span, so a wake after a battery cut always tries.
+- A Wi-Fi network is saved.
+- The battery has 5% or more, its level is unknown, or USB is plugged in (`sleepPolicy::wifiAllowed()`).
+
+The saved networks and the battery are read only when the other lines are true.
+
+The order:
+
+1. `setup()` chooses the target, the book or Home, with the usual rule.
+2. `splashRun::start()` writes the marker file `/.crosspoint/sync_splash.run` and notes the attempt. When the file
+   cannot be written, the page is skipped.
+3. `SyncSplashActivity` draws the statistics page without cover or heat map: figures, book, sync icon and
+   "Syncing device". Waking to Home leaves the book out. When the statistics cannot be read, only the last line shows.
+4. When the power button is released, `splashRun::sync()` runs `clockSyncRun::run()` on the loop task: scan, join, time
+   (5 s), radio off, correction saved. One limit of 20 s counts from the start of the page.
+5. After a sync the held sessions are dated, at most 4 batches of 32. The main loop dates the rest after the restart.
+   Plugin events they queue wait for the next delivery. The clock log gets its sync line at the next sleep.
+6. The page is drawn once more with the result, the marker is removed, and `silentRestartKeepingScreen()` restarts
+   into the target. The restart gives the Wi-Fi memory back, as after every other Wi-Fi screen. The picture stays until
+   the target draws. No loading popup shows.
+
+The page is an Activity, not a reader: it opens no session, and a book never starts a sync of its own.
+
+Power press: it ends the sync within one check, 100 ms in the scan and join and 50 ms in the wait. The main loop then
+handles the press as on any screen: a hold sleeps, and the book stays the target of the next wake, because
+`prepareForSleep()` sets `lastSleepFromReader`. Any other press opens the target. A click that starts and ends before
+the main loop runs again only ends the sync, also when a click means sleep.
+
+Crash marker: a file, not RTC memory, so it also survives a battery that is pulled or gives out. A start that finds it
+removes it and opens the target without the page, the crash screen or Wi-Fi. `crash_report.txt` is still written. It
+never sleeps again by itself, because only `silentSync` turns a crash into a silent start and a normal wake cleared it.
+
+Limits: 20 s is not a hard bound. A Wi-Fi driver call cannot be stopped in the middle, and dating many held sessions
+comes on top.
+
+Host tests: `test/reading_stats/wake_splash`, the page text in `test/reading_stats/sleep`, the order in
+`test/test_sleep_paths.py`.
 
 ## Order in `SleepActivity::onEnter`
 

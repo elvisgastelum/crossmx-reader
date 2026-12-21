@@ -1,0 +1,43 @@
+#pragma once
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4
+
+#include <cstdint>
+#include <string>
+
+#include "activities/Activity.h"
+#include "readingstats/SleepStats.h"
+
+namespace readingstats {
+
+// The "Syncing device" page of a power-button wake: the clock sync runs on the loop task behind it, then the wake
+// target opens through a silent restart that keeps the panel as it is. It is not a reader activity and opens no
+// session.
+class SyncSplashActivity final : public Activity {
+ public:
+  SyncSplashActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool toBook);
+
+  void onEnter() override;
+  void prepareForSleep() override;
+  void loop() override;
+  void render(RenderLock&&) override;
+
+ private:
+  enum class State : uint8_t { Paint, AwaitRelease, PowerPress };
+
+  void leave();
+
+  const bool toBook_;
+  State state_ = State::Paint;
+  uint32_t startedAt_ = 0;
+  uint32_t lastHeld_ = 0;
+  bool firstPaint_ = true;
+  const char* status_ = "";
+  SleepStats::FullPage page_{};
+};
+
+// Shows the page when this wake needs it (splashRun::start). False: the caller opens the wake target itself.
+bool startSyncSplash(GfxRenderer& renderer, MappedInputManager& mappedInput, bool userWake, bool toBook);
+
+}  // namespace readingstats
+
+#endif

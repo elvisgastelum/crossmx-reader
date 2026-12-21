@@ -71,6 +71,10 @@
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "sync/ReadingSessionLog.h"
+#if FREEINK_DEVICE_X4
+#include "readingstats/power/SplashRun.h"
+#include "readingstats/ui/SyncSplashActivity.h"
+#endif
 #endif
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
@@ -225,6 +229,16 @@ void silentRestart() { silentRestartTo(SILENT_REBOOT_TARGET_HOME, "home"); }
 void silentRestartToReader() { silentRestartTo(SILENT_REBOOT_TARGET_READER, "reader"); }
 
 void silentRestartToSettings() { silentRestartTo(SILENT_REBOOT_TARGET_SETTINGS, "settings"); }
+
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+void silentRestartKeepingScreen(const bool toReader) {
+  if (deepSleepInProgress) return;
+  armSilentReboot(toReader ? SILENT_REBOOT_TARGET_READER : SILENT_REBOOT_TARGET_HOME);
+  LOG_DBG("MAIN", "Silent restart without popup (target=%s)", toReader ? "reader" : "home");
+  delay(50);
+  ESP.restart();
+}
+#endif
 
 void silentRestartToJoinNetwork() {
   if (deepSleepInProgress) return;
@@ -964,11 +978,23 @@ void setup() {
 
   const bool isSharedBackPower = (BoardConfig::ACTIVE.input.back == BoardConfig::ACTIVE.input.power &&
                                   BoardConfig::ACTIVE.input.back != BoardConfig::PIN_UNASSIGNED);
+  // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
+  // crashed (indicated by readerActivityLoadCount > 0)
+  const bool wakeToHome = APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
+                          (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
+                          APP_STATE.readerActivityLoadCount > 0;
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  // The last "Syncing device" page ended in a crash or a reset: open the wake target, without the page or the crash
+  // screen (crash_report.txt is written).
+  const bool splashDied = splashRun::takeMarker();
+#else
+  constexpr bool splashDied = false;
+#endif
   if (recoveryFirmwareMode) {
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
     activityManager.replaceActivity(
         std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInputManager, /*recoveryMode=*/true));
-  } else if (rebootedFromPanic) {
+  } else if (rebootedFromPanic && !splashDied) {
     // If we rebooted from a panic, go to crash report screen to show the panic info
     activityManager.goToCrashReport();
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_READER &&
@@ -986,11 +1012,11 @@ void setup() {
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
-             (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
-             APP_STATE.readerActivityLoadCount > 0) {
-    // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
-    // crashed (indicated by readerActivityLoadCount > 0)
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  } else if (!splashDied && readingstats::startSyncSplash(renderer, mappedInputManager, isSleepWake, !wakeToHome)) {
+    // The page opens the target chosen here after its sync, through a silent restart.
+#endif
+  } else if (wakeToHome) {
     activityManager.goHome(HomeMenuItem::NONE, cleanInitialHome);
   } else {
     // Clear app state to avoid getting into a boot loop if the epub doesn't load

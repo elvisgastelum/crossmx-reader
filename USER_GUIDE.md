@@ -593,6 +593,7 @@ The Xteink X4 has no clock chip. Without this setting, the clock stops when the 
 - **Where it is:** **Settings → System → Clock → Keep clock during sleep**. It is on by default. It is shown only on the Xteink X4. You can turn it off.
 - **Low battery:** with 20% battery or less, the device switches the clock off during sleep to save power, as it does with the setting off.
 - **Silent sync:** about every 3 hours of sleep, the reader wakes for a moment. The screen does not change. It checks the battery and, when a saved Wi-Fi network is in range, corrects the clock from the network. No books or reading stats are sent.
+- **"Syncing device" page:** when you wake the reader and the time is not certain, it may show a page with your reading statistics and **Syncing device** for up to about 20 seconds. It sets the clock over a saved Wi-Fi network, and then your book or Home opens by itself. If there is no network, the book opens anyway. The page shows at most once every 3 hours, or after the power was cut in sleep. It needs a saved Wi-Fi network and at least 5% battery or USB power. Hold the power button to sleep instead.
 
 With the setting on, the clock text tells you how much to trust the hour:
 
@@ -612,7 +613,7 @@ A line is left out when there is no data for it. With the setting off, both line
 
 The clock log is in `/.crosspoint/clock_drift.jsonl` and `/.crosspoint/clock_drift_old.jsonl` on the SD card (up to 64 KB each). It holds the times of sleeps, wakes and syncs, the clock drift, the battery level and voltage, the chip temperature, a clock calibration value and the firmware version. It holds no book titles, account or Wi-Fi details. It is never uploaded. It is safe to delete.
 
-Turning **Keep clock during sleep** off returns to the old behavior: sleep on battery cuts the power, the hour is hidden after waking until the next Wi-Fi sync or until you set the time by hand, there is no silent sync, and the `~` and `--:--` marks are not used.
+Turning **Keep clock during sleep** off returns to the old behavior: sleep on battery cuts the power, the hour is hidden after waking until the next Wi-Fi sync or until you set the time by hand, there is no silent sync and no **Syncing device** page, and the `~` and `--:--` marks are not used.
 
 ### 3.7 Sleep Screen
 

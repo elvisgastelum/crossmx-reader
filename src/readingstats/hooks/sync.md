@@ -10,14 +10,14 @@ also downloads the stats (RST-44).
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
-| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
-| src/main.cpp | 474 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
-| src/main.cpp | 495 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
-| src/main.cpp | 614 | Clears the dated-session count before Sync On Sleep (IRS-15). |
-| src/main.cpp | 626 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
-| src/main.cpp | 824 | Policy on only: restores the clock floor before the clock chip is read, and learns whether the clock was lost (APC-10). |
-| src/main.cpp | 842 | Policy off: restores the clock floor as upstream; policy on: already done (APC-10). Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on or a lost clock starts a new span, deep sleep keeps it (IRS-6); policy on: notes the wake for the clock log (APC-10); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
-| src/main.cpp | 1352 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
+| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), on the X4 the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
+| src/main.cpp | 488 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
+| src/main.cpp | 509 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
+| src/main.cpp | 628 | Clears the dated-session count before Sync On Sleep (IRS-15). |
+| src/main.cpp | 640 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
+| src/main.cpp | 838 | Policy on only: restores the clock floor before the clock chip is read, and learns whether the clock was lost (APC-10). |
+| src/main.cpp | 856 | Policy off: restores the clock floor as upstream; policy on: already done (APC-10). Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on or a lost clock starts a new span, deep sleep keeps it (IRS-6); policy on: notes the wake for the clock log (APC-10); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1378 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9) and the manual clock check read by the first-join chip sync (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 544 | On the first join, skips the chip sync while `manualClock::chipSyncAllowed()` is false; `trustedtime::startSync` and `dating::requestBackground` still run, and `clockHasBeenSynced` is unchanged (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 559 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
@@ -69,8 +69,10 @@ start or stop between two checks can add to that.
 takes the same `stop` function and ends with `STOPPED`), and always turns the radio off. Only then
 it moves the queued correction to the SD card with `stepLog::save()`. It needs the SD card mounted
 and starts no screen, session, dating, upload or plugin event. It does not depend on the silent
-wake, so a normal wake can use it. The silent wake is described in
-[sleep.md](sleep.md#silent-clock-sync-apc-11).
+wake: the "Syncing device" page of a normal wake uses it too, with 5 s for the time request
+(`timeWaitMs`) instead of 10 s. The silent wake is described in
+[sleep.md](sleep.md#silent-clock-sync-apc-11), the page in
+[sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
 The caller owns the radio: after any result but `JOINED` it must turn the radio off.
 
 Every join asks for network time again with `wifiJoin::requestNetworkTime()`, also when SNTP

@@ -85,4 +85,62 @@ leftovers = [
     if "CROSSMX_KEEP_CLOCK_TEST" in path.read_text()
 ]
 assert not leftovers, leftovers
+
+# The "Syncing device" page: its branch follows the four silent branches and comes before Home; a marker of a dead
+# page is taken before the chain and keeps the crash screen away.
+in_order(
+    SETUP,
+    "const bool splashDied = splashRun::takeMarker();",
+    "} else if (rebootedFromPanic && !splashDied) {",
+    "resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_READER",
+    "resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_JOIN_NETWORK",
+    "resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SETTINGS",
+    "} else if (resume == BootResume::Silent) {",
+    "} else if (!splashDied && readingstats::startSyncSplash(",
+    "} else if (wakeToHome) {",
+)
+assert len(re.findall(r"resume == BootResume::Silent", SETUP[SETUP.index("takeMarker()") :])) >= 4
+
+# The restart behind the page keeps the picture; the others still show the loading popup.
+assert "drawPopup" not in function("void silentRestartKeepingScreen(")
+assert "drawPopup" in function("static void silentRestartTo(")
+
+# Sleeping from the page counts as a sleep from the reader when it opens a book; the flag is saved after the
+# activities were told.
+in_order(
+    function("void enterDeepSleep("),
+    "APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();",
+    "deliverSleepPluginEvents(",
+    "APP_STATE.saveToFile();",
+)
+in_order(
+    function("static void deliverSleepPluginEvents("),
+    "activityManager.prepareForSleep()",
+)
+SPLASH_CPP = (ROOT / "src/readingstats/ui/SyncSplashActivity.cpp").read_text()
+SPLASH_H = (ROOT / "src/readingstats/ui/SyncSplashActivity.h").read_text()
+prepare = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::prepareForSleep()") :]
+prepare = prepare[: prepare.index("\n}\n")]
+in_order(prepare, "APP_STATE.lastSleepFromReader = true;", "splashRun::ended();")
+for word in ("isReaderActivity", "emit", "drawPopup"):
+    assert word not in SPLASH_CPP.replace("isReaderActivity() and", ""), word
+    assert word not in SPLASH_H, word
+leave = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::leave()") :]
+leave = leave[: leave.index("\n}\n")]
+in_order(leave, "splashRun::ended();", "silentRestartKeepingScreen(")
+
+# Only main.cpp starts the page, and only the page and its style file draw the sync icon.
+users = sorted(
+    path.name
+    for path in (ROOT / "src").rglob("*")
+    if path.suffix in (".cpp", ".h") and "startSyncSplash(" in path.read_text() and not path.name.startswith("SyncSplashActivity")
+)
+assert users == ["main.cpp"], users
+drawers = sorted(
+    path.name
+    for path in (ROOT / "src").rglob("*")
+    if path.suffix in (".cpp", ".h") and "drawSyncSplashPage(" in path.read_text()
+)
+assert drawers == ["SleepStyleFull.cpp", "SleepStyleFull.h", "SyncSplashActivity.cpp"], drawers
+
 print("sleep paths OK")
