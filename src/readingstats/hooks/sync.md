@@ -20,8 +20,8 @@ also downloads the stats (RST-44).
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9) and the manual clock check read by the first-join chip sync (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 544 | On the first join, skips the chip sync while `manualClock::chipSyncAllowed()` is false; `trustedtime::startSync` and `dating::requestBackground` still run, and `clockHasBeenSynced` is unchanged (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 559 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
-| src/network/WifiJoin.cpp | 14 | Includes `networkTime` for the time request after a join (APC-4). |
-| src/network/WifiJoin.cpp | 168 | After a join, asks for network time again through `networkTime::request()`, also when SNTP already runs; a flag-off build calls `trustedtime::startSync()` as upstream does (APC-4). |
+| src/network/WifiJoin.cpp | 13 | Includes `networkTime` for the time request after a join (APC-4). |
+| src/network/WifiJoin.cpp | 157 | After a join, asks for network time again through `networkTime::request()`, also when SNTP already runs; a flag-off build calls `trustedtime::startSync()` as upstream does (APC-4). |
 | platformio.ini | 320 | Turns lwIP's random SNTP startup delay off in every C3 env, so a time request goes out at once. It is a core setting, so the C3 flag-off build has it too (APC-4). |
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync

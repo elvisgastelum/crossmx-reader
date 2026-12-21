@@ -5,7 +5,6 @@
 #include <WiFi.h>
 
 #include <algorithm>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -43,22 +42,14 @@ bool interrupted(const Options& options, const unsigned long began, Result& resu
 }
 
 // The last network used, then the first other saved one. No scan.
-std::vector<WifiCredential> pickLastThenOther() {
-  const std::string last = WIFI_STORE.getLastConnectedSsid();
-  std::optional<WifiCredential> first = last.empty() ? std::nullopt : WIFI_STORE.findCredential(last);
-  std::optional<WifiCredential> second;
-  for (size_t i = 0; i < WIFI_STORE.getCredentialCount() && !second; i++) {
-    std::optional<WifiCredential> saved = WIFI_STORE.getCredentialAt(i);
-    if (!saved || (first && saved->ssid == first->ssid)) continue;
-    if (first) {
-      second = std::move(saved);
-    } else {
-      first = std::move(saved);
-    }
-  }
+std::vector<WifiCredential> pickWithoutScan() {
   std::vector<WifiCredential> picked;
-  if (first) picked.push_back(std::move(*first));
-  if (second) picked.push_back(std::move(*second));
+  if (auto last = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid())) picked.push_back(std::move(*last));
+  for (size_t i = 0; i < WIFI_STORE.getCredentialCount() && picked.size() < MAX_NETWORKS; i++) {
+    auto saved = WIFI_STORE.getCredentialAt(i);
+    if (!saved || (!picked.empty() && saved->ssid == picked.front().ssid)) continue;
+    picked.push_back(std::move(*saved));
+  }
   return picked;
 }
 
@@ -138,10 +129,8 @@ Result join(const Options& options) {
                     (options.pick == Pick::SCAN_IF_SEVERAL && WIFI_STORE.getCredentialCount() > 1);
   if (scan) {
     if (!pickByScan(options, began, networks, result)) return result;
-  } else if (options.pick == Pick::LAST_THEN_OTHER) {
-    networks = pickLastThenOther();
-  } else if (auto only = WIFI_STORE.getCredentialAt(0)) {
-    networks.push_back(std::move(*only));
+  } else {
+    networks = pickWithoutScan();
   }
   if (networks.empty()) return Result::NO_NETWORK;
 
