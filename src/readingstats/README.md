@@ -421,6 +421,11 @@ shared limit, the stop and memory checks before each phase, that unsent data sta
 another device's position, asks or does nothing. `seen_records` proves the file of handled records and
 `credential_default` the start value of Sync Behavior.
 
+`policy_off` covers the whole flow in one test with the setting off: sleep, wake, clock text, sessions, the clock log
+and the "Syncing device" page. Its expected values are the output of the firmware from before the setting (commit
+69c6f563), recorded by `policy_off/record_baseline.sh`; never record them again from newer code.
+`test/test_crossmx_strings.py` proves that this is the only setting added since that commit.
+
 Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
 and how much battery the sleep uses:
 
