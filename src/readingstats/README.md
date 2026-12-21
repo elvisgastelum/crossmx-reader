@@ -328,9 +328,14 @@ one.
 ### Keep clock during sleep
 
 X4 only. The level and the policy (`power/SleepPolicy.h`) exist, but no sleep path uses them yet, so
-these checks start to apply with the story that connects them.
+the battery check starts to apply with the story that connects them. The Wi-Fi join check applies now.
 
 - **Real battery level.** Measure the cell with a multimeter near full, near half and near 3.74 V.
   Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
   smaller than 10%, and USB plugged in and unplugged is each seen correctly. Failure signs: a level of
   0% or 100% at mid charge, jumps between reads, USB seen as present after unplugging.
+- **Wi-Fi join.** Join a saved network from the Wi-Fi screen, run "Sync Clock Now", refresh All Devices
+  with Wi-Fi off, then sleep with Sync On Sleep on. Once the silent sync uses the stop check, also press
+  power during its join. Expected: each path joins and gets the time, normally within 5 s, and the power
+  press ends the join within about 100 ms. Failure signs: a hang, a network in range not joined, a time
+  that arrives only after 5 s or more.

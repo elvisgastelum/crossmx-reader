@@ -10,16 +10,18 @@ also downloads the stats (RST-44).
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
-| src/main.cpp | 62 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
-| src/main.cpp | 534 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
-| src/main.cpp | 555 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
-| src/main.cpp | 655 | Clears the dated-session count before Sync On Sleep (IRS-15). |
-| src/main.cpp | 667 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
-| src/main.cpp | 862 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
-| src/main.cpp | 1369 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
+| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
+| src/main.cpp | 469 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
+| src/main.cpp | 490 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
+| src/main.cpp | 590 | Clears the dated-session count before Sync On Sleep (IRS-15). |
+| src/main.cpp | 602 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
+| src/main.cpp | 797 | Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on starts a new span, deep sleep keeps it (IRS-6); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1304 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9) and the manual clock check read by the first-join chip sync (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 544 | On the first join, skips the chip sync while `manualClock::chipSyncAllowed()` is false; `trustedtime::startSync` and `dating::requestBackground` still run, and `clockHasBeenSynced` is unchanged (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 559 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
+| src/network/WifiJoin.cpp | 14 | Includes `networkTime` for the time request after a join (APC-4). |
+| src/network/WifiJoin.cpp | 168 | After a join, asks for network time again through `networkTime::request()`, also when SNTP already runs; a flag-off build calls `trustedtime::startSync()` as upstream does (APC-4). |
 
 `syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
 (`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
@@ -45,6 +47,29 @@ version keeps it and only its acknowledgements start over, and a file too
 short to hold it turns the upload off, because a new `counter_id` would make
 the server count this device's history twice. This is the one exception to
 the version rule in [../README.md](../README.md#state-files).
+
+## Wi-Fi join helper (APC-4)
+
+`wifiJoin::join()` (`src/network/WifiJoin.{h,cpp}`) is the one place that joins a saved
+network without a screen. It tries at most two networks, 10 s each. It calls `options.stop`
+and checks the total limit every 100 ms, in the scan (asynchronous) and in the join; a radio
+start or stop between two checks can add to that.
+
+- `joinWifiForSleep` in `src/main.cpp` uses `SCAN_IF_SEVERAL`: one saved network is tried
+  directly; with several, a scan finds those in range, and the last one used goes first, then the
+  strongest. It keeps its own rules: the battery check (`sleepBatteryAllows`, no join below 20%),
+  the popup, one failed join per sleep and `setSleep(false)`.
+- `StatsNetSession::refresh` uses `LAST_THEN_OTHER`: no scan; the last one used, then the first
+  other saved one. Its `WifiPowerSaveGuard` covers the requests.
+
+No caller uses `SCAN_ALWAYS`, `limitMs` or `stop` yet; they are for the silent sync in sleep.
+The caller owns the radio: after any result but `JOINED` it must turn the radio off.
+
+Every join asks for network time again with `wifiJoin::requestNetworkTime()`, also when SNTP
+already runs from an earlier join in the same wake. The Wi-Fi screen keeps its own join, because
+it runs from the activity loop, and calls the same function.
+
+Host tests: `test/reading_stats/wifi_join/`.
 
 ## SNTP step record (IRS-6)
 
@@ -137,7 +162,9 @@ and without a half-written last write.
 before every upload path uploads. It does nothing when no session is held. When
 sessions are held and this power-on has no SNTP step yet, `networkTime::waitForStep`
 (`src/readingstats/time/NetworkTime.{h,cpp}`) restarts SNTP and waits up to 10 s
-for the step generation (`timeSource`, RTC memory, read under its lock) to move.
+for the step generation (`timeSource`, RTC memory, read under its lock) to move. After
+2.5 s without a step it asks once more: the restart can drop the answer to the request
+the join just sent, and lwIP repeats a lost request only after 15 s.
 With a step it dates and appends at once, no wait and no SNTP restart. On timeout
 the sessions stay held and are not in the session log, so the upload that follows
 sends none of them; a later sync dates them.
@@ -177,7 +204,7 @@ sends none of them; a later sync dates them.
   (`src/readingstats/ui/ClockSync.cpp`), because `halClock.syncFromNTP()` returns false without
   a chip. It calls `networkTime::waitForNewStep`: it restarts SNTP and waits up to 10 s for the
   next step, even when this power-on already has one, since the clock drifts across weeks of
-  deep sleep. Then it calls `dating::dateAndPublish()`, drains the plugin events it queued, and
+  deep sleep. It asks once more after 2.5 s, as `waitForStep` does. Then it calls `dating::dateAndPublish()`, drains the plugin events it queued, and
   shows the time from `clockDisplay::formatTime`. A timeout shows the failure screen.
   `clockHasBeenSynced` stays as it is: it only gates the chip sync on the first Wi-Fi join.
 - Chip repair: `chipRepair::poll()` (`src/readingstats/time/ChipRepair.{h,cpp}`) runs in
