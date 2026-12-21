@@ -24,6 +24,10 @@
 #include "util/DictionaryRegistry.h"
 #include "util/SlideSwitch.h"
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/time/ClockPolicy.h"
+#endif
+
 // Build the font family setting dynamically. When registry is non-null, SD card fonts
 // are appended after the built-in fonts. Otherwise only built-in fonts are listed.
 inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
@@ -338,6 +342,10 @@ inline bool isHiddenOnDevice(const SettingInfo& s) {
       return false;
     case StrId::STR_CLOCK_SYNCED:
       return !halClock.isAvailable();
+#if FREEINK_DEVICE_X4
+    case StrId::STR_RS_KEEP_CLOCK:
+      return !clockPolicy::offered(clockPolicy::board());
+#endif
 #else
     // Clock settings need the RTC, as on the device (ClockSettingsActivity).
     case StrId::STR_CLOCK:

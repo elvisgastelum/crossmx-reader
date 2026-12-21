@@ -18,6 +18,14 @@ developer machine, not on the device.
   stories rely on.
 - `manual_clock/` tests the manual clock offset (storage, time state, clock display) and a manual set over
   the held store and dating.
+- `clock_policy/` tests the clock policy: the setting AND a confirmed X4.
+- `seen_records/` tests the file of handled server records: layout, other versions, the book limit and power cuts.
+- `credential_default/` runs the real credential store: Sync Behavior of a new install, an old file and a bad value.
+- `wake_sync/` tests the book sync of the "Syncing device" page at wake: phase order, the shared time limit and the
+  checks before each phase.
+- `policy_off/` runs the clock flow with "Keep clock during sleep" off and compares it with `Baseline.inc`, the output
+  of the same scenarios on commit 69c6f563 (from before the setting). `record_baseline.sh` made that file from that
+  commit only. When the test fails, the code changed behavior: fix the code, not the file.
 - `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.
 
 ## Add a test

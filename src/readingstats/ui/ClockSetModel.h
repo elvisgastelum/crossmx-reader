@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "readingstats/power/DriftLog.h"
 #include "readingstats/time/ManualClock.h"
 
 // Host-testable logic behind the Clock screen: date checks, local time to UTC, field stepping and the notes.
@@ -62,8 +63,14 @@ CheckInfo checkNote(bool hasResult, const manualClock::CheckResult& result);
 void formatNote(char* buf, size_t bufSize, const Applied& applied, bool hasCheck,
                 const manualClock::CheckResult& check);
 
+// The usage lines under the Clock screen note, from the clock log: the last sync (with how far the clock was off
+// and its rate when known) and the last sleep's battery use. A line without data is left out; "" when there is
+// none. Lines are joined by '\n'. Always terminated; when both do not fit, the second is dropped.
+void formatUsage(char* buf, size_t bufSize, const driftLog::Summary& summary, bool use12Hour);
+
 // The time the Sync clock now row and the sync result show: clockDisplay::formatTime, i.e. the time-state known-now
-// with the manual offset applied. On the X4 an estimated time (the last-known one after a battery sleep) is "Not Set".
+// with the manual offset applied. On the X4 with the clock policy off, an estimated time (the last-known one after a
+// battery sleep) is "Not Set"; with it on, the row reads "--:--" after a cut and carries a "~" like the clock.
 // On a chip board without a manual offset in effect (manualClock::now false) the time shows only once the chip was
 // synced (chipSynced). False means "Not Set".
 bool syncRowTime(char* buf, size_t bufSize, bool use12Hour, bool chipSynced);

@@ -11,8 +11,8 @@ Forward page turns and the page sidecar (RST-12, RST-35).
 | src/activities/reader/ReaderSession.cpp | 41 | The session start takes the tag of the anchor it takes its time from (IRS-10). |
 | src/activities/reader/ReaderSession.cpp | 55 | Keeps the tag of the stamp that becomes the next anchor (IRS-10). |
 | src/activities/reader/ReaderSession.cpp | 75 | Clears the forward page counter and the stamp tags when the session resets. |
-| src/activities/reader/EpubReaderActivity.cpp | 1102 | Keeps the length of a queued turn run before it is drained. |
-| src/activities/reader/EpubReaderActivity.cpp | 1111 | Reports every successful turn of a queued run to `noteTurns`. |
+| src/activities/reader/EpubReaderActivity.cpp | 1113 | Keeps the length of a queued turn run before it is drained. |
+| src/activities/reader/EpubReaderActivity.cpp | 1122 | Reports every successful turn of a queued run to `noteTurns`. |
 | src/activities/reader/ReaderActivity.cpp | 22 | Includes the page sidecar and the session stamp. |
 | src/activities/reader/ReaderActivity.cpp | 29 | `stampRender`: stamps a finished render with the chip date or raw clock, plus span and step generation (IRS-10). |
 | src/activities/reader/ReaderActivity.cpp | 165 | At the flush, holds a session whose start was no date yet; otherwise writes the page count to the sidecar and the session on as before (IRS-10). |
@@ -67,10 +67,11 @@ already (stamped from raw `time()` after an SNTP step, or dated from the step be
 was logged), so `deviceTime::forSystemClockBatch` (`src/readingstats/time/DeviceTime.{h,cpp}`,
 registered at boot with `readingSessionLog::setRawDeviceTime`) decides:
 
-- In a span where SNTP has set the clock (`timeSource::snapshot().trusted`): raw `time()`,
+- While the system clock is trusted network time (`timeSource::Snapshot::trustedAt`): raw `time()`,
   with no floor and no manual offset. The floor can sit ahead of real time, and the server
   would move the dated batch back again by that amount.
-- Before a step this power-on: no `device_time` at all. The floor or an estimated clock
+- Before a step this power-on, or 6 hours after the last one with the clock policy on: no
+  `device_time` at all. The floor or an estimated clock
   is not something the dated sessions can be compared with. (An older server, or this
   firmware without the flag, treats a missing field as "no reading", as it does for a clock
   that was never set.)

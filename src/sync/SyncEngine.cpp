@@ -11,6 +11,7 @@
 #include "SyncRequest.h"
 #include "clippings/ClippingSync.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/sync/SeenRecords.h"
 #include "readingstats/sync/StatsNetSession.h"
 #endif
 
@@ -19,9 +20,9 @@ std::string documentIdFor(const std::string& bookPath, const DocumentMatchMethod
   return method == DocumentMatchMethod::FILENAME ? KOReaderDocumentId::calculateFromFilename(bookPath)
                                                  : KOReaderDocumentId::calculate(bookPath);
 }
+}  // namespace
 
-// Returns false only when clipping sync is enabled and failed.
-bool syncExtensions(const std::string& bookPath, const std::string& documentHash) {
+bool syncEngine::syncExtensions(const std::string& bookPath, const std::string& documentHash) {
   // Gate before allocating buffers or contacting the server.
   const bool clippings = KOREADER_STORE.getSyncClippings();
   const bool extensions = KOREADER_STORE.getServerType() != KOReaderServerType::KOSYNC;
@@ -49,7 +50,6 @@ bool syncExtensions(const std::string& bookPath, const std::string& documentHash
   }
   return clippingsSynced;
 }
-}  // namespace
 
 std::string syncEngine::documentId(const std::string& bookPath) {
   return documentIdFor(bookPath, KOREADER_STORE.getMatchMethod());
@@ -57,19 +57,24 @@ std::string syncEngine::documentId(const std::string& bookPath) {
 
 syncEngine::Pull syncEngine::pull(const std::string& bookPath, const bool smartSync) {
   Pull pull;
-  const DocumentMatchMethod method = KOREADER_STORE.getMatchMethod();
-  pull.documentHash = documentIdFor(bookPath, method);
+  pull.documentHash = documentId(bookPath);
   if (pull.documentHash.empty()) return pull;
 
   pull.extensionsSynced = syncExtensions(bookPath, pull.documentHash);
   if (!pull.extensionsSynced) return pull;
 
+  fetchProgress(bookPath, smartSync, pull);
+  return pull;
+}
+
+void syncEngine::fetchProgress(const std::string& bookPath, const bool smartSync, Pull& pull) {
   pull.result = KOReaderSyncClient::getProgress(pull.documentHash, pull.remote);
   LOG_DBG("SYNC", "Remote progress: result=%d http=%d doc=%s", pull.result, KOReaderSyncClient::lastHttpCode,
           pull.documentHash.c_str());
 
   if (smartSync) {
     // The same book may have been synced under the other match method by another device.
+    const DocumentMatchMethod method = KOREADER_STORE.getMatchMethod();
     const std::string alternateHash =
         documentIdFor(bookPath, method == DocumentMatchMethod::FILENAME ? DocumentMatchMethod::BINARY
                                                                         : DocumentMatchMethod::FILENAME);
@@ -84,9 +89,23 @@ syncEngine::Pull syncEngine::pull(const std::string& bookPath, const bool smartS
       }
     }
   }
-  return pull;
 }
 
 KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress) {
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  int64_t acceptedAt = 0;
+  const KOReaderSyncClient::Error result = KOReaderSyncClient::updateProgress(progress, &acceptedAt);
+  if (result == KOReaderSyncClient::OK) {
+    seenRecords::remember(progress.document, seenRecords::make(progress.progress, progress.percentage, acceptedAt));
+  }
+  return result;
+#else
   return KOReaderSyncClient::updateProgress(progress);
+#endif
+}
+
+void syncEngine::rememberHandled(const KOReaderProgress& remote) {
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  seenRecords::remember(remote.document, seenRecords::make(remote.progress, remote.percentage, remote.timestamp));
+#endif
 }

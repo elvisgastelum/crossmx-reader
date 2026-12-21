@@ -102,18 +102,30 @@ recorded_string_bytes() {
   echo "$bytes"
 }
 
-# Fails when <rs-off.bin> is more than the recorded string bytes + SIZE_MARGIN
-# larger than <base.bin>. The tree that holds SIZE_DOC is the current directory.
+# Recorded accepted code growth from the "- Accepted code growth: **N B**" line
+# of SIZE_DOC. A missing line counts as 0.
+recorded_code_bytes() {
+  local doc="$1" line bytes
+  [ -f "$doc" ] || die "missing $doc"
+  line="$(grep -E '^- Accepted code growth:' "$doc" | head -n 1 || true)"
+  bytes="$(printf '%s\n' "$line" | sed -nE 's/.*\*\*([0-9,]+) B\*\*.*/\1/p' | tr -d ,)"
+  echo "${bytes:-0}"
+}
+
+# Fails when <rs-off.bin> is more than the recorded string bytes + the recorded
+# code growth + SIZE_MARGIN larger than <base.bin>. The tree that holds SIZE_DOC
+# is the current directory.
 size_check() {
-  local base_bin="$1" off_bin="$2" strings base off growth limit
+  local base_bin="$1" off_bin="$2" strings code base off growth limit
   [ -f "$base_bin" ] || die "missing $base_bin"
   [ -f "$off_bin" ] || die "missing $off_bin"
   strings="$(recorded_string_bytes "$SIZE_DOC")" || return 1
-  limit=$((strings + SIZE_MARGIN))
+  code="$(recorded_code_bytes "$SIZE_DOC")"
+  limit=$((strings + code + SIZE_MARGIN))
   base="$(wc -c <"$base_bin" | tr -d ' ')"
   off="$(wc -c <"$off_bin" | tr -d ' ')"
   growth=$((off - base))
-  echo "size check: upstream $base B, flag off $off B, growth $growth B, limit $limit B ($strings + $SIZE_MARGIN)"
+  echo "size check: upstream $base B, flag off $off B, growth $growth B, limit $limit B ($strings + $code + $SIZE_MARGIN)"
   summary "Size check \`$(basename "$(dirname "$off_bin")")\`: growth $growth B, limit $limit B"
   if [ "$growth" -gt "$limit" ]; then
     echo "size check FAILED: flag-off firmware grew $growth B, more than $limit B" >&2

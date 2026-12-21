@@ -20,12 +20,20 @@ void sntpAnswer(const int64_t seconds) {
 class TimeStepTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    timeSource::detail::rtc = timeSource::Record{};  // a power loss
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
+    timeSource::detail::rtc = timeSource::Record{};             // a power loss
     timeSource::begin();
     fake_sntp::status = SNTP_SYNC_STATUS_RESET;
     fake_nvs::storedFloor = 0;
     fake_clock::sets = 0;
     fake_clock::lastSeconds = 0;
+    fake_clock::now = -1;
+    fake::keepsClock = false;
+  }
+
+  void TearDown() override {
+    fake_clock::now = -1;
+    fake::keepsClock = false;
   }
 };
 }  // namespace
@@ -33,7 +41,7 @@ class TimeStepTest : public ::testing::Test {
 TEST_F(TimeStepTest, APowerOnStartsWithNoStepAndNoTrust) {
   const timeSource::Snapshot snap = timeSource::snapshot();
   EXPECT_EQ(snap.generation, 0u);
-  EXPECT_FALSE(snap.trusted);
+  EXPECT_FALSE(snap.synced);
   EXPECT_FALSE(snap.hasStep);
 }
 
@@ -46,7 +54,7 @@ TEST_F(TimeStepTest, TheFirstStepRecordsTheTimeBeforeAndAfter) {
   EXPECT_EQ(fake_clock::lastSeconds, NETWORK_TIME);
 
   const timeSource::Snapshot snap = timeSource::snapshot();
-  EXPECT_TRUE(snap.trusted);
+  EXPECT_TRUE(snap.synced);
   EXPECT_EQ(snap.generation, 1u);
   ASSERT_TRUE(snap.hasStep);
   EXPECT_GE(snap.step.before, low);
@@ -71,7 +79,7 @@ TEST_F(TimeStepTest, DeepSleepKeepsTheRecordAndASecondStepContinuesTheGeneration
 
   timeSource::Snapshot snap = timeSource::snapshot();
   EXPECT_EQ(snap.generation, 1u);
-  EXPECT_TRUE(snap.trusted);
+  EXPECT_TRUE(snap.synced);
   EXPECT_TRUE(snap.hasStep);
 
   sntpAnswer(NETWORK_TIME + 3600);  // a later wake, interrupted by a second step
@@ -87,7 +95,7 @@ TEST_F(TimeStepTest, APowerLossClearsTheRecord) {
 
   const timeSource::Snapshot snap = timeSource::snapshot();
   EXPECT_EQ(snap.generation, 0u);
-  EXPECT_FALSE(snap.trusted);
+  EXPECT_FALSE(snap.synced);
   EXPECT_FALSE(snap.hasStep);
 }
 
@@ -105,7 +113,7 @@ TEST_F(TimeStepTest, TheBootFloorRestoreIsNotAStep) {
 
   const timeSource::Snapshot snap = timeSource::snapshot();
   EXPECT_EQ(snap.generation, 0u);
-  EXPECT_FALSE(snap.trusted);
+  EXPECT_FALSE(snap.synced);
   EXPECT_FALSE(snap.hasStep);
 }
 
@@ -129,4 +137,66 @@ TEST_F(TimeStepTest, TheStepIsMarkedUnderWayBeforeTheClockMovesAndClearedWhenRec
   EXPECT_FALSE(hasStepWhenTheClockMoved);  // the record was not written yet: that is the window
   EXPECT_FALSE(timeSource::snapshot().stepping);
   EXPECT_TRUE(timeSource::snapshot().hasStep);
+}
+
+TEST_F(TimeStepTest, ALostClockRestoredByInitStartsANewSpanWithNoTrust) {
+  sntpAnswer(NETWORK_TIME);
+  const uint32_t span = timeSource::snapshot().span;
+  ASSERT_TRUE(timeSource::snapshot().synced);
+
+  fake_clock::now = 5;  // the battery was cut: the clock counts from near 0
+  fake_nvs::storedFloor = NETWORK_TIME;
+  const bool lost = trustedtime::init(true);
+  EXPECT_TRUE(lost);
+  timeSource::begin(lost);
+
+  const timeSource::Snapshot snap = timeSource::snapshot();
+  EXPECT_NE(snap.span, span);
+  EXPECT_FALSE(snap.synced);
+  EXPECT_FALSE(snap.hasStep);
+  EXPECT_EQ(snap.lastSync, 0);
+  EXPECT_EQ(snap.generation, 0u);
+}
+
+TEST_F(TimeStepTest, AKeptClockLeavesTheSpanTheRecordAndTheTrust) {
+  sntpAnswer(NETWORK_TIME);
+  const timeSource::Snapshot before = timeSource::snapshot();
+
+  fake_clock::now = NETWORK_TIME + 3600;  // the clock ran on through the sleep
+  fake_nvs::storedFloor = NETWORK_TIME;
+  const bool lost = trustedtime::init(true);
+  EXPECT_FALSE(lost);
+  timeSource::begin(lost);
+
+  const timeSource::Snapshot snap = timeSource::snapshot();
+  EXPECT_EQ(snap.span, before.span);
+  EXPECT_TRUE(snap.synced);
+  EXPECT_TRUE(snap.hasStep);
+  EXPECT_EQ(snap.generation, before.generation);
+  EXPECT_EQ(snap.lastSync, NETWORK_TIME);
+}
+
+TEST_F(TimeStepTest, WithThePolicyOnTheRealStepOverrideQueuesEachCorrection) {
+  fake::keepsClock = true;
+  sntpAnswer(NETWORK_TIME);
+  const timeSource::Snapshot first = timeSource::snapshot();
+  sntpAnswer(NETWORK_TIME + 3600);
+
+  timeSource::Correction items[timeSource::MAX_PENDING];
+  ASSERT_EQ(timeSource::pendingCorrections(items), 2u);
+  EXPECT_EQ(items[0].span, first.span);
+  EXPECT_EQ(items[0].generation, 0u);
+  EXPECT_EQ(items[0].previousSync, 0);  // the first step of the power-on
+  EXPECT_EQ(items[0].before, first.step.before);
+  EXPECT_EQ(items[0].after, NETWORK_TIME);
+  EXPECT_EQ(items[1].span, first.span);
+  EXPECT_EQ(items[1].generation, 1u);
+  EXPECT_EQ(items[1].previousSync, NETWORK_TIME);
+  EXPECT_EQ(items[1].after, NETWORK_TIME + 3600);
+}
+
+TEST_F(TimeStepTest, WithThePolicyOffTheRealStepOverrideQueuesNothing) {
+  sntpAnswer(NETWORK_TIME);
+  timeSource::Correction items[timeSource::MAX_PENDING];
+  EXPECT_EQ(timeSource::pendingCorrections(items), 0u);
 }

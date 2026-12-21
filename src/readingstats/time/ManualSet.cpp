@@ -15,7 +15,8 @@ Set set(const int64_t utc) {
   uint32_t current = 0;
   if (!rawOffset(offset, current)) return Set::REJECTED;
   const int64_t rawNow = timeState::rawTime();
-  const dating::Inputs asStep{true, timeSource::snapshot().span, rawNow, rawNow + offset};
+  const timeSource::Snapshot snapshot = timeSource::snapshot();
+  const dating::Inputs asStep{true, snapshot.span, rawNow, rawNow + offset, snapshot.generation};
   return dating::applyManual(asStep, generation) ? Set::SET : Set::HELD_FAILED;
 }
 

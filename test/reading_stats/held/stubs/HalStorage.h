@@ -21,6 +21,7 @@ inline int cutAfter = -1;
 inline bool cutHalf = false;
 inline bool dead = false;
 inline int mutations = 0;          // mutations tried since the last resetCut()
+inline int mounts = 0;             // begin() calls
 inline int replaces = 0;           // replaceFile calls since the last resetCut()
 inline int failLogWrites = 0;      // the next writes to the session log fail
 inline int failLogReadAfter = -1;  // session log reads fail once this many have succeeded; -1: never
@@ -82,6 +83,11 @@ class HalStorage : public HarnessHalStorage {
   static HalStorage& getInstance() {
     static HalStorage storage;
     return storage;
+  }
+
+  bool begin() {
+    ++fake::mounts;
+    return true;
   }
 
   HalFile open(const char* path) { return HarnessHalStorage::open(path); }

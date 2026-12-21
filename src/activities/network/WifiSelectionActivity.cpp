@@ -4,7 +4,6 @@
 #include <HalClock.h>
 #include <I18n.h>
 #include <Logging.h>
-#include <TrustedTime.h>
 #include <WiFi.h>
 #include <esp_mac.h>
 
@@ -16,6 +15,7 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/WifiJoin.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/time/ManualClock.h"
@@ -554,8 +554,8 @@ void WifiSelectionActivity::checkConnectionStatus() {
     }
 
     // Every station join is a chance to snap the loan-clock floor to real
-    // time (non-blocking; see TrustedTime).
-    trustedtime::startSync();
+    // time (non-blocking). It asks again even if SNTP runs from an earlier join.
+    wifiJoin::requestNetworkTime();
 #if CROSSMX_READING_STATS         // crossmx: reading-stats
     dating::requestBackground();  // the main loop dates the held sessions once network time is in
 #endif

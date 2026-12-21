@@ -9,8 +9,10 @@ rs_add_test(SessionStampTest
           ${REPO_ROOT}/src/readingstats/time/NetworkTime.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/DeviceTime.cpp
           ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
           ${REPO_ROOT}/src/readingstats/held/HeldSessions.cpp
+          ${REPO_ROOT}/src/readingstats/time/StepLog.cpp
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
           ${REPO_ROOT}/src/readingstats/SessionLogReader.cpp
           ${REPO_ROOT}/src/sync/ReadingSessionLog.cpp

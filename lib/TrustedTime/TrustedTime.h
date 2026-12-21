@@ -20,8 +20,17 @@
 namespace trustedtime {
 
 // Restore the persisted floor into the system clock. Call once at boot,
-// before anything reads time().
-void init();
+// before anything reads time(). Without the option it returns false.
+//
+// With keepRunningClock the caller's clock keeps running through sleep: the
+// callback is still registered and the RAM floor still raised (trustedNow()
+// never goes back), but the floor is restored into the clock only when the
+// clock was lost, that is time() is below the valid window. Returns true
+// exactly then, so the caller can tell that the clock restarted. A clock that
+// ran fast and was set back by a sync sits below the floor; raising it again
+// would undo the sync. Without a valid persisted floor it returns false: a clock
+// that was never set reads near 0 at every wake although it kept running.
+bool init(bool keepRunningClock = false);
 
 // Seed the system clock from a battery-backed RTC epoch. Call at boot, before
 // init(), so init()'s floor restore can veto a lagging RTC. Deep sleep keeps

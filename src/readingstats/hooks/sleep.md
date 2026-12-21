@@ -18,8 +18,180 @@ keeps its values 0..8.
 | src/activities/boot_sleep/SleepActivity.cpp | 992 | Band styles: draw the band into the B/W image frame before any refresh. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1050 | Band styles: keep the band black and white in each gray-plane pass. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1183 | Cover + band: without a cover, only cleans to white so the band page follows. |
+| src/main.cpp | 572 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
+| src/main.cpp | 583 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
+| src/main.cpp | 708 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
+| src/main.cpp | 742 | A silent start (timer wake, or the restart after a crash in a silent wake) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
+| src/main.cpp | 763 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
+| src/main.cpp | 798 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
+| src/SilentRestart.h | 23 | Declares the silent restart that keeps the picture on the panel, for the end of the "Syncing device" page (APC-13). |
+| src/main.cpp | 233 | The silent restart to the book or Home without the loading popup (APC-13). |
+| src/main.cpp | 986 | X4: a "Syncing device" page that ended in a crash or a reset is not shown again, and the wake target opens instead of the crash screen (APC-13). |
+| src/main.cpp | 1015 | X4: after the silent-restart targets and before Home or the book, shows the "Syncing device" page when the time is not trusted (APC-13). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
+
+## Sleep with the clock running (APC-10)
+
+Only with the clock policy on (`time/ClockPolicy.h`): the Keep clock during
+sleep setting is on and the board is a confirmed X4 (see "Keep clock during
+sleep" in [settings.md](settings.md)). With it off every path below sleeps and
+starts as before.
+
+`sleepNow` in `src/main.cpp` is the one way into deep sleep: normal sleep, a
+power press that was too short, a start by USB power, and a timer wake. It
+calls `clockSleep::plan()`, which reads the battery, asks `power/SleepPolicy.h`,
+writes the clock log, and saves the time with `trustedtime::note()` whenever the
+battery will not hold the sleep. `HalPowerManager::prepareClockSleep()` then holds
+the pins and arms the timer, right before `startDeepSleep()`.
+
+- Policy off, an X3, an unclear detection, or 20% or less on battery: GPIO13, the
+  battery latch, goes low and cuts the power, as before. No timer.
+- X4 above 20%, or with an unknown level: GPIO13 is held high, the panel and SD
+  pins are held, and a timer wakes the device after 3 hours.
+- X4 on USB at 20% or less: the same, but GPIO13 goes low, so unplugging cuts the
+  power.
+
+Held pins: panel CS and SD CS high, so neither chip listens to the bus; DC low;
+SCLK and MOSI high; panel RESET high (the SDK does that one). GPIO12 and GPIO13
+are on the VDD3P3_CPU supply of the ESP32-C3, which stays on in deep sleep.
+
+At a start, `restoreLatch()` sets the level and direction of GPIO13 while the
+hold still freezes the pin, and only then releases it. It runs before
+`BoardConfig::holdPowerRails()`, which releases first.
+
+A timer wake (`HalGPIO::WakeupReason::Timer`) skips the panel probe, because the
+probe resets the panel and ends its own sleep. `wakeRoute::probesPanel()` is the
+one rule for that. It then sleeps again before the settings or any activity
+starts. Only the clock log and, when a clock sync is due, the saved Wi-Fi
+networks and the silent sync (next section) use the SD card or the radio. When
+power is pressed at that moment, the start goes on as a power-button wake: the
+pins are released, the panel is probed, and the usual hold check applies. A
+click that starts and ends inside this short check is missed.
+
+A rejected power press and a start by USB power have probed the panel. When its
+power stays on, `sleepNow` starts the panel and sends it back to sleep, without a
+refresh.
+
+## Silent clock sync (APC-11)
+
+A timer wake can correct the clock over a saved Wi-Fi network. The wake stays
+silent. `clockSleep::timerWakeBoots()` (`power/ClockSleep.cpp`) runs it, and
+`power/SilentSync.h` holds the rules for when it is due and for a crash. With
+the clock policy off none of it runs.
+
+The order in one silent wake:
+
+1. The crash marker is set. The battery is read before the radio starts, and
+   the sleep that ends the wake uses that reading.
+2. On battery at 20% or less the power is cut: no Wi-Fi, and the card is
+   mounted only for the clock log. On USB the sync can run at any level.
+3. If the sync is not due, or no network is saved, the radio stays off.
+4. If it is due, the SD card is mounted to read the saved networks. The wake
+   line of the clock log, with its own battery reading, is noted in memory. A scan
+   finds the saved networks in range and the device joins one of them. Then it
+   waits for network time.
+5. The radio is turned off. Then the correction is written to
+   `reading_steps.bin`.
+6. The wake, sync and sleep lines go to the clock log together, the marker is
+   cleared, and the device sleeps.
+
+`clockSyncRun::run()` does steps 4 and 5 (see [sync.md](sync.md#wi-fi-join-helper-apc-4)).
+
+The silent sync never draws the panel, loads the settings, opens a book, makes
+or ends a session, dates sessions, uploads, or sends a plugin event. Held
+sessions stay held. The main loop dates them at the next normal wake.
+
+When it is due: 3 hours after the last silent attempt, whether it worked or not,
+or 3 hours after the last successful sync from any screen. The newer of the two
+counts. A wake up to 5 minutes early still counts as due, because the timer and
+the clock can disagree a little. The first timer after falling asleep is at
+least 15 minutes away, so a sync that is already due runs then.
+
+Limits: the scan, the join and the wait for time end 28 s after the wake. The
+rest of the 30 s is for the radio stop and the SD card. A radio driver call that
+never returns has no hard stop.
+
+Power press: the button is checked every 100 ms in the scan and in the join, and
+every 50 ms in the wait. A press stops the sync. The start then goes on as a
+power-button wake, and the hold is counted from the press. A click shorter than
+one check can be missed.
+
+Crash marker: it lives in RTC memory. Every timer wake sets it at its start and
+clears it last, just before the sleep. A power press clears it too. After a
+panic, watchdog, brownout, CPU lock-up or power glitch with the marker set, the
+start is silent: no panel probe and no crash screen. `crash_report.txt` is still
+written after a panic. There is no Wi-Fi until the next normal wake. The battery
+check goes on every 3 hours. The restart after a crash does not set the marker
+again, so a second crash is an ordinary one and cannot loop.
+`silentSync::begin()` runs before `gpio.begin()`, so it decides from this record
+and never asks the clock policy.
+
+`wakeRoute::silentStart()` and `wakeRoute::probesPanel()` (`power/WakeRoute.h`)
+own those start rules.
+
+Host tests: `test/reading_stats/silent_sync`, `test/reading_stats/wake_route`.
+
+## "Syncing device" page at wake (APC-13)
+
+When the reader wakes an X4 whose time is not trusted, a short page corrects the clock, and then the book or Home
+opens by itself. There is no Skip button. With the clock policy off none of it runs: no page, no marker file, no
+extra SD card access.
+
+`power/SplashRule.h` decides. The page shows only when every line is true:
+
+- The start is a power-button wake. A silent restart, a flash, a crash and a timer wake never show it.
+- "Keep clock during sleep" is on and the board is a confirmed X4.
+- The time is drifting, estimated, set by hand or never synced (`timeState::now()`).
+- The last page was 3 hours ago or more (`splashRule::INTERVAL_S`), whether it worked or not. Failed silent syncs do
+  not count. The record is in RTC memory and belongs to one power-on span, so a wake after a battery cut always tries.
+- A Wi-Fi network is saved.
+- The battery has 5% or more, its level is unknown, or USB is plugged in (`sleepPolicy::wifiAllowed()`).
+
+The saved networks and the battery are read only when the other lines are true.
+
+The order:
+
+1. `setup()` chooses the target, the book or Home, with the usual rule.
+2. `splashRun::start()` writes the marker file `/.crosspoint/sync_splash.run` and notes the attempt. When the file
+   cannot be written, the page is skipped.
+3. `SyncSplashActivity` draws the statistics page without cover or heat map: figures, book, sync icon and
+   "Syncing device". Waking to Home leaves the book out. When the statistics cannot be read, only the last line shows.
+4. When the power button is released, `splashRun::sync()` runs `clockSyncRun::run()` on the loop task: scan, join, time
+   (5 s), correction saved. The radio is turned off, except when the book sync below will run (`keepRadio`). One
+   limit of 20 s counts from the start of the page.
+5. After a sync the held sessions are dated, at most 4 batches of 32. The main loop dates the rest after the restart.
+   Plugin events they queue wait for the next delivery. The clock log gets its sync line at the next sleep.
+6. Book sync (APC-14), only when the time sync ended with `SYNCED`, the wake opens a book
+   (`APP_STATE.openEpubPath`), it is an EPUB and a sync account exists. The page keeps Wi-Fi on and runs
+   `wakeSync::run`: progress, then clippings, bookmarks, reading sessions and statistics, also when Sync On Sleep is
+   off. It shares the same 20 s. Then the radio is turned off. The details are in
+   [sync.md](sync.md#book-sync-at-wake-apc-14). It can move the book to a further page of another device, or ask first;
+   see [sync.md](sync.md#continue-from-another-device-apc-15). A question shows with Wi-Fi off and has no time limit
+   of its own.
+7. The page is drawn once more with the result, the marker is removed, and `silentRestartKeepingScreen()` restarts
+   into the target. The restart gives the Wi-Fi memory back, as after every other Wi-Fi screen. The picture stays until
+   the target draws. No loading popup shows.
+
+The page is an Activity, not a reader: it opens no session. The book sync is started by the page, not by the book,
+and the reader opens on the page that the sync saved.
+
+Power press: it ends the sync within one check, 100 ms in the scan and join and 50 ms in the wait. During a book sync
+request the press is seen only after that phase ends, so the page can stay up to the rest of the limit. The main loop then
+handles the press as on any screen: a hold sleeps, and the book stays the target of the next wake, because
+`prepareForSleep()` sets `lastSleepFromReader`. Any other press opens the target. A click that starts and ends before
+the main loop runs again only ends the sync, also when a click means sleep.
+
+Crash marker: a file, not RTC memory, so it also survives a battery that is pulled or gives out. A start that finds it
+removes it and opens the target without the page, the crash screen or Wi-Fi. `crash_report.txt` is still written. It
+never sleeps again by itself, because only `silentSync` turns a crash into a silent start and a normal wake cleared it.
+
+Limits: 20 s is not a hard bound. A Wi-Fi driver call cannot be stopped in the middle, and dating many held sessions
+comes on top. The same holds for the book sync: a request is cut at 5 s or at the limit, but a DNS lookup, a TCP
+connect or a blocked upload cannot be interrupted. Data that did not fit is sent at the next sync.
+
+Host tests: `test/reading_stats/wake_splash`, the book sync in `test/reading_stats/wake_sync`, the page text in
+`test/reading_stats/sleep`, the order in `test/test_sleep_paths.py`.
 
 ## Order in `SleepActivity::onEnter`
 

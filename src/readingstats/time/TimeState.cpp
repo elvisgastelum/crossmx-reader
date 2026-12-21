@@ -7,6 +7,7 @@
 
 #include <ctime>
 
+#include "ClockPolicy.h"
 #include "ManualClock.h"
 #include "TimeSource.h"
 
@@ -50,9 +51,14 @@ bool dateEpoch(int64_t& out) {
 }
 
 Info classify(const Inputs& in) {
-  if (in.sntpThisPowerOn) return Info{State::Trusted, in.rawNow};
-  if (in.manualActive) return Info{in.chipPlausible ? State::Trusted : State::Estimated, in.manualNow, true};
+  if (in.sntpThisPowerOn && clockPolicy::syncTrusted(in.keepsClock, in.lastSync, in.rawNow)) {
+    return Info{State::Trusted, in.rawNow};
+  }
+  if (in.manualActive) {
+    return Info{in.chipPlausible && !in.keepsClock ? State::Trusted : State::Estimated, in.manualNow, true};
+  }
   if (in.chipPlausible) return Info{State::Trusted, in.rawNow};
+  if (in.sntpThisPowerOn) return Info{State::Drifting, in.rawNow};
   if (in.floorKnown) return Info{State::Estimated, in.rawNow};
   return Info{State::NeverSynced, 0};
 }
@@ -60,15 +66,18 @@ Info classify(const Inputs& in) {
 Info now() {
   int64_t manualNow = 0;
   const bool manualActive = manualClock::now(manualNow);
-  // An active manual time runs over the chip, so a readable chip keeps it trusted. Otherwise the chip counts
-  // only as dateEpoch() reads it (chipDate): a manual record holds back a chip it knows is wrong.
+  // An active manual time runs over the chip, so with the policy off a readable chip keeps it trusted. Otherwise the
+  // chip counts only as dateEpoch() reads it (chipDate): a manual record holds back a chip it knows is wrong.
   int64_t chip = 0;
-  const Inputs in{timeSource::snapshot().trusted,
+  const timeSource::Snapshot snapshot = timeSource::snapshot();
+  const Inputs in{snapshot.synced,
                   manualActive ? chipPlausible() : chipDate(chip),
                   trustedtime::trustedNow() != 0,
                   rawTime(),
                   manualActive,
-                  manualNow};
+                  manualNow,
+                  snapshot.lastSync,
+                  clockPolicy::keepsClock()};
   return classify(in);
 }
 

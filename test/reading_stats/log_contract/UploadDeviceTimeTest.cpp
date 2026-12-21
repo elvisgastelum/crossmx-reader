@@ -11,6 +11,7 @@
 
 #include <string>
 
+#include "ClockPolicy.h"
 #include "DeviceTime.h"
 #include "TimeSource.h"
 #include "sync/ReadingSessionLog.h"
@@ -37,8 +38,11 @@ class UploadDeviceTime : public ::testing::Test {
     fake::now = FLOOR_AHEAD;
     timeSource::detail::rtc = timeSource::Record{};
     timeSource::begin();
+    fake::keepsClock = false;
     readingSessionLog::setRawDeviceTime(deviceTime::forSystemClockBatch);
   }
+
+  void TearDown() override { fake::keepsClock = false; }
 
   static void stepClock() { timeSource::recordStep(RAW - 50, RAW); }
 
@@ -58,7 +62,7 @@ class UploadDeviceTime : public ::testing::Test {
 
 TEST_F(UploadDeviceTime, TrustedSpanSendsRawTimeNotTheFloor) {
   stepClock();
-  ASSERT_TRUE(timeSource::snapshot().trusted);
+  ASSERT_TRUE(timeSource::snapshot().synced);
   const JsonDocument body = upload(false);
   EXPECT_EQ(body["device_time"].as<int64_t>(), RAW);
 }
@@ -71,7 +75,7 @@ TEST_F(UploadDeviceTime, TrustedSpanSendsRawTimeEvenWhenTheClockStepsBack) {
 }
 
 TEST_F(UploadDeviceTime, WithoutAStepThisPowerOnTheBatchSendsNoDeviceTime) {
-  ASSERT_FALSE(timeSource::snapshot().trusted);
+  ASSERT_FALSE(timeSource::snapshot().synced);
   const JsonDocument body = upload(false);  // the floor is not a clock the dated sessions can be compared with
   EXPECT_FALSE(body["device_time"].is<int64_t>());
 }
@@ -101,4 +105,18 @@ TEST_F(UploadDeviceTime, TheSessionsOfABatchAreSentUnchanged) {
   const JsonDocument body = upload(false);
   EXPECT_EQ(body["items"][0]["started_at"].as<int64_t>(), RAW - 1200);
   EXPECT_EQ(body["items"][0]["ended_at"].as<int64_t>(), RAW - 600);
+}
+
+TEST_F(UploadDeviceTime, WithThePolicyOnASyncJustUnderSixHoursOldStillSendsRawTime) {
+  fake::keepsClock = true;
+  stepClock();
+  fake::rawTime = RAW + clockPolicy::TRUST_S - 60;
+  EXPECT_EQ(upload(false)["device_time"].as<int64_t>(), RAW + clockPolicy::TRUST_S - 60);
+}
+
+TEST_F(UploadDeviceTime, WithThePolicyOnASyncOverSixHoursOldLeavesDeviceTimeOut) {
+  fake::keepsClock = true;
+  stepClock();
+  fake::rawTime = RAW + clockPolicy::TRUST_S + 60;
+  EXPECT_FALSE(upload(false)["device_time"].is<int64_t>());
 }

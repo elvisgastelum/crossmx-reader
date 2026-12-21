@@ -398,6 +398,10 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   // on next WiFi connect, which is useful when crossing time zones.
   emit(SettingInfo::Toggle(StrId::STR_CLOCK_SYNCED, &CrossPointSettings::clockHasBeenSynced, "clockHasBeenSynced",
                            StrId::STR_CUSTOMISE_STATUS_BAR));
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  emit(SettingInfo::Toggle(StrId::STR_RS_KEEP_CLOCK, &CrossPointSettings::keepClockInSleep, "keepClockInSleep",
+                           StrId::STR_CUSTOMISE_STATUS_BAR));
+#endif
 #if FREEINK_CAP_TOUCH
   if (BoardConfig::hasHomeKey()) {
     for (unsigned i = 0; i < 3; ++i) {
