@@ -87,7 +87,9 @@ void KOReaderSyncActivity::saveProgressAndReturn(int spineIndex, int page) {
     requestUpdate(true);
     return;
   }
-  syncEngine::rememberHandled(documentHash, remoteProgress);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  syncEngine::rememberHandled(remoteProgress);
+#endif
   returnToReader();
 }
 
@@ -264,7 +266,9 @@ void KOReaderSyncActivity::performSync() {
             remoteProgress.progress.c_str(), remotePosition.spineIndex, remotePosition.pageNumber);
     switch (comparison) {
       case ProgressComparison::Synchronized:
-        syncEngine::rememberHandled(documentHash, remoteProgress);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+        syncEngine::rememberHandled(remoteProgress);
+#endif
         completeAlreadySynced();
         return;
       case ProgressComparison::LocalAhead:

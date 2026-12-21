@@ -13,8 +13,10 @@ also downloads the stats (RST-44).
 | src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14). |
 | src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run`: progress first, then `syncEngine::syncExtensions`, all under one `SyncDeadline` (APC-14). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 159 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
-| src/activities/reader/KOReaderSyncActivity.cpp | 189 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 90 | Stores the server record whose page the manual sync applied as handled (APC-15). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 161 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 191 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 269 | Stores a server record that is already the local page as handled (APC-15). |
 | src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), on the X4 the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
 | src/main.cpp | 488 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
 | src/main.cpp | 509 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
@@ -162,7 +164,8 @@ sync, that Smart Sync also looks for a record under the other document match met
 the last line says "Moved from 12.34% to 45.67%". The old page is not stored and there is no undo; Go to % goes back.
 
 **Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue from there" and "Stay here".
-Back is "Stay here". So is no answer: the question stays until auto-sleep, and `prepareForSleep()` then stores the
+It takes input only after it is drawn and Confirm and Back were up for 150 ms, so a press made during the sync does
+not answer it. Back is "Stay here". So is no answer: the question stays until auto-sleep, and `prepareForSleep()` then stores the
 record as handled. "Stay here" uploads nothing, and the next wake still opens the book. A power press during the sync
 opens the book without the question; it comes back at a later page.
 
@@ -171,8 +174,11 @@ record this device handled: server timestamp and position. These paths write it:
 
 - `syncEngine::push()`, for each accepted upload: the wake sync, Sync On Sleep and the manual Sync Progress. The
   timestamp comes from the answer to the PUT. When either side has none, the position alone decides.
-- `syncEngine::rememberHandled()`, when the manual sync applies the server's page or finds both sides equal.
-- `wakeSync`, after a move, an answer, or when both sides are equal.
+- `syncEngine::rememberHandled()`, when the manual sync applies the server's page or finds both sides equal, and in
+  `wakeSync` after a move, an answer, or when both sides are equal.
+
+A record found under the other match method is kept under its own document id, so an upload under the configured id
+does not hide it.
 
 A further record that Sync On Sleep, or a manual sync left with Back, only saw is not stored, so the next page still
 moves or asks. A move saves the page first and the record second: a power cut between them leaves both sides equal.

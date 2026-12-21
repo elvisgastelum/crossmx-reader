@@ -47,7 +47,6 @@ struct Continuation {
   enum class Kind : uint8_t { NONE, MOVED, ASK };
   Kind kind = Kind::NONE;
   float localPercentage = 0.0f;  // before a move; 0.0 to 1.0
-  std::string documentHash;
   KOReaderProgress remote{};
   CrossPointPosition position{};  // the server's position in the local book
 };

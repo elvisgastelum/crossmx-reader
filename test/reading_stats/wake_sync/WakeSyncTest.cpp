@@ -1088,7 +1088,7 @@ TEST_F(WakeSyncTest, SmartSyncMovesToAFurtherRecordAfterAnotherWasHandledWithout
     EXPECT_EQ(first.continuation.remote.percentage, 0.75f);
     EXPECT_EQ(first.continuation.remote.progress, "x");
     EXPECT_EQ(first.continuation.remote.timestamp, 5);
-    EXPECT_EQ(first.continuation.documentHash, documentId);
+    EXPECT_EQ(first.continuation.remote.document, documentId);
     EXPECT_EQ(first.continuation.position.spineIndex, 5);
     EXPECT_EQ(first.continuation.position.pageNumber, 3);
     EXPECT_EQ(first.continuation.position.hasVisibleTextOffset, withOffset);
@@ -1148,7 +1148,7 @@ TEST_F(WakeSyncTest, SmartSyncWithNoRecordAsksOnceAndChangesNothingOnTheDevice) 
   EXPECT_EQ(woke.continuation.kind, wakeSync::Continuation::Kind::ASK);
   EXPECT_EQ(woke.continuation.localPercentage, 0.5f);
   EXPECT_EQ(woke.continuation.remote.percentage, 0.75f);
-  EXPECT_EQ(woke.continuation.documentHash, documentId);
+  EXPECT_EQ(woke.continuation.remote.document, documentId);
   EXPECT_EQ(woke.continuation.position.spineIndex, 5);
   EXPECT_EQ(woke.continuation.position.pageNumber, 3);
   EXPECT_EQ(woke.probe.phases, (std::vector<Phase>{Phase::PROGRESS, Phase::READING_DATA}));
@@ -1406,7 +1406,8 @@ TEST_F(WakeSyncTest, ARecordTheManualSyncAppliedIsRememberedSoTheNextWakeDoesNot
     remote.percentage = 0.75f;
     remote.timestamp = 5;
 
-    syncEngine::rememberHandled(documentId, remote);
+    remote.document = documentId;
+    syncEngine::rememberHandled(remote);
 
     EXPECT_EQ(handled(serverRecord()), seenRecords::Match::SAME);
     const Woke woke = wakeNow();
@@ -1486,15 +1487,14 @@ TEST_F(WakeSyncTest, SmartSyncMovesToTheAlternateDocumentsFurtherRecordAndAskEve
     const Woke woke = wakeNow();
 
     EXPECT_EQ(woke.result, Result::DONE);
-    EXPECT_EQ(woke.continuation.documentHash, primary) << "the record is kept under the configured id";
     if (smart) {
       EXPECT_EQ(progressTrace(), (std::vector<std::string>{progressGetFor(primary), progressGetFor(alternate)}));
       EXPECT_EQ(woke.continuation.kind, wakeSync::Continuation::Kind::MOVED);
       EXPECT_EQ(woke.continuation.remote.progress, "y") << "the alternate record is the one moved to";
       EXPECT_FLOAT_EQ(woke.continuation.remote.percentage, 0.8f);
       EXPECT_EQ(progressBin(), bytes({6, 0, 2, 0, 0, 0}));
-      EXPECT_EQ(handled(seenRecords::make("y", 0.8f, 6)), seenRecords::Match::SAME);
-      EXPECT_EQ(handled(seenRecords::make("x", 0.6f, 5)), seenRecords::Match::DIFFERENT);
+      EXPECT_EQ(seenRecords::match(alternate, seenRecords::make("y", 0.8f, 6)), seenRecords::Match::SAME);
+      EXPECT_EQ(handled(seenRecords::make("y", 0.8f, 6)), seenRecords::Match::DIFFERENT) << "the old one stays";
       EXPECT_EQ(comparisons, 2) << "both records were mapped";
     } else {
       EXPECT_EQ(progressTrace(), (std::vector<std::string>{progressGetFor(primary)})) << "only one GET";
@@ -1504,6 +1504,30 @@ TEST_F(WakeSyncTest, SmartSyncMovesToTheAlternateDocumentsFurtherRecordAndAskEve
       EXPECT_EQ(comparisons, 1);
     }
   }
+}
+
+TEST_F(WakeSyncTest, StayHereForAnAlternateRecordHoldsAfterALaterUploadUnderTheConfiguredId) {
+  documentId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  binaryId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  setSmart(true);
+  server.remoteProgress = "x";
+  server.remotePercentage = 0.2f;
+  server.alternates[binaryId] = {200, "y", 0.8f, 6};
+  mappedByXPath["x"] = at(1, 1);
+  mappedByXPath["y"] = at(6, 2);
+  const Woke asked = wakeNow();
+  ASSERT_EQ(asked.continuation.kind, wakeSync::Continuation::Kind::ASK);
+  wakeSync::stayHere(asked.continuation);
+
+  syncEngine::noteSleepBook(BOOK, CrossPointPosition{3, 7, 20});
+  ASSERT_TRUE(syncEngine::prepareSleepSync());
+  fakehttp::requests.clear();
+  syncEngine::syncOnSleep();
+  ASSERT_TRUE(has(trace(), PROGRESS_PUT));
+  const Woke later = wakeNow();
+
+  EXPECT_EQ(later.continuation.kind, wakeSync::Continuation::Kind::NONE);
+  EXPECT_EQ(progressBin(), OLD_PAGE);
 }
 
 TEST_F(WakeSyncTest, ALimitAStopOrLowMemoryAfterTheGetStillReturnsTheContinuationOfTheMoveOrTheQuestion) {
@@ -1537,7 +1561,7 @@ TEST_F(WakeSyncTest, ALimitAStopOrLowMemoryAfterTheGetStillReturnsTheContinuatio
       EXPECT_EQ(probe.phases, (std::vector<Phase>{Phase::PROGRESS})) << "no reading data phase";
       EXPECT_EQ(continuation.kind, smart ? wakeSync::Continuation::Kind::MOVED : wakeSync::Continuation::Kind::ASK);
       EXPECT_EQ(continuation.remote.percentage, 0.75f);
-      EXPECT_EQ(continuation.documentHash, documentId);
+      EXPECT_EQ(continuation.remote.document, documentId);
       EXPECT_EQ(progressBin(), smart ? FURTHER_6 : OLD_PAGE);
       EXPECT_EQ(handled(serverRecord()), smart ? seenRecords::Match::SAME : seenRecords::Match::NONE);
       EXPECT_EQ(fake_lock::held, 0);

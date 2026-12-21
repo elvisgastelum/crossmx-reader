@@ -104,8 +104,8 @@ KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress) {
 #endif
 }
 
-void syncEngine::rememberHandled(const std::string& documentHash, const KOReaderProgress& remote) {
+void syncEngine::rememberHandled(const KOReaderProgress& remote) {
 #if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
-  seenRecords::remember(documentHash, seenRecords::make(remote.progress, remote.percentage, remote.timestamp));
+  seenRecords::remember(remote.document, seenRecords::make(remote.progress, remote.percentage, remote.timestamp));
 #endif
 }

@@ -49,7 +49,7 @@ class SyncSplashActivity final : public Activity {
   wakeSync::Continuation continuation_;
   OptionPopup question_;
   bool continueChosen_ = false;
-  bool ignoreRelease_ = false;  // a button held since before the question must not answer it
+  bool inputOpen_ = false;  // the question takes input once Confirm and Back were up for a moment
   char movedLine_[64] = "";
 };
 

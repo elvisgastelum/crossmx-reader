@@ -21,6 +21,9 @@
 namespace readingstats {
 
 namespace {
+// Longer than the button debounce: a press made during the sync reaches the main loop only after it.
+constexpr uint32_t QUESTION_QUIET_MS = 150;
+
 bool powerPressed(void*) { return gpio.isPowerButtonPhysicallyPressed(); }
 
 void showPhase(void* context, const wakeSync::Phase phase) {
@@ -93,6 +96,7 @@ void SyncSplashActivity::loop() {
                                               continuation_);
         clockSyncRun::radioOff();
         if (bookResult == wakeSync::Result::STOPPED) {
+          if (continuation_.kind == wakeSync::Continuation::Kind::MOVED) showStatus(movedLine());
           enterPowerPress();
           return;
         }
@@ -108,9 +112,12 @@ void SyncSplashActivity::loop() {
     }
 
     case State::Question:
-      if (ignoreRelease_) {
-        ignoreRelease_ = mappedInput.isPressed(MappedInputManager::Button::Confirm) ||
-                         mappedInput.isPressed(MappedInputManager::Button::Back);
+      if (!inputOpen_) {
+        if (mappedInput.isPressed(MappedInputManager::Button::Confirm) ||
+            mappedInput.isPressed(MappedInputManager::Button::Back)) {
+          lastHeld_ = millis();
+        }
+        inputOpen_ = millis() - lastHeld_ >= QUESTION_QUIET_MS;
         return;
       }
       question_.handleInput(mappedInput, [this] {
@@ -168,13 +175,13 @@ void SyncSplashActivity::ask() {
   const char* const options[] = {tr(STR_RS_SYNC_CONTINUE_THERE), tr(STR_RS_SYNC_STAY_HERE)};
   {
     RenderLock lock;
+    status_ = "";  // the button hints take the place of the status line
     question_.showMessage(tr(STR_PROGRESS_FOUND), body.c_str(), options, 2, 0,
                           [this](const int option) { continueChosen_ = option == 0; });
   }
-  ignoreRelease_ = mappedInput.isPressed(MappedInputManager::Button::Confirm) ||
-                   mappedInput.isPressed(MappedInputManager::Button::Back);
   state_ = State::Question;
-  requestUpdate();
+  requestUpdateAndWait();
+  lastHeld_ = millis();
 }
 
 void SyncSplashActivity::answer(const bool continueThere) {
