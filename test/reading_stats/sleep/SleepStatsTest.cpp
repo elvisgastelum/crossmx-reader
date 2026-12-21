@@ -271,7 +271,7 @@ TEST_F(SleepStatsTest, WithoutAClockChipOnlyTheFinishedCountAndBookAppear) {
 TEST_F(SleepStatsTest, FullPageFollowsTheTimeState) {
   using timeState::State;
   const auto summary = sampleSummary();
-  for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
+  for (const State state : {State::Trusted, State::Drifting, State::Estimated, State::NeverSynced}) {
     const bool known = readingstats::datesKnown(state);
     const FullPage page = fill(*summary, known, known ? kToday : StatsMath::NO_DAY, "The Quiet Harbor", 64,
                                readingstats::dateNote(state));
@@ -283,6 +283,7 @@ TEST_F(SleepStatsTest, FullPageFollowsTheTimeState) {
       case State::Trusted:
         EXPECT_EQ(nullptr, page.note);
         break;
+      case State::Drifting:
       case State::Estimated:
         EXPECT_STREQ("Estimated until Wi-Fi sync", page.note);
         break;

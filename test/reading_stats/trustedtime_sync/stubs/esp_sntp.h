@@ -24,14 +24,38 @@ namespace fake_clock {
 inline int sets = 0;
 inline long lastSeconds = 0;
 inline void (*onSet)() = nullptr;  // runs inside settimeofday(): what a reader sees while the clock moves
+// What time() returns while it is 0 or more; -1 leaves the real clock. settimeofday() moves it to the set time.
+inline int64_t now = -1;
 }  // namespace fake_clock
 inline int fake_settimeofday(const timeval* tv, const void*) {
   ++fake_clock::sets;
   fake_clock::lastSeconds = static_cast<long>(tv->tv_sec);
+  if (fake_clock::now >= 0) fake_clock::now = static_cast<int64_t>(tv->tv_sec);
   if (fake_clock::onSet) fake_clock::onSet();
   return 0;
 }
 #define settimeofday fake_settimeofday
+
+// time() as a function-like macro. The std headers a test includes later (gtest) come first, so the macro never
+// reaches their declarations.
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+inline time_t fake_time(time_t* out) {
+  if (fake_clock::now < 0) return std::time(out);
+  const time_t value = static_cast<time_t>(fake_clock::now);
+  if (out) *out = value;
+  return value;
+}
+#define time(arg) fake_time(arg)
 
 inline void sntp_set_sync_status(int status) { fake_sntp::status = status; }
 // The weak function of the pinned framework, replaced by src/readingstats/time/SntpStep.cpp when linked.

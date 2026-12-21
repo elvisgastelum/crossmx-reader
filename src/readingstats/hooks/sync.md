@@ -59,11 +59,13 @@ because the registered sync callback is bypassed. It also records the step in
 generation counter that grows with every step. A flag-off build has no override
 and links the weak default.
 
-The record lives in `RTC_NOINIT` memory beside a magic word, under a `portMUX`
-lock. The boot call (`timeSource::begin()`, the second hook above) clears it only
-when the magic word is missing, that is after a power loss; deep sleep and a
-software restart keep it. The reset reason is never read. Only the first step of
-a power-on is kept; a later step only raises the generation.
+The record lives in `RTC_NOINIT` memory beside a magic word (0x3253524D, "MRS2"),
+under a `portMUX` lock. The boot call (`timeSource::begin(clockLost)`, the second
+hook above) clears it only when the magic word is missing, that is after a power
+loss or when an older layout is found, or when the caller says the clock was lost;
+deep sleep and a software restart keep it. The reset reason is never read. Only
+the first step of a power-on is kept; a later step raises the generation and sets
+`lastSync`, the network time of the latest step.
 
 The span id names one power-on. `timeSource::begin()` bumps a counter in NVS
 (namespace `rsspan`, key `span`) only when the magic word is missing, never
@@ -72,9 +74,12 @@ looks like a cold boot to `time()`, although the clock kept running. When NVS
 cannot be opened the span id is a random word, so two power-ons still differ.
 
 `timeState::now()` (`src/readingstats/time/TimeState.h`) is the only place later
-stories read the time state: trusted (SNTP since power-on, or a chip with a
-plausible date), estimated (the restored floor plus uptime) or never synced,
-with the raw `time()` as the known time (empty while never synced). The host
+stories read the time state: trusted (a sync less than 6 hours old, or a chip
+with a plausible date), drifting (SNTP set the clock, the clock kept running and
+the last sync is 6 hours old or more), estimated (the restored floor plus
+uptime, or a manual time) or never synced, with the raw `time()` as the known
+time (empty while never synced). The 6-hour rule applies only while
+`clockPolicy::keepsClock()` is true; see `src/readingstats/README.md`. The host
 stub `test/reading_stats/harness/TrustedTime.h` has `fake::now` (the floor),
 `fake::rawTime`, `fake::syncResult`, `fake::lastSyncTimeoutMs` and the call
 counters for tests of its readers.

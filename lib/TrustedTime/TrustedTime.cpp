@@ -76,18 +76,23 @@ void configureSntp() {
 
 }  // namespace
 
-void init() {
+bool init(const bool keepRunningClock) {
   sntp_set_time_sync_notification_cb(&onTimeSynced);
   const int64_t floor = readFloor();
-  if (floor < MIN_VALID_EPOCH) return;
+  if (floor < MIN_VALID_EPOCH) return false;
   raiseFloor(floor);
-  if (static_cast<int64_t>(time(nullptr)) < floor) {
+  const int64_t clock = static_cast<int64_t>(time(nullptr));
+  // A kept clock that ran fast and was set back by a sync sits below the floor: raising it again would undo the
+  // sync. With the option only a clock that was lost (still near 0) is restored.
+  if (keepRunningClock && clock >= MIN_VALID_EPOCH) return false;
+  if (clock < floor) {
     // Cold boot reset the clock; resume from the floor so time keeps moving
     // forward across power cycles instead of restarting at epoch 0.
     timeval tv = {static_cast<time_t>(floor), 0};
     settimeofday(&tv, nullptr);
     LOG_DBG("TIME", "Clock restored to persisted floor");
   }
+  return keepRunningClock && clock < MIN_VALID_EPOCH;
 }
 
 void note() {
