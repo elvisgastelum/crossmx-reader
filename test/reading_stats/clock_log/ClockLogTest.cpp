@@ -119,6 +119,20 @@ TEST_F(ClockLogTest, EverySyncGetsOneLineAlsoAfterASave) {
   EXPECT_EQ(events(), "NNSWS") << "a sync is logged once";
 }
 
+TEST_F(ClockLogTest, ASilentSyncAddsItsLineBetweenTheWakeAndTheSleep) {
+  const int64_t now = time(nullptr);
+  timeSource::recordStep(100, now - 10800);
+  sleepAt(60);
+  EXPECT_EQ(events(), "NS");
+
+  clockLog::wake();  // before the radio
+  timeSource::recordStep(now - 540, now);
+  ASSERT_TRUE(stepLog::save());
+  sleepAt(59);
+  EXPECT_EQ(events(), "NSWNS");
+  EXPECT_EQ(lines()[3].driftSeconds, 540);
+}
+
 TEST_F(ClockLogTest, ASyncWhoseFileCannotBeReadYetIsLoggedLater) {
   const int64_t now = time(nullptr);
   timeSource::recordStep(100, now);

@@ -64,6 +64,7 @@ class HalGPIO {
   DeviceType _deviceType = DeviceType::X4;
   bool _deviceConfirmed = false;  // false: detection was unclear and _deviceType is the fallback
   bool _timerWakeBoots = false;
+  unsigned long _pressedAtMs = 0;  // millis() when a silent start saw the power press; 0: at the start
 
   void beginDisplayBus();
 
@@ -86,9 +87,9 @@ class HalGPIO {
   // Start button GPIO and setup SPI for screen and SD card. withDisplay false (a timer wake) skips the panel
   // probe, which resets the panel, and the SPI setup.
   void begin(bool withDisplay = true);
-  // A timer wake that becomes a normal boot: does what begin(false) skipped. From then on getWakeupReason()
-  // answers PowerButton.
-  void continueAsPowerButtonWake();
+  // A silent start that becomes a normal boot: does what begin(false) skipped. From then on getWakeupReason()
+  // answers PowerButton. pressedAtMs is when the press was seen; verifyPowerButtonWakeup() counts the hold from there.
+  void continueAsPowerButtonWake(unsigned long pressedAtMs = 0);
   void prepareForDeepSleep();
 
   // Button input methods
@@ -172,7 +173,8 @@ class HalGPIO {
 #endif
   void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
 
-  // Verify that the physical power button remains held until minimumHoldMs after boot.
+  // Verify that the physical power button remains held until minimumHoldMs after boot (after the press, when
+  // continueAsPowerButtonWake() was given one).
   // Returns true if verification succeeded, false if device should return to sleep.
   // Should only be called when wakeup reason is PowerButton.
   bool verifyPowerButtonWakeup(unsigned long minimumHoldMs);
@@ -192,6 +194,9 @@ class HalGPIO {
 
   // A deep sleep ended by its timer. Needs no begin().
   bool isTimerWake() const;
+
+  // A restart after a crash: panic, CPU lock-up, a watchdog, brownout or power glitch. Needs no begin().
+  bool isCrashRestart() const;
 
   WakeupReason getWakeupReason() const;
 

@@ -13,6 +13,8 @@ inline int resetReason = 0;
 inline int wakeupCause = 0;
 inline bool usb = false;
 inline bool powerPressed = false;
-inline uint8_t deviceOverride = 1;  // NVS: 1 = X4, 2 = X3, 0 = probe
+inline unsigned long nowMs = 0;                 // millis(); delay() advances it
+inline unsigned long powerReleasedAtMs = ~0UL;  // the press ends at this time
+inline uint8_t deviceOverride = 1;              // NVS: 1 = X4, 2 = X3, 0 = probe
 inline int verdict = 0;
 }  // namespace fake_hw

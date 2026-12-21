@@ -62,6 +62,7 @@
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/power/ClockLog.h"
 #include "readingstats/power/ClockSleep.h"
+#include "readingstats/power/SilentSync.h"
 #include "readingstats/power/WakeRoute.h"
 #include "readingstats/session/SessionEvent.h"
 #include "readingstats/time/ChipRepair.h"
@@ -725,9 +726,10 @@ void setup() {
   silentRebootPayload = 0;
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  const bool timerWake = gpio.isTimerWake();
-  if (!timerWake) HalPowerManager::releaseParkedPins();
-  gpio.begin(wakeRoute::probesPanel(wakeRoute::route(timerWake, /*powerPressed=*/false)));
+  // First: a silent start (the sleep timer, or the restart after a crash in a silent sync) must sleep again.
+  const bool silentStart = silentSync::begin(gpio.isTimerWake(), gpio.isCrashRestart());
+  if (!silentStart) HalPowerManager::releaseParkedPins();
+  gpio.begin(wakeRoute::probesPanel(wakeRoute::route(silentStart, /*powerPressed=*/false)));
 #else
   gpio.begin();
 #endif
@@ -745,8 +747,9 @@ void setup() {
   }
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // A timer wake checks the battery, writes the clock log and sleeps again: no settings, activity or panel.
-  if (timerWake && !clockSleep::timerWakeBoots()) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
+  // A silent start checks the battery, may correct the clock, writes the clock log and sleeps again: no settings,
+  // activity or panel.
+  if (silentStart && !clockSleep::timerWakeBoots()) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
 #endif
   const auto wakeupReason = gpio.getWakeupReason();
   // Sample the wake hold now — a click wake is released within milliseconds of

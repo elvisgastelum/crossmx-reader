@@ -44,13 +44,15 @@ assert len(re.findall(r"\bsleepNow\(", SETUP)) == 3
 in_order(SETUP, "case HalGPIO::WakeupReason::PowerButton:", "sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);")
 in_order(SETUP, "case HalGPIO::WakeupReason::AfterUSBPower:", "sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);")
 
-# The latch is driven before its hold is released, and a timer wake ends before anything else starts.
+# The latch is driven before its hold is released, the silent start is known before gpio.begin(), and a silent
+# start (timer wake, or the restart after a crash in a silent sync) ends before anything else starts.
 in_order(
     SETUP,
     "HalPowerManager::restoreLatch();",
     "BoardConfig::holdPowerRails();",
+    "silentSync::begin(gpio.isTimerWake(), gpio.isCrashRestart());",
     "gpio.begin(wakeRoute::probesPanel(",
-    "if (timerWake && !clockSleep::timerWakeBoots()) sleepNow(",
+    "if (silentStart && !clockSleep::timerWakeBoots()) sleepNow(",
     "gpio.getWakeupReason()",
     "Storage.begin()",
     "SETTINGS.loadFromFile()",

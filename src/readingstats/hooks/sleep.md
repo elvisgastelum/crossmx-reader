@@ -18,11 +18,11 @@ keeps its values 0..8.
 | src/activities/boot_sleep/SleepActivity.cpp | 992 | Band styles: draw the band into the B/W image frame before any refresh. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1050 | Band styles: keep the band black and white in each gray-plane pass. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1183 | Cover + band: without a cover, only cleans to white so the band page follows. |
-| src/main.cpp | 557 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
-| src/main.cpp | 568 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
-| src/main.cpp | 693 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
-| src/main.cpp | 727 | A timer wake starts without the panel probe; any other start first releases the pins the sleep held (APC-10). |
-| src/main.cpp | 747 | A timer wake checks the battery and sleeps again, or boots when power is pressed (APC-10). |
+| src/main.cpp | 558 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
+| src/main.cpp | 569 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
+| src/main.cpp | 694 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
+| src/main.cpp | 728 | A silent start (timer wake, or the restart after a crash in a silent sync) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
+| src/main.cpp | 749 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
@@ -55,15 +55,71 @@ hold still freezes the pin, and only then releases it. It runs before
 
 A timer wake (`HalGPIO::WakeupReason::Timer`) skips the panel probe, because the
 probe resets the panel and ends its own sleep. `wakeRoute::probesPanel()` is the
-one rule for that. It then sleeps again before the SD card, the settings or any
-activity starts; only the clock log mounts the card. When power is pressed at
-that moment, the start goes on as a power-button wake: the pins are released,
-the panel is probed, and the usual hold check applies. A click that starts and
-ends inside this short check is missed.
+one rule for that. It then sleeps again before the settings or any activity
+starts. Only the clock log and, when a clock sync is due, the saved Wi-Fi
+networks and the silent sync (next section) use the SD card or the radio. When
+power is pressed at that moment, the start goes on as a power-button wake: the
+pins are released, the panel is probed, and the usual hold check applies. A
+click that starts and ends inside this short check is missed.
 
 A rejected power press and a start by USB power have probed the panel. When its
 power stays on, `sleepNow` starts the panel and sends it back to sleep, without a
 refresh.
+
+## Silent clock sync (APC-11)
+
+A timer wake can correct the clock over a saved Wi-Fi network. The wake stays
+silent. `clockSleep::timerWakeBoots()` (`power/ClockSleep.cpp`) runs it, and
+`power/SilentSync.h` holds the rules for when it is due and for a crash. With
+the clock policy off none of it runs.
+
+The order in one silent wake:
+
+1. The battery is read once, before the radio starts. The same reading is used
+   for the sleep that ends the wake.
+2. On battery at 20% or less the power is cut: no card, no Wi-Fi. On USB the
+   sync can run at any level.
+3. If the sync is not due, or no network is saved, the radio stays off.
+4. If it is due, the SD card is mounted to read the saved networks. The wake
+   line of the clock log is noted in memory and the crash marker is set. A scan
+   finds the saved networks in range and the device joins one of them. Then it
+   waits for network time.
+5. The radio is turned off. Then the correction is written to
+   `reading_steps.bin`.
+6. The wake, sync and sleep lines go to the clock log together, the marker is
+   cleared, and the device sleeps.
+
+`clockSyncRun::run()` does steps 4 and 5 (see [sync.md](sync.md#wi-fi-join-helper-apc-4)).
+
+The silent sync never draws the panel, loads the settings, opens a book, makes
+or ends a session, dates sessions, uploads, or sends a plugin event. Held
+sessions stay held. The main loop dates them at the next normal wake.
+
+When it is due: 3 hours after the last silent attempt, whether it worked or not,
+or 3 hours after the last successful sync from any screen. The newer of the two
+counts. A wake up to 5 minutes early still counts as due, because the timer and
+the clock can disagree a little. The first timer after falling asleep is at
+least 15 minutes away, so a sync that is already due runs then.
+
+Limits: the scan, the join and the wait for time end 28 s after the wake. The
+rest of the 30 s is for the radio stop and the SD card. A radio driver call that
+never returns has no hard stop.
+
+Power press: the button is checked every 100 ms in the scan and in the join, and
+every 50 ms in the wait. A press stops the sync. The start then goes on as a power-button wake, and the hold is counted from the
+press. A click shorter than one check can be missed.
+
+Crash marker: it lives in RTC memory. It is set right before the radio starts
+and cleared last, just before the sleep, or by a power press. After a panic,
+watchdog, brownout, CPU lock-up or power glitch with the marker set, the start
+is silent: no panel probe and no crash screen. `crash_report.txt` is still
+written. There is no Wi-Fi until the next normal wake. The battery check goes on
+every 3 hours. A second crash is an ordinary one, so this cannot loop.
+
+`wakeRoute::silentStart()` and `wakeRoute::probesPanel()` (`power/WakeRoute.h`)
+own those start rules.
+
+Host tests: `test/reading_stats/silent_sync`, `test/reading_stats/wake_route`.
 
 ## Order in `SleepActivity::onEnter`
 
