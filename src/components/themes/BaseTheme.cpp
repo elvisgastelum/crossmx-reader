@@ -402,6 +402,7 @@ void BaseTheme::applyHeaderStatus(const GfxRenderer& renderer, freeink::ui::Head
   // The user's setting alone controls the clock; themes cannot hide or center it.
   static char clockText[10];
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+  static_assert(sizeof(clockText) >= clockDisplay::TEXT_SIZE);
   if (SETTINGS.clockShowInHeader && clockDisplay::formatTime(clockText, sizeof(clockText), SETTINGS.clockFormat == 1)) {
 #else
   if (SETTINGS.clockShowInHeader && halClock.isAvailable() &&
@@ -989,7 +990,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
   // Draw Clock (any board whose RTC probe succeeded)
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   if (sb.showsClock()) {
-    char timeBuf[9];
+    char timeBuf[clockDisplay::TEXT_SIZE];
     if (clockDisplay::formatTime(timeBuf, sizeof(timeBuf), sb.clock12h)) {
 #else
   if (sb.showsClock() && halClock.isAvailable()) {

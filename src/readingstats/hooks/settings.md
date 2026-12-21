@@ -16,9 +16,10 @@ settings file and the web settings page are not changed: they keep upstream
 | src/activities/settings/SettingsActivity.cpp | 210 | Lists the Clock entry on every board, not only boards with a clock chip (IRS-16). |
 | src/activities/settings/StatusBarSettingsActivity.cpp | 74 | Lists the clock entries on every board (IRS-16). |
 | src/SettingsList.h | 331 | Keeps the Clock, Clock format, Timezone, DST and Clock in header rows on boards without a clock chip (IRS-16). |
-| src/activities/settings/ClockSettingsActivity.h | 3 | Includes the Clock screen model for the note members (IRS-20). |
-| src/activities/settings/ClockSettingsActivity.h | 14 | Seven rows in flag-on builds: Set Time and Set Date follow Sync clock now (IRS-20). |
-| src/activities/settings/ClockSettingsActivity.h | 33 | Holds the set result and the note line text, read on enter and when a set screen returns (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.h | 3 | Includes the Clock screen model for the note members and ClockDisplay for the text size (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.h | 15 | Seven rows in flag-on builds: Set Time and Set Date follow Sync clock now (IRS-20). |
+| src/activities/settings/ClockSettingsActivity.h | 32 | The sync row's time buffer holds the longest clock text, `~12:00 PM` (`clockDisplay::TEXT_SIZE`). |
+| src/activities/settings/ClockSettingsActivity.h | 39 | Holds the set result and the note line text, read on enter and when a set screen returns (IRS-20). |
 | src/activities/settings/ClockSettingsActivity.cpp | 17 | Includes ClockDisplay for the sync row, plus the Set Time / Set Date screen and its model (IRS-16, IRS-20). |
 | src/activities/settings/ClockSettingsActivity.cpp | 34 | Adds the Set Time and Set Date row ids (IRS-20). |
 | src/activities/settings/ClockSettingsActivity.cpp | 44 | Adds the Set Time and Set Date row names (IRS-20). |

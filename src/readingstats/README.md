@@ -71,11 +71,12 @@ There are four states.
 | State | Meaning | Sessions | Upload `device_time` | Hour | Note | Manual set |
 | --- | --- | --- | --- | --- | --- | --- |
 | Trusted | The last sync is less than 6 hours old, or the clock chip holds a plausible date. | Stamped trusted and appended at once. | Raw `time()` while SNTP set the clock this power-on and the sync is fresh. | Shown. | None. | Refused while the sync is trusted; accepted when only the chip makes the time trusted. |
-| Drifting | The clock kept running and the last sync is 6 hours old or more. | A new session is held. For now the next dating pass still publishes it with its raw start, because this power-on already has a step. | Left out. | Shown. | "Estimated until Wi-Fi sync". | Accepted; the check waits for the next step. |
-| Estimated | The clock was cut and runs from the saved time, or it was set by hand. | Held until a sync dates them. After a sync in the same power-on (policy on), a hand-set time does not move the start of a held session yet. | Left out. | Hidden, unless set by hand. | "Estimated until Wi-Fi sync". | Accepted. |
+| Drifting | The clock kept running and the last sync is 6 hours old or more. | A new session is held. For now the next dating pass still publishes it with its raw start, because this power-on already has a step. | Left out. | Shown with a `~` (this state needs the policy on). | "Estimated until Wi-Fi sync". | Accepted; the check waits for the next step. |
+| Estimated | The clock was cut and runs from the saved time, or it was set by hand. | Held until a sync dates them. After a sync in the same power-on (policy on), a hand-set time does not move the start of a held session yet. | Left out. | Policy off: hidden, unless set by hand. Policy on: `--:--` after a cut (the date gets the `~`), a `~` when set by hand. | "Estimated until Wi-Fi sync". | Accepted. |
 | Never synced | No floor and no sync. | Held. | Left out. | Hidden. | The never-synced note. | Accepted. |
 
-With the policy off a manual time over a chip stays Trusted.
+With the policy off a manual time over a chip stays Trusted. [hooks/header.md](hooks/header.md) lists the hour and
+date texts per state.
 
 **The 6-hour rule** lives in `time/ClockPolicy.h`: `clockPolicy::syncTrusted()` is the one rule. When the clock
 keeps running in sleep (`clockPolicy::keepsClock()`), a sync is trusted while the raw clock is less than
@@ -91,9 +92,10 @@ the clock was lost.
 
 **Test build flag.** `CROSSMX_KEEP_CLOCK_TEST` turns the policy on. It is off in every build of the repository.
 To try it, add `-DCROSSMX_KEEP_CLOCK_TEST=1` to `build_src_flags` of an env in your personal
-`platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). For now it only
-changes the trust rule: `main.cpp` does not yet pass the policy to `trustedtime::init()`, and the battery is still
-cut in sleep on an X4. The flag will be removed when the setting exists.
+`platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). For now it
+only changes the trust rule and the clock texts: `main.cpp` does not yet pass the policy to
+`trustedtime::init()`, and the battery is still cut in sleep on an X4. The flag will be removed when the setting
+exists.
 
 ## Manual clock (IRS-18)
 

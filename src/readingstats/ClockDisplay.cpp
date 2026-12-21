@@ -6,6 +6,7 @@
 
 #include <cstdio>
 
+#include "time/ClockPolicy.h"
 #include "time/ManualClock.h"
 
 namespace clockDisplay {
@@ -13,12 +14,18 @@ namespace clockDisplay {
 bool shown() {
   // A chip board never needs the time state: no extra chip read on every status bar draw.
   if (halClock.isAvailable()) return true;
-  return shouldShowTime(false, timeState::now());
+  return shouldShowTime(false, timeState::now(), clockPolicy::keepsClock());
 }
 
 bool dateShown() {
   if (halClock.isAvailable()) return true;
   return shouldShowDate(false, timeState::now().state);
+}
+
+bool dateAfterCut() {
+  if (!clockPolicy::keepsClock()) return false;
+  if (halClock.isAvailable() && !manualClock::chipOverridden()) return false;
+  return afterCut(true, timeState::now());
 }
 
 namespace {
@@ -49,15 +56,25 @@ bool formatTime(char* buf, size_t bufSize, bool use12Hour) {
   if (chip && !manualClock::chipOverridden() && !manualLocalTime(local)) {
     return halClock.formatTime(buf, bufSize, use12Hour);
   }
-  if (bufSize < (use12Hour ? 9u : 6u)) return false;
-  if (!chip && !shouldShowTime(false, timeState::now())) return false;
+  const bool keepsClock = clockPolicy::keepsClock();
+  const timeState::Info info = timeState::now();
+  const HourMark mark = hourMark(keepsClock, info);
+  const size_t need =
+      mark == HourMark::Unknown ? sizeof("--:--") : (use12Hour ? 9u : 6u) + (mark == HourMark::About ? 1u : 0u);
+  if (bufSize < need) return false;
+  if (!chip && !shouldShowTime(false, info, keepsClock)) return false;
+  if (mark == HourMark::Unknown) {
+    snprintf(buf, bufSize, "--:--");
+    return true;
+  }
   if (!localTime(local)) return false;
+  const char* prefix = mark == HourMark::About ? "~" : "";
   if (use12Hour) {
     int hour12 = local.tm_hour % 12;
     if (hour12 == 0) hour12 = 12;
-    snprintf(buf, bufSize, "%d:%02d %s", hour12, local.tm_min, local.tm_hour >= 12 ? "PM" : "AM");
+    snprintf(buf, bufSize, "%s%d:%02d %s", prefix, hour12, local.tm_min, local.tm_hour >= 12 ? "PM" : "AM");
   } else {
-    snprintf(buf, bufSize, "%02d:%02d", local.tm_hour, local.tm_min);
+    snprintf(buf, bufSize, "%s%02d:%02d", prefix, local.tm_hour, local.tm_min);
   }
   return true;
 }

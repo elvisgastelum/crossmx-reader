@@ -6,7 +6,6 @@
 
 #include "ClockDisplay.h"
 #include "CrossPointSettings.h"
-#include "DateFormat.h"
 
 namespace fui = freeink::ui;
 
@@ -19,10 +18,7 @@ void draw(fui::DrawTarget& target, const fui::Rect& band, const fui::HeaderStatu
   struct tm tm{};
   if (!clockDisplay::localTime(tm)) return;
   char date[48];
-  if (!DateFormat::formatLongDate(date, sizeof(date), static_cast<uint16_t>(tm.tm_year + 1900),
-                                  static_cast<uint8_t>(tm.tm_mon + 1), static_cast<uint8_t>(tm.tm_mday))) {
-    return;
-  }
+  if (!formatText(date, sizeof(date), tm, clockDisplay::dateAfterCut())) return;
 
   // Copies fui::header()'s clock and battery placement (header.h:126-139,
   // 284-291) for the layout applyHeaderStatus sets: clock left, battery right,
