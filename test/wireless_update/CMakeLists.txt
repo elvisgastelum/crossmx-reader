@@ -16,6 +16,7 @@ list(FILTER WIRELESS_UPDATE_SOURCES EXCLUDE REGEX "Device\\.cpp$")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/stubs/BoardConfig.h "")
 
 # The build's own size cap, so the test fails when the intake's copy drifts.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${REPO_ROOT}/scripts/firmware_size_guard.py)
 file(STRINGS ${REPO_ROOT}/scripts/firmware_size_guard.py FIRMWARE_SIZE_CAP_LINE REGEX "^FIRMWARE_SIZE_CAP = [0-9]+$")
 string(REGEX REPLACE "[^0-9]" "" BUILD_FIRMWARE_SIZE_CAP "${FIRMWARE_SIZE_CAP_LINE}")
 
