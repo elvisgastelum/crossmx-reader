@@ -1,12 +1,14 @@
 #pragma once
 
 #include <KOReaderSyncClient.h>
+#include <ProgressComparison.h>
 
+#include <memory>
 #include <optional>
 #include <string>
 
 class Epub;
-struct CrossPointPosition;
+class GfxRenderer;
 struct SavedProgressPosition;
 
 // One sync of one book with the configured server.
@@ -44,6 +46,19 @@ KOReaderSyncClient::Error push(const KOReaderProgress& progress);
 // the metadata then carries the filename only.
 KOReaderProgress localProgress(const std::string& documentHash, const std::string& bookPath, Epub* epub,
                                const CrossPointPosition& position, const SavedProgressPosition& saved);
+
+struct RemoteComparison {
+  ProgressComparison decision;
+  CrossPointPosition position;  // the chosen server record, mapped into the local book
+};
+
+// Compares the local position with what pull() fetched. alternate replaces remote
+// only when it is strictly further into the book, and is then moved from. epub must
+// not be null. The chapter mapper borrows the framebuffer: the caller holds a
+// FrameBufferLoan with rendering locked.
+RemoteComparison compareRemote(const std::shared_ptr<Epub>& epub, GfxRenderer& renderer,
+                               const CrossPointPosition& local, float localPercentage, KOReaderProgress& remote,
+                               std::optional<KOReaderProgress>& alternate);
 
 // Sync On Sleep. The reader records its book and position before sleep starts;
 // syncOnSleep() runs after the reader has closed, when its memory is free.
