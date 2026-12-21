@@ -83,6 +83,16 @@ TEST_F(WifiJoinTest, StatsTriesTheLastNetworkThenTheFirstOtherOneWithoutAScan) {
   EXPECT_EQ(fake_wifi::scanStarts, 0);
 }
 
+TEST_F(WifiJoinTest, StatsTriesALastNetworkThatIsAlsoTheFirstSavedOneOnlyOnce) {
+  save("A");
+  save("B");
+  save("C");
+  fake_store::last = "A";
+
+  EXPECT_EQ(stats(), Result::FAILED);
+  EXPECT_EQ(fake_wifi::begins(), (Names{"A", "B"}));
+}
+
 TEST_F(WifiJoinTest, StatsWithoutALastNetworkTriesTheFirstTwoSaved) {
   save("A");
   save("B");
@@ -109,6 +119,14 @@ TEST_F(WifiJoinTest, SleepWithOneSavedNetworkJoinsItWithoutAScan) {
   EXPECT_EQ(sleep(), Result::JOINED);
   EXPECT_EQ(fake_wifi::begins(), (Names{"A"}));
   EXPECT_EQ(fake_wifi::scanStarts, 0);
+}
+
+TEST_F(WifiJoinTest, SleepTriesTheOnlySavedNetworkOnceWhenItWasAlsoTheLastUsed) {
+  save("A");
+  fake_store::last = "A";
+
+  EXPECT_EQ(sleep(), Result::FAILED);
+  EXPECT_EQ(fake_wifi::begins(), (Names{"A"}));
 }
 
 TEST_F(WifiJoinTest, SleepWithSeveralScansAndTriesTheLastUsedFirstThenTheStrongest) {
