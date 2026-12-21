@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +23,7 @@ namespace freeink {
 class SecureHttpClient {
  public:
   void setInsecure() {}
+  void setTimeout(uint32_t) {}
   bool begin(const std::string& url) {
     url_ = url;
     fake::headers.emplace_back();
@@ -29,7 +31,8 @@ class SecureHttpClient {
   }
   void addHeader(const std::string& name, const std::string& value) { fake::headers.back().emplace_back(name, value); }
   template <typename Sink>
-  int sendRequest(const char* method, const uint8_t* data, size_t length, Sink sink) {
+  int sendRequest(const char* method, const uint8_t* data, size_t length, Sink sink,
+                  const std::function<bool()>& = nullptr) {
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
     // The transfer must hold the exclusive scratch claim until its response is parsed.
     assert(buildscratch::claim(32768) == nullptr);
