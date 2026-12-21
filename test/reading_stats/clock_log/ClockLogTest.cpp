@@ -234,6 +234,10 @@ TEST_F(ClockLogTest, ASyncWithTheSettingOffIsTheLastSyncAndStartsTheNextDrift) {
   ASSERT_TRUE(clockLog::summary(summary));
   EXPECT_EQ(summary.lastSync, now - 7200);
   EXPECT_FALSE(summary.hasDrift);
+  clockLog::wake();
+  sleepAt(59);
+  EXPECT_EQ(events(), "NSWS");
+  EXPECT_NEAR(lines()[3].hoursSinceSync, 2.0f, 0.01f);
 
   timeSource::recordStep(now - 3600, now - 3540);
   ASSERT_TRUE(clockLog::summary(summary));

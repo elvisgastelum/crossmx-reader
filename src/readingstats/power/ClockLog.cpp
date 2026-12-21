@@ -97,6 +97,9 @@ void clockLog::sleep(driftLog::Reading reading, const bool bluetoothOff) {
   Record& rec = record();
   if (rec.state.sleepAt != 0) add(rec.batch, driftLog::wake(reading, rec.state), bluetoothOff);
   addSyncs(rec, bluetoothOff);
+  // A sync made while the setting was off has no line, but the clock was right then too.
+  const timeSource::Snapshot now = timeSource::snapshot();
+  if (now.synced) rec.state.lastSync = now.lastSync;
   add(rec.batch, driftLog::sleepStart(reading, rec.state), bluetoothOff);
   if (bluetoothOff) driftLog::write(rec.batch);
 }
