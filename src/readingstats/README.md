@@ -40,8 +40,9 @@ only.
 Every file the feature writes (logs, caches, snapshots) starts with a version
 byte. A reader that finds an unknown version ignores the file and rebuilds it
 or starts empty; it never parses an unknown layout. Bump the version whenever
-the layout changes. The one exception is the stats upload state, which keeps its
-`counter_id` across versions; see [hooks/sync.md](hooks/sync.md).
+the layout changes. The exceptions are the stats upload state, which keeps its
+`counter_id` across versions (see [hooks/sync.md](hooks/sync.md)), and the clock
+log, which has a version `v` in every line instead of a version byte.
 
 All files are under `/.crosspoint/` on the SD card.
 
@@ -55,6 +56,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
+| clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
 `reading_stats_server.bin`, `reading_stats_upload.bin` and `reading_held_v1.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
@@ -327,8 +329,9 @@ one.
 
 ### Keep clock during sleep
 
-X4 only. The level and the policy (`power/SleepPolicy.h`) exist, but no sleep path uses them yet, so
-the battery check starts to apply with the story that connects them. The Wi-Fi join check applies now.
+X4 only. The level, the policy (`power/SleepPolicy.h`) and the clock log (`power/drift-log.md`) exist,
+but no sleep path uses them yet, so the battery check starts to apply with the story that connects them.
+The Wi-Fi join check applies now.
 
 - **Real battery level.** Measure the cell with a multimeter near full, near half and near 3.74 V.
   Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
