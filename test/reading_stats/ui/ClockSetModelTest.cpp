@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "ClockPolicy.h"
 #include "ClockSetModel.h"
 #include "readingstats/ClockDisplay.h"
 #include "readingstats/time/ManualClock.h"
@@ -50,7 +51,10 @@ class ClockSetModelTest : public ::testing::Test {
     timeSource::recordStep(0, 0);
     powerLoss();
     manualClock::detail::reset();
+    fake::keepsClock = false;
   }
+
+  void TearDown() override { fake::keepsClock = false; }
 
   static void storeManual(int64_t utc) {
     uint32_t generation = 0;
@@ -319,4 +323,39 @@ TEST_F(ClockSetModelTest, SyncRowTwelveHourForm) {
   char buf[12];
   ASSERT_TRUE(clockSet::syncRowTime(buf, sizeof(buf), true, false));
   EXPECT_STREQ(buf, "3:05 PM");
+}
+
+// Policy on: the row reads like the clock.
+TEST_F(ClockSetModelTest, SyncRowPolicyOnAfterACutIsDashes) {
+  fake::keepsClock = true;
+  fake::now = JAN_15_2027_0800_UTC - 100;  // the restored floor
+  fake::rawTime = JAN_15_2027_0800_UTC;
+  ASSERT_EQ(timeState::now().state, timeState::State::Estimated);
+  char buf[12];
+  ASSERT_TRUE(clockSet::syncRowTime(buf, sizeof(buf), false, false));
+  EXPECT_STREQ(buf, "--:--");
+}
+
+TEST_F(ClockSetModelTest, SyncRowPolicyOnManualTimeGetsATilde) {
+  fake::keepsClock = true;
+  setTz("UTC-2:00");
+  storeManual(JAN_15_2027_0800_UTC);
+  char buf[12];
+  ASSERT_TRUE(clockSet::syncRowTime(buf, sizeof(buf), false, false));
+  EXPECT_STREQ(buf, "~10:00");
+}
+
+TEST_F(ClockSetModelTest, SyncRowPolicyOnLongestTextFitsTextSize) {
+  fake::keepsClock = true;
+  storeManual(JAN_15_2027_0800_UTC + 4 * 3600);  // noon
+  char buf[clockDisplay::TEXT_SIZE];
+  ASSERT_TRUE(clockSet::syncRowTime(buf, sizeof(buf), true, false));
+  EXPECT_STREQ(buf, "~12:00 PM");
+}
+
+TEST_F(ClockSetModelTest, SyncRowPolicyOnNeverSyncedIsNotSet) {
+  fake::keepsClock = true;
+  char buf[12] = "untouched";
+  EXPECT_FALSE(clockSet::syncRowTime(buf, sizeof(buf), false, false));
+  EXPECT_STREQ(buf, "untouched");
 }

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "ClockPolicy.h"
 #include "ManualClock.h"
 #include "TimeSource.h"
 #include "TimeState.h"
@@ -15,6 +16,7 @@
 
 namespace {
 constexpr int64_t JAN_15_2027_0800_UTC = 1800000000;
+constexpr int64_t JAN_15_2027_1200_UTC = JAN_15_2027_0800_UTC + 4 * 3600;
 constexpr int64_t CHIP_UNSET = 946684800;  // an unset chip answers 2000-01-01
 
 using timeState::State;
@@ -38,9 +40,30 @@ class ClockDisplayTest : public ::testing::Test {
     fake::chipDisplayCalls = 0;
     fake_nvs::clearKeyed();
     manualClock::detail::reset();
+    fake::keepsClock = false;
     setenv("TZ", "UTC0", 1);
     tzset();
     powerLoss();
+  }
+
+  void TearDown() override { fake::keepsClock = false; }
+
+  // SNTP set the clock at `sync`; the clock kept running and now reads sync + after.
+  static void syncedThenWait(int64_t sync, int64_t after) {
+    sntpSet(sync);
+    fake::rawTime = sync + after;
+    fake::now = fake::rawTime;
+  }
+
+  // The battery was cut: the restored last-known time, JAN_15_2027_0800_UTC.
+  static void batteryCut() {
+    fake::now = JAN_15_2027_0800_UTC - 100;
+    fake::rawTime = JAN_15_2027_0800_UTC;
+  }
+
+  static void manualSet(int64_t utc) {
+    uint32_t generation = 0;
+    ASSERT_EQ(manualClock::store(utc, generation), manualClock::Set::SET);
   }
 
   // SNTP set the clock this power-on.
@@ -225,4 +248,195 @@ TEST_F(ClockDisplayTest, ChipBoardWithACheckedRecordShowsNetworkTimeNotTheChip) 
   fake::chipNow = JAN_15_2027_0800_UTC;
   ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
   EXPECT_STREQ(buf, "CHIP");
+}
+
+// Policy on: the hour is marked by how far the time can be believed.
+TEST(ClockDisplayMarkTest, HourMarkFollowsTheTimeStateWhenTheClockIsKept) {
+  using clockDisplay::HourMark;
+  const auto mark = [](bool keeps, State state, bool manual = false) {
+    return clockDisplay::hourMark(keeps, timeState::Info{state, 1, manual});
+  };
+  EXPECT_EQ(mark(true, State::Trusted), HourMark::None);
+  EXPECT_EQ(mark(true, State::Drifting), HourMark::About);
+  EXPECT_EQ(mark(true, State::Estimated, true), HourMark::About);
+  EXPECT_EQ(mark(true, State::Estimated), HourMark::Unknown);
+  EXPECT_EQ(mark(true, State::NeverSynced), HourMark::None);
+  for (const State state : {State::Trusted, State::Drifting, State::Estimated, State::NeverSynced}) {
+    EXPECT_EQ(mark(false, state), HourMark::None);
+    EXPECT_EQ(mark(false, state, true), HourMark::None);
+  }
+}
+
+TEST(ClockDisplayMarkTest, AfterCutIsAnEstimateNobodySetByHandAndOnlyWhenTheClockIsKept) {
+  EXPECT_TRUE(clockDisplay::afterCut(true, timeState::Info{State::Estimated, 1}));
+  EXPECT_FALSE(clockDisplay::afterCut(true, timeState::Info{State::Estimated, 1, true}));
+  EXPECT_FALSE(clockDisplay::afterCut(true, timeState::Info{State::Trusted, 1}));
+  EXPECT_FALSE(clockDisplay::afterCut(true, timeState::Info{State::Drifting, 1}));
+  EXPECT_FALSE(clockDisplay::afterCut(true, timeState::Info{State::NeverSynced, 0}));
+  EXPECT_FALSE(clockDisplay::afterCut(false, timeState::Info{State::Estimated, 1}));
+}
+
+TEST(ClockDisplayMarkTest, ShouldShowTimeShowsTheCutHourOnlyWhenTheClockIsKept) {
+  const timeState::Info cut{State::Estimated, 1};
+  EXPECT_FALSE(clockDisplay::shouldShowTime(false, cut));
+  EXPECT_FALSE(clockDisplay::shouldShowTime(false, cut, false));
+  EXPECT_TRUE(clockDisplay::shouldShowTime(false, cut, true));
+  EXPECT_FALSE(clockDisplay::shouldShowTime(false, timeState::Info{State::NeverSynced, 0}, true));
+  EXPECT_TRUE(clockDisplay::shouldShowTime(false, timeState::Info{State::Drifting, 1}, true));
+}
+
+static_assert(clockDisplay::TEXT_SIZE == 10, "the longest hour text is \"~12:00 PM\"");
+
+TEST_F(ClockDisplayTest, PolicyOnTrustedIsPlain) {
+  fake::keepsClock = true;
+  syncedThenWait(JAN_15_2027_0800_UTC, 5 * 3600);  // 13:00
+  ASSERT_EQ(timeState::now().state, State::Trusted);
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "13:00");
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), true));
+  EXPECT_STREQ(buf, "1:00 PM");
+  EXPECT_TRUE(clockDisplay::shown());
+  EXPECT_TRUE(clockDisplay::dateShown());
+  EXPECT_FALSE(clockDisplay::dateAfterCut());
+}
+
+TEST_F(ClockDisplayTest, PolicyOnDriftingGetsATilde) {
+  fake::keepsClock = true;
+  syncedThenWait(JAN_15_2027_0800_UTC, 6 * 3600);  // exactly TRUST_S after the sync: 14:00
+  ASSERT_EQ(timeState::now().state, State::Drifting);
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "~14:00");
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), true));
+  EXPECT_STREQ(buf, "~2:00 PM");
+  EXPECT_TRUE(clockDisplay::shown());
+  EXPECT_TRUE(clockDisplay::dateShown());
+  EXPECT_FALSE(clockDisplay::dateAfterCut());
+}
+
+TEST_F(ClockDisplayTest, PolicyOnSixHoursMinusASecondIsStillPlain) {
+  fake::keepsClock = true;
+  syncedThenWait(JAN_15_2027_0800_UTC, 6 * 3600 - 1);
+  ASSERT_EQ(timeState::now().state, State::Trusted);
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "13:59");
+}
+
+TEST_F(ClockDisplayTest, PolicyOnManualTimeGetsATilde) {
+  fake::keepsClock = true;
+  manualSet(JAN_15_2027_0800_UTC);
+  ASSERT_TRUE(timeState::now().manual);
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "~08:00");
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), true));
+  EXPECT_STREQ(buf, "~8:00 AM");
+  EXPECT_TRUE(clockDisplay::shown());
+  EXPECT_FALSE(clockDisplay::dateAfterCut());  // set by hand: the date is not marked
+}
+
+TEST_F(ClockDisplayTest, PolicyOnAfterACutTheHourIsUnknownAndTheDateIsMarked) {
+  fake::keepsClock = true;
+  batteryCut();
+  ASSERT_EQ(timeState::now().state, State::Estimated);
+  ASSERT_FALSE(timeState::now().manual);
+  EXPECT_TRUE(clockDisplay::shown());
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "--:--");
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), true));
+  EXPECT_STREQ(buf, "--:--");
+  EXPECT_TRUE(clockDisplay::dateShown());
+  EXPECT_TRUE(clockDisplay::dateAfterCut());
+  char small[6];
+  EXPECT_TRUE(clockDisplay::formatTime(small, sizeof(small), true));  // "--:--" needs 6 either way
+  EXPECT_STREQ(small, "--:--");
+  char tiny[5] = "keep";
+  EXPECT_FALSE(clockDisplay::formatTime(tiny, sizeof(tiny), false));
+  EXPECT_STREQ(tiny, "keep");
+}
+
+TEST_F(ClockDisplayTest, PolicyOnNeverSyncedShowsNothing) {
+  fake::keepsClock = true;
+  EXPECT_FALSE(clockDisplay::shown());
+  EXPECT_FALSE(clockDisplay::dateShown());
+  EXPECT_FALSE(clockDisplay::dateAfterCut());
+  char buf[12] = "untouched";
+  EXPECT_FALSE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_FALSE(clockDisplay::formatTime(buf, sizeof(buf), true));
+  EXPECT_STREQ(buf, "untouched");
+}
+
+// Policy off: the same scenarios give what they gave before the marks.
+TEST_F(ClockDisplayTest, PolicyOffKeepsTodaysTexts) {
+  char buf[12] = "untouched";
+  batteryCut();
+  EXPECT_FALSE(clockDisplay::shown());
+  EXPECT_FALSE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "untouched");
+  EXPECT_TRUE(clockDisplay::dateShown());
+  EXPECT_FALSE(clockDisplay::dateAfterCut());
+
+  powerLoss();
+  syncedThenWait(JAN_15_2027_0800_UTC, 7 * 3600);  // drifting age, but the policy is off
+  ASSERT_EQ(timeState::now().state, State::Trusted);
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "15:00");
+  EXPECT_FALSE(clockDisplay::dateAfterCut());
+
+  powerLoss();
+  manualSet(JAN_15_2027_0800_UTC);
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "08:00");
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), true));
+  EXPECT_STREQ(buf, "8:00 AM");
+  EXPECT_FALSE(clockDisplay::dateAfterCut());
+}
+
+TEST_F(ClockDisplayTest, PolicyOnChipBoardStaysTheChipTextUnmarked) {
+  fake::keepsClock = true;
+  fake::chipPresent = true;
+  fake::chipNow = JAN_15_2027_0800_UTC;
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "CHIP");
+  EXPECT_FALSE(clockDisplay::dateAfterCut());  // the date is read from the chip
+}
+
+TEST_F(ClockDisplayTest, PolicyOnChipBoardWithAManualTimeGetsATilde) {
+  fake::keepsClock = true;
+  fake::chipPresent = true;
+  fake::chipNow = JAN_15_2027_0800_UTC - 3 * 3600;
+  fake::now = fake::chipNow;
+  fake::rawTime = fake::chipNow;
+  manualSet(JAN_15_2027_0800_UTC);
+  ASSERT_TRUE(timeState::now().manual);
+  char buf[12];
+  ASSERT_TRUE(clockDisplay::formatTime(buf, sizeof(buf), false));
+  EXPECT_STREQ(buf, "~08:00");
+}
+
+// The longest text, "~12:00 PM", fits TEXT_SIZE exactly; one byte less fails without writing.
+TEST_F(ClockDisplayTest, TextSizeHoldsTheLongestHourText) {
+  fake::keepsClock = true;
+  syncedThenWait(JAN_15_2027_1200_UTC - 7 * 3600, 7 * 3600);  // noon, 7 h after the sync
+  ASSERT_EQ(timeState::now().state, State::Drifting);
+  char buf[clockDisplay::TEXT_SIZE + 1];
+  buf[clockDisplay::TEXT_SIZE] = 'G';
+  ASSERT_TRUE(clockDisplay::formatTime(buf, clockDisplay::TEXT_SIZE, true));
+  EXPECT_STREQ(buf, "~12:00 PM");
+  EXPECT_EQ(buf[clockDisplay::TEXT_SIZE], 'G');
+
+  char small[clockDisplay::TEXT_SIZE - 1] = "keep";
+  EXPECT_FALSE(clockDisplay::formatTime(small, sizeof(small), true));
+  EXPECT_STREQ(small, "keep");
+
+  char h24[7];  // "~12:00" and its NUL
+  ASSERT_TRUE(clockDisplay::formatTime(h24, sizeof(h24), false));
+  EXPECT_STREQ(h24, "~12:00");
+  char h24Small[6] = "keep";
+  EXPECT_FALSE(clockDisplay::formatTime(h24Small, sizeof(h24Small), false));
+  EXPECT_STREQ(h24Small, "keep");
 }

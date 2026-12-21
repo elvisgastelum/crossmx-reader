@@ -63,7 +63,8 @@ void formatNote(char* buf, size_t bufSize, const Applied& applied, bool hasCheck
                 const manualClock::CheckResult& check);
 
 // The time the Sync clock now row and the sync result show: clockDisplay::formatTime, i.e. the time-state known-now
-// with the manual offset applied. On the X4 an estimated time (the last-known one after a battery sleep) is "Not Set".
+// with the manual offset applied. On the X4 with the clock policy off, an estimated time (the last-known one after a
+// battery sleep) is "Not Set"; with it on, the row reads "--:--" after a cut and carries a "~" like the clock.
 // On a chip board without a manual offset in effect (manualClock::now false) the time shows only once the chip was
 // synced (chipSynced). False means "Not Set".
 bool syncRowTime(char* buf, size_t bufSize, bool use12Hour, bool chipSynced);

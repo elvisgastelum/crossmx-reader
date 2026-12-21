@@ -1,6 +1,7 @@
 #pragma once
 #include "activities/UiListActivity.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/ClockDisplay.h"
 #include "readingstats/ui/ClockSetModel.h"
 #endif
 
@@ -27,8 +28,13 @@ class ClockSettingsActivity final : public UiListActivity {
 
   // Row values are flash/translation strings assigned directly into rowItems_;
   // the one formatted value (the sync row's live time) lives here so its
-  // pointer stays valid across the frame. Fits "HH:MM PM" + NUL.
+  // pointer stays valid across the frame.
+#if CROSSMX_READING_STATS                         // crossmx: reading-stats
+  char syncTime_[clockDisplay::TEXT_SIZE] = {0};  // the longest hour text, "~12:00 PM"
+#else
+  // Fits "HH:MM PM" + NUL.
   char syncTime_[9] = {0};
+#endif
   freeink::ui::ListItem rowItems_[ITEM_COUNT]{};
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   // The note line: what the last manual set did, else the last Wi-Fi check. Read on enter and when a set screen
