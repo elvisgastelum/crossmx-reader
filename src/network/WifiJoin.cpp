@@ -4,7 +4,7 @@
 #include <Logging.h>
 #include <WiFi.h>
 
-#include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -58,9 +58,6 @@ std::vector<WifiCredential> pickWithoutScan() {
 // Returns false when stopped or out of time; `result` then says why.
 bool pickByScan(const Options& options, const unsigned long began, std::vector<WifiCredential>& picked,
                 Result& result) {
-  const std::string last = WIFI_STORE.getLastConnectedSsid();
-  std::vector<std::pair<int32_t, WifiCredential>> inRange;
-
   // Async, so a stop or the limit is seen every POLL_MS instead of after the whole scan.
   int16_t found = WiFi.scanNetworks(true);
   while (found != WIFI_SCAN_FAILED) {
@@ -72,26 +69,23 @@ bool pickByScan(const Options& options, const unsigned long began, std::vector<W
     }
     delay(POLL_MS);
   }
-  for (int16_t i = 0; i < found; i++) {
-    auto cred = WIFI_STORE.findCredential(WiFi.SSID(i).c_str());
-    if (!cred) continue;
-    // A network can be listed once per access point; keep its strongest entry.
-    const int32_t rssi = cred->ssid == last ? INT32_MAX : WiFi.RSSI(i);
-    const auto same = std::find_if(inRange.begin(), inRange.end(),
-                                   [&](const auto& entry) { return entry.second.ssid == cred->ssid; });
-    if (same == inRange.end()) {
-      inRange.emplace_back(rssi, std::move(*cred));
-    } else if (rssi > same->first) {
-      same->first = rssi;
+  const std::string last = WIFI_STORE.getLastConnectedSsid();
+  while (picked.size() < MAX_NETWORKS) {
+    std::optional<WifiCredential> best;
+    int32_t bestRssi = INT32_MIN;
+    // A network can be listed once per access point; its strongest entry counts.
+    for (int16_t i = 0; i < found; i++) {
+      auto saved = WIFI_STORE.findCredential(WiFi.SSID(i).c_str());
+      if (!saved || (!picked.empty() && saved->ssid == picked.front().ssid)) continue;
+      const int32_t rssi = saved->ssid == last ? INT32_MAX : WiFi.RSSI(i);
+      if (rssi <= bestRssi) continue;
+      bestRssi = rssi;
+      best = std::move(saved);
     }
+    if (!best) break;
+    picked.push_back(std::move(*best));
   }
   WiFi.scanDelete();
-  for (size_t i = 0; i < inRange.size() && i < MAX_NETWORKS; i++) {
-    const auto best = std::max_element(inRange.begin(), inRange.end(),
-                                       [](const auto& a, const auto& b) { return a.first < b.first; });
-    picked.push_back(std::move(best->second));
-    best->first = INT32_MIN;  // taken
-  }
   return true;
 }
 
