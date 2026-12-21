@@ -53,7 +53,7 @@ per hour, and the sleep used 1% per hour.
 | `cal` | all | Slow-clock calibration value of the chip. The `sleep` line has it at sleep, the `wake` line at wake. |
 | `bat_used` | wake | % used in the sleep that just ended. Negative when the battery charged. |
 | `bat_h` | wake | `bat_used` per hour of sleep. |
-| `fw` | all | Firmware version. |
+| `fw` | all | Firmware version, at most 95 characters. |
 
 After a very short sleep or sync interval, the per-hour values are rough,
 because the battery moves in whole percents.
@@ -61,7 +61,8 @@ because the battery moves in whole percents.
 ## How it is written
 
 The lines of one wake are collected and written in one SD write. The write
-happens only while Wi-Fi is off.
+happens only while Wi-Fi is off. Lines that are not written yet must survive a
+restart of the device, because a Wi-Fi screen can restart it with Wi-Fi still on.
 
 ## Copy the log
 

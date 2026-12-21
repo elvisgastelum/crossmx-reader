@@ -178,15 +178,15 @@ TEST_F(DriftLogTest, ExactLineText) {
   const std::string base = "{\"v\":1,\"ev\":\"";
   EXPECT_EQ(fmt(batch.entries[0]), base +
                                        "sleep\",\"dev\":1797512400,\"since_h\":0,\"bat\":67,\"mv\":3980,"
-                                       "\"temp\":31.4,\"cal\":150123,\"fw\":\"1.2.3-test\"}\n");
+                                       "\"temp\":31.4,\"cal\":150123,\"fw\":\"" CROSSPOINT_VERSION "\"}\n");
   EXPECT_EQ(fmt(batch.entries[1]), base +
                                        "wake\",\"dev\":1797516000,\"since_h\":1,\"bat\":66,\"mv\":3960,"
                                        "\"temp\":31.4,\"cal\":150200,\"bat_used\":1,\"bat_h\":1,"
-                                       "\"fw\":\"1.2.3-test\"}\n");
+                                       "\"fw\":\"" CROSSPOINT_VERSION "\"}\n");
   EXPECT_EQ(fmt(batch.entries[2]), base +
                                        "sync\",\"dev\":1797516000,\"since_h\":1,\"real\":1797516180,"
                                        "\"drift_s\":180,\"drift_min_h\":3,\"bat\":66,\"mv\":3960,"
-                                       "\"temp\":31.4,\"cal\":150200,\"fw\":\"1.2.3-test\"}\n");
+                                       "\"temp\":31.4,\"cal\":150200,\"fw\":\"" CROSSPOINT_VERSION "\"}\n");
 }
 
 TEST_F(DriftLogTest, DriftSinceOlderSyncAndSign) {
@@ -317,7 +317,7 @@ TEST_F(DriftLogTest, FirmwareVersionInLine) {
   Entry entry;
   entry.reading.deviceTime = T13;
   ASSERT_FALSE(deserializeJson(doc, fmt(entry)));
-  EXPECT_STREQ(doc["fw"] | "", "1.2.3-test");
+  EXPECT_STREQ(doc["fw"] | "", CROSSPOINT_VERSION);
 }
 
 TEST_F(DriftLogTest, FullKeyList) {
@@ -420,7 +420,8 @@ TEST_F(DriftLogTest, FormatStaysWithinMaxLine) {
       memset(buf, 0x5A, sizeof(buf));
       const size_t n = format(entry, buf, MAX_LINE);
       EXPECT_GT(n, 0u);
-      EXPECT_LT(n + MAX_VERSION_BYTES, MAX_LINE) << "no room for the longest firmware version";
+      EXPECT_LT(n - strlen(CROSSPOINT_VERSION) + MAX_VERSION_BYTES, MAX_LINE)
+          << "no room for the longest firmware version";
       for (size_t i = MAX_LINE; i < sizeof(buf); i++) ASSERT_EQ(buf[i], 0x5A) << "wrote past the buffer";
       EXPECT_EQ(buf[n - 1], '\n');
     }

@@ -13,9 +13,9 @@ namespace driftLog {
 
 constexpr int FORMAT = 1;                     // "v" in every line; bump it when a field changes its meaning
 constexpr size_t MAX_FILE_BYTES = 64 * 1024;  // of the current file; the one older file adds as much
-constexpr size_t MAX_LINE = 320;              // with the newline and the terminating null
+constexpr size_t MAX_LINE = 384;              // with the newline and the terminating null
 constexpr uint8_t MAX_ENTRIES = 4;            // one wake: the wake, a sync, a retry and the next sleep
-constexpr size_t MAX_VERSION_BYTES = 48;      // a longer firmware version is cut
+constexpr size_t MAX_VERSION_BYTES = 96;      // a longer firmware version is cut; dev builds end in the commit hash
 
 enum class Event : uint8_t { Sleep, Wake, Sync };
 
@@ -68,7 +68,8 @@ size_t format(const Entry& entry, char* out, size_t size);
 // False for a broken line or another FORMAT. The firmware version is not read back.
 bool parse(const char* line, size_t length, Entry& out);
 
-// The entries of one wake, collected in memory for one write.
+// The entries of one wake, collected in memory for one write. A Wi-Fi screen can restart the device with the
+// radio still on: unwritten entries must live through that restart, beside State.
 struct Batch {
   Entry entries[MAX_ENTRIES];
   uint8_t count = 0;
