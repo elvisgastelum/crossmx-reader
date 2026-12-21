@@ -51,7 +51,11 @@ class HalPowerManager {
   // wakeOnHeldButton: arm the wake without waiting for the power button's
   // release, so a press that is still down wakes the device straight back up
   // through the normal power-button wake path.
-  void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton, const ClockSleep& clockSleep) const;
+  void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton = false) const;
+
+  // Right before startDeepSleep(), after the last use of the panel and the SD card: holds the pins and arms the
+  // timer that clockSleep asks for. Without this call every sleep is the battery cut.
+  static void prepareClockSleep(const HalGPIO& gpio, const ClockSleep& clockSleep);
 
   // The pads a keepClock sleep holds stay held after the wake reset. Both calls do nothing when the last sleep
   // held none.

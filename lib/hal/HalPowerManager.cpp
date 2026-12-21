@@ -39,6 +39,7 @@ namespace {
 constexpr uint32_t PARKED = 0x4B525031;             // "1PRK": the panel and SD pins
 constexpr uint32_t PARKED_WITH_LATCH = 0x4B525032;  // "2PRK": and GPIO13 high
 RTC_NOINIT_ATTR uint32_t parkedPins;
+bool latchHeld = false;  // this sleep keeps GPIO13 high
 
 // The level and direction are set while a hold still freezes the pad, so releasing it causes no dip.
 void drivePin(const int8_t pin, const uint32_t level) {
@@ -85,6 +86,31 @@ void HalPowerManager::releaseParkedPins(const bool withPanel) {
     if (withPanel || !p.panel) drivePin(p.pin, p.level);
   }
   if (withPanel) parkedPins = 0;
+#endif
+}
+
+void HalPowerManager::prepareClockSleep(const HalGPIO& gpio, const ClockSleep& clockSleep) {
+#if !SOC_PM_SUPPORT_EXT1_WAKEUP
+  const bool keepClock = clockSleep.keepClock && gpio.isConfirmedX4();
+  latchHeld = keepClock && clockSleep.holdLatch;
+  if (latchHeld) {
+    drivePin(XTEINK_C3_GPIO13, 1);
+    gpio_hold_en(XTEINK_C3_GPIO13);
+  }
+  if (keepClock) {
+    // The panel and the SD card keep their power.
+    for (const ParkedPin& p : busPins()) {
+      drivePin(p.pin, p.level);
+      if (p.pin >= 0) gpio_hold_en(static_cast<gpio_num_t>(p.pin));
+    }
+    // After a timer wake RESET is still held; without this powerDownRailsForSleep() would pulse it low.
+    drivePin(BoardConfig::ACTIVE.display.rst, 1);
+    if (clockSleep.timerSeconds != 0) esp_sleep_enable_timer_wakeup(clockSleep.timerSeconds * 1000000ULL);
+  }
+  // USB or a pressed power button can keep the power on through a cut, so it must not leave pins of the last sleep
+  // held.
+  if (!keepClock) releaseParkedPins();
+  parkedPins = latchHeld ? PARKED_WITH_LATCH : keepClock ? PARKED : 0;
 #endif
 }
 
@@ -139,7 +165,7 @@ void HalPowerManager::setPowerSaving(bool enabled) {
   xSemaphoreGive(modeMutex);
 }
 
-void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool wakeOnHeldButton, const ClockSleep& clockSleep) const {
+void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool wakeOnHeldButton) const {
 #if FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
   // The frontlight driver and touch share I2C; turn the light off before touch
   // releases the bus. On Picco this also puts the TMA525C to sleep.
@@ -155,12 +181,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool wakeOnHeldButton,
 #endif
 
 #if !SOC_PM_SUPPORT_EXT1_WAKEUP
-  const bool keepClock = clockSleep.keepClock && gpio.isConfirmedX4();
-  const bool holdLatch = keepClock && clockSleep.holdLatch;
-  if (holdLatch) {
-    drivePin(XTEINK_C3_GPIO13, 1);
-    gpio_hold_en(XTEINK_C3_GPIO13);
-  } else if (gpio.isXteinkDevice()) {
+  if (gpio.isXteinkDevice() && !latchHeld) {
     // GPIO13 gates the battery MOSFET on both Xteink C3 boards; driving it low
     // is the battery power-off (the SDK wake source still handles USB power).
     // Release any surviving pad hold first: hold_en survives deep sleep via
@@ -171,20 +192,6 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool wakeOnHeldButton,
     gpio_set_level(XTEINK_C3_GPIO13, 0);
     gpio_hold_en(XTEINK_C3_GPIO13);
   }
-  if (keepClock) {
-    // The panel and the SD card keep their power.
-    for (const ParkedPin& p : busPins()) {
-      drivePin(p.pin, p.level);
-      if (p.pin >= 0) gpio_hold_en(static_cast<gpio_num_t>(p.pin));
-    }
-    // After a timer wake RESET is still held; without this powerDownRailsForSleep() would pulse it low.
-    drivePin(BoardConfig::ACTIVE.display.rst, 1);
-    if (clockSleep.timerSeconds != 0) esp_sleep_enable_timer_wakeup(clockSleep.timerSeconds * 1000000ULL);
-  }
-  // USB or a pressed power button can keep the power on through a cut, so it must not leave pins of the last sleep
-  // held.
-  if (!keepClock) releaseParkedPins();
-  parkedPins = holdLatch ? PARKED_WITH_LATCH : keepClock ? PARKED : 0;
 #endif
 
   // Hold every configured power-latch pin HIGH through deep sleep. These are

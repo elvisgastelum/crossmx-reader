@@ -229,7 +229,7 @@ hook.
 | `HalPowerManager::readBatteryLevel()` added | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | Reads the battery level in 1% steps; the level shown on screen is unchanged. |
 | Shared Wi-Fi join | `src/network/WifiJoin.h`, `src/network/WifiJoin.cpp`, used by `src/main.cpp` and `src/activities/network/WifiSelectionActivity.cpp` | One stoppable join of a saved network replaces the copies in the callers. |
 | No random SNTP delay | `platformio.ini` | `CONFIG_LWIP_SNTP_STARTUP_DELAY=n` in the C3 envs: the first time request goes out at once. |
-| Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `startDeepSleep()` takes a `ClockSleep`. Its default is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. |
+| Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `prepareClockSleep()` holds the pins and arms the timer; without it `startDeepSleep()` is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. A flag-off build calls none of them, so the linker drops them. |
 | Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`. No timer is armed unless `src/` asks, and `begin()` works as upstream. |
 | One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
 

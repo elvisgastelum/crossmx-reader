@@ -31,10 +31,11 @@ calls = [
 assert calls == ["main.cpp"], calls
 in_order(
     function("static void sleepNow("),
-    "clock = clockSleep::plan(!bluetooth.running && !bluetooth.starting && !bluetooth.stopping);",
+    "clockSleep::plan(!bluetooth.running && !bluetooth.starting && !bluetooth.stopping);",
     "display.deepSleep();",
     "Storage.prepareForDeepSleep();",
-    "powerManager.startDeepSleep(gpio, wakeOnHeldButton, clock);",
+    "HalPowerManager::prepareClockSleep(gpio, clock);",
+    "powerManager.startDeepSleep(gpio, wakeOnHeldButton);",
 )
 
 # Normal sleep, the timer wake, a power press that was too short, and a start by USB power.

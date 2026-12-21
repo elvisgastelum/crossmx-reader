@@ -18,10 +18,11 @@ keeps its values 0..8.
 | src/activities/boot_sleep/SleepActivity.cpp | 992 | Band styles: draw the band into the B/W image frame before any refresh. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1050 | Band styles: keep the band black and white in each gray-plane pass. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1183 | Cover + band: without a cover, only cleans to white so the band page follows. |
-| src/main.cpp | 558 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
-| src/main.cpp | 690 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
-| src/main.cpp | 724 | A timer wake starts without the panel probe; any other start first releases the pins the sleep held (APC-10). |
-| src/main.cpp | 744 | A timer wake checks the battery and sleeps again, or boots when power is pressed (APC-10). |
+| src/main.cpp | 557 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
+| src/main.cpp | 568 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
+| src/main.cpp | 693 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
+| src/main.cpp | 727 | A timer wake starts without the panel probe; any other start first releases the pins the sleep held (APC-10). |
+| src/main.cpp | 747 | A timer wake checks the battery and sleeps again, or boots when power is pressed (APC-10). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
@@ -34,8 +35,8 @@ below sleeps and starts as before.
 power press that was too short, a start by USB power, and a timer wake. It
 calls `clockSleep::plan()`, which reads the battery, asks `power/SleepPolicy.h`,
 writes the clock log, and saves the time with `trustedtime::note()` whenever the
-battery will not hold the sleep. `HalPowerManager::startDeepSleep()` then does
-the pin work.
+battery will not hold the sleep. `HalPowerManager::prepareClockSleep()` then holds
+the pins and arms the timer, right before `startDeepSleep()`.
 
 - Policy off, an X3, an unclear detection, or 20% or less on battery: GPIO13, the
   battery latch, goes low and cuts the power, as before. No timer.

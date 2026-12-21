@@ -101,7 +101,8 @@ class WakeRouteTest : public ::testing::Test {
 
   static Ops sleepOps(const HalPowerManager::ClockSleep& clock, const bool wakeOnHeldButton = false) {
     fake_hw::ops.clear();
-    EXPECT_THROW(powerManager.startDeepSleep(gpio, wakeOnHeldButton, clock), Asleep);
+    HalPowerManager::prepareClockSleep(gpio, clock);
+    EXPECT_THROW(powerManager.startDeepSleep(gpio, wakeOnHeldButton), Asleep);
     return fake_hw::ops;
   }
 };
@@ -197,7 +198,7 @@ TEST_F(WakeRouteTest, LowBatteryOnUsbSavesTheTimeAndDropsTheLatch) {
   EXPECT_EQ(fake::noteCalls, 1);
 
   const Ops ops = sleepOps(clock);
-  EXPECT_EQ(Ops(ops.begin(), ops.begin() + 4), Ops(CUT_AS_TODAY.begin(), CUT_AS_TODAY.begin() + 4));
+  EXPECT_EQ(Ops(ops.end() - CUT_AS_TODAY.size(), ops.end()), CUT_AS_TODAY);
   EXPECT_TRUE(has("hold 21"));
   EXPECT_TRUE(has("timer 10800"));
 

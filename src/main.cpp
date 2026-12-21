@@ -554,10 +554,10 @@ static bool holdSleepWhileUsbPowered() {
 
 // Every path into deep sleep ends here. panelAwake: the boot probe reset the panel, and no display call followed.
 static void sleepNow(const bool wakeOnHeldButton, [[maybe_unused]] const bool panelAwake) {
-  HalPowerManager::ClockSleep clock;
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   const bleturner::Status bluetooth = bleturner::status();
-  clock = clockSleep::plan(!bluetooth.running && !bluetooth.starting && !bluetooth.stopping);
+  const HalPowerManager::ClockSleep clock =
+      clockSleep::plan(!bluetooth.running && !bluetooth.starting && !bluetooth.stopping);
   if (clock.keepClock && panelAwake) {
     // The panel keeps its power, so it needs its own sleep command. No refresh: the picture stays.
     display.begin(true);
@@ -565,7 +565,10 @@ static void sleepNow(const bool wakeOnHeldButton, [[maybe_unused]] const bool pa
   }
 #endif
   Storage.prepareForDeepSleep();
-  powerManager.startDeepSleep(gpio, wakeOnHeldButton, clock);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  HalPowerManager::prepareClockSleep(gpio, clock);
+#endif
+  powerManager.startDeepSleep(gpio, wakeOnHeldButton);
 }
 
 // Enter deep sleep mode
