@@ -28,6 +28,7 @@ class SyncRequest {
   // Identifies the configured account, for sync state that must not carry over to another one.
   static std::string account();
 
+  // Requests obey the active SyncDeadline; after its limit they fail like a lost connection.
   // Sends a GET, or a PUT of doc when upload is set. On success doc holds the response.
   bool send(const std::string& url, JsonDocument& doc, bool upload = false);
 

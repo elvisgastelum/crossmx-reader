@@ -105,12 +105,14 @@ class KOReaderSyncClient {
    * Get reading progress for a document.
    * @param documentHash The document hash (from KOReaderDocumentId)
    * @param outProgress Output: the progress data
+   * Obeys the active SyncDeadline: NETWORK_ERROR once it is over.
    * @return OK on success, NOT_FOUND if no progress exists, error code on failure
    */
   static Error getProgress(const std::string& documentHash, KOReaderProgress& outProgress);
 
   /**
    * Update reading progress for a document.
+   * Obeys the active SyncDeadline: NETWORK_ERROR once it is over.
    * @param progress The progress data to upload
    * @return OK on success, error code on failure
    */
