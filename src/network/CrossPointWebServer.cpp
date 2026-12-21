@@ -798,6 +798,7 @@ void CrossPointWebServer::scanFiles(const char* path, const std::function<void(F
   }
 
   LOG_DBG("WEB", "Scanning files in: %s", path);
+  const bool mayHoldProtected = protectedpaths::containsSensitivePath(path);
 
   HalFile file = root.openNextFile();
   char name[500];
@@ -816,6 +817,10 @@ void CrossPointWebServer::scanFiles(const char* path, const std::function<void(F
           break;
         }
       }
+    }
+
+    if (!shouldHide && mayHoldProtected) {
+      shouldHide = protectedpaths::isHiddenFromListing((String(path) + "/" + fileName).c_str());
     }
 
     if (!shouldHide) {
@@ -853,6 +858,10 @@ void CrossPointWebServer::handleFileListData() const {
   String currentPath = "/";
   if (server->hasArg("path")) {
     currentPath = normalizeWebPath(server->arg("path"));
+  }
+  if (protectedpaths::isSensitivePath(currentPath.c_str())) {
+    server->send(403, "text/plain", "Cannot access protected items");
+    return;
   }
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
@@ -1252,6 +1261,10 @@ void CrossPointWebServer::handleCreateFolder() const {
   String folderPath = parentPath;
   if (!folderPath.endsWith("/")) folderPath += "/";
   folderPath += folderName;
+  if (protectedpaths::isSensitivePath(folderPath.c_str())) {
+    server->send(403, "text/plain", "Cannot create protected item");
+    return;
+  }
 
   LOG_DBG("WEB", "Creating folder: %s", folderPath.c_str());
 
