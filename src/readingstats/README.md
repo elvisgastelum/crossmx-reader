@@ -324,3 +324,13 @@ one.
     refresh) with the dated figures. With nothing held, with Quick Resume or an
     upstream sleep mode: no second drawing. Failure signs: a blank or white
     page, a redraw on every sleep, figures that still miss the session.
+
+### Keep clock during sleep
+
+X4 only. The level and the policy (`power/SleepPolicy.h`) exist, but no sleep path uses them yet, so
+these checks start to apply with the story that connects them.
+
+- **Real battery level.** Measure the cell with a multimeter near full, near half and near 3.74 V.
+  Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
+  smaller than 10%, and USB plugged in and unplugged is each seen correctly. Failure signs: a level of
+  0% or 100% at mid charge, jumps between reads, USB seen as present after unplugging.
