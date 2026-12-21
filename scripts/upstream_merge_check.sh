@@ -273,6 +273,7 @@ cmd_merge() {
     wt="$SCRATCH/merge-$name"
     checkout "$head" "$wt"
     if ! git -C "$wt" -c user.name=upstream-check -c user.email=upstream-check@invalid \
+      -c merge.ours.driver=true \
       merge -q --no-ff --no-edit -m "upstream-check: merge $ref" "$sha" >"$SCRATCH/merge-$name.log" 2>&1; then
       result="$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')"
       if [ -n "$result" ]; then

@@ -36,6 +36,13 @@ To follow upstream:
 2. Merge `develop` into `crossmx-development` with a merge commit, then run the
    fork checks below on `crossmx-development`.
 
+`README.md` is the fork's own. `.gitattributes` keeps it when upstream changes
+its README, but Git needs this driver set once per clone, or the merge conflicts:
+
+```sh
+git config merge.ours.driver true
+```
+
 A manual run of the fork checks with `upstream_merge` test-merges the latest
 upstream release tag and upstream `develop` first, as an early warning.
 

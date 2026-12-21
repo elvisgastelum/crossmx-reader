@@ -1,2 +1,4 @@
 # Preserve the original whitespace in copied license texts.
 licenses/*.txt -whitespace
+# crossmx: keep the fork README when upstream changes its own (docs/fork-upstream.md).
+README.md merge=ours
