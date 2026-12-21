@@ -2,6 +2,7 @@
 
 #if CROSSMX_READING_STATS
 
+#include <cstddef>
 #include <cstdint>
 
 #include "ClockPolicy.h"
@@ -47,6 +48,26 @@ struct Record {
   Step step;
   int64_t lastSync;
 };
+
+// One SNTP step as dating needs it: it ends step generation `generation` of `span`, so it corrects the sessions
+// stamped in that generation.
+struct Correction {
+  uint32_t span;
+  uint32_t generation;   // Snapshot::generation before the step
+  int64_t previousSync;  // network time of the step before it; 0 for the first of the power-on
+  int64_t before;
+  int64_t after;
+};
+
+// Corrections the main task has not saved yet (stepLog::save), queued by recordStep() while the clock keeps running
+// in sleep. In its own RTC_NOINIT block with its own magic word, so the span record keeps its layout.
+constexpr size_t MAX_PENDING = 8;
+struct PendingRecord {
+  uint32_t magic;
+  uint32_t count;
+  Correction items[MAX_PENDING];
+};
+
 // A manual clock offset over raw time() (manualClock), kept beside the record in its own RTC_NOINIT block with
 // its own magic word, so the span record keeps its layout. It belongs to the span and the step generation it was
 // set in: a power loss (new span) or any SNTP step (new generation) makes it void, checked under the same lock
@@ -59,6 +80,13 @@ struct ManualRecord {
   int64_t offset;             // manual UTC minus time() when it was set
 };
 
+// The first step after a manual setting, which checks it. In its own block, so ManualRecord keeps its layout.
+struct ManualStepRecord {
+  uint32_t magic;
+  uint32_t offsetGeneration;  // the setting it checks
+  Step step;
+};
+
 struct Manual {
   int64_t offset;
   uint32_t offsetGeneration;
@@ -67,7 +95,9 @@ struct Manual {
 
 namespace detail {
 extern Record rtc;           // exposed so a host test can clear it like a power loss
-extern ManualRecord manual;  // cleared by begin() on a power-on
+extern ManualRecord manual;  // cleared by begin() on a power-on, like the two below
+extern PendingRecord pending;
+extern ManualStepRecord manualStep;
 }  // namespace detail
 
 // Call once at boot, before SNTP can run. When the magic word is missing (a power-on) or the clock was lost
@@ -84,6 +114,12 @@ void beginStep();
 // From the SNTP step override only, with the system time before and after the step.
 void recordStep(int64_t before, int64_t after);
 
+// Copies the queued corrections, oldest first, and returns how many. Any task.
+size_t pendingCorrections(Correction (&out)[MAX_PENDING]);
+
+// Drops the `count` oldest queued corrections: they are saved. Main task.
+void dropCorrections(size_t count);
+
 // The next id of the NVS counter `key` in namespace `space`: stored incremented, so ids never repeat across power
 // losses (random when NVS fails). NVS I/O: main task only, never under a lock.
 uint32_t nextId(const char* space, const char* key);
@@ -99,6 +135,9 @@ bool manual(Manual& out);
 // The manual record of this span, whatever step generation it was set in: it waits for its check after a step.
 // False when none. A step under way does not hide it: the check is still pending.
 bool manualOfSpan(Manual& out);
+
+// The first step after the manual setting `offsetGeneration`. False when none is known.
+bool manualStep(uint32_t offsetGeneration, Step& out);
 
 void clearManual();
 

@@ -27,9 +27,13 @@ class TimeStepTest : public ::testing::Test {
     fake_clock::sets = 0;
     fake_clock::lastSeconds = 0;
     fake_clock::now = -1;
+    fake::keepsClock = false;
   }
 
-  void TearDown() override { fake_clock::now = -1; }
+  void TearDown() override {
+    fake_clock::now = -1;
+    fake::keepsClock = false;
+  }
 };
 }  // namespace
 
@@ -169,4 +173,29 @@ TEST_F(TimeStepTest, AKeptClockLeavesTheSpanTheRecordAndTheTrust) {
   EXPECT_TRUE(snap.hasStep);
   EXPECT_EQ(snap.generation, before.generation);
   EXPECT_EQ(snap.lastSync, NETWORK_TIME);
+}
+
+TEST_F(TimeStepTest, WithThePolicyOnTheRealStepOverrideQueuesEachCorrection) {
+  fake::keepsClock = true;
+  sntpAnswer(NETWORK_TIME);
+  const timeSource::Snapshot first = timeSource::snapshot();
+  sntpAnswer(NETWORK_TIME + 3600);
+
+  timeSource::Correction items[timeSource::MAX_PENDING];
+  ASSERT_EQ(timeSource::pendingCorrections(items), 2u);
+  EXPECT_EQ(items[0].span, first.span);
+  EXPECT_EQ(items[0].generation, 0u);
+  EXPECT_EQ(items[0].previousSync, 0);  // the first step of the power-on
+  EXPECT_EQ(items[0].before, first.step.before);
+  EXPECT_EQ(items[0].after, NETWORK_TIME);
+  EXPECT_EQ(items[1].span, first.span);
+  EXPECT_EQ(items[1].generation, 1u);
+  EXPECT_EQ(items[1].previousSync, NETWORK_TIME);
+  EXPECT_EQ(items[1].after, NETWORK_TIME + 3600);
+}
+
+TEST_F(TimeStepTest, WithThePolicyOffTheRealStepOverrideQueuesNothing) {
+  sntpAnswer(NETWORK_TIME);
+  timeSource::Correction items[timeSource::MAX_PENDING];
+  EXPECT_EQ(timeSource::pendingCorrections(items), 0u);
 }
