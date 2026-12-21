@@ -166,13 +166,15 @@ The order:
    (`APP_STATE.openEpubPath`), it is an EPUB and a sync account exists. The page keeps Wi-Fi on and runs
    `wakeSync::run`: progress, then clippings, bookmarks, reading sessions and statistics, also when Sync On Sleep is
    off. It shares the same 20 s. Then the radio is turned off. The details are in
-   [sync.md](sync.md#book-sync-at-wake-apc-14).
+   [sync.md](sync.md#book-sync-at-wake-apc-14). It can move the book to a further page of another device, or ask first;
+   see [sync.md](sync.md#continue-from-another-device-apc-15). A question shows with Wi-Fi off and has no time limit
+   of its own.
 7. The page is drawn once more with the result, the marker is removed, and `silentRestartKeepingScreen()` restarts
    into the target. The restart gives the Wi-Fi memory back, as after every other Wi-Fi screen. The picture stays until
    the target draws. No loading popup shows.
 
 The page is an Activity, not a reader: it opens no session. The book sync is started by the page, not by the book,
-and the reader's page does not move, even when the server is ahead (a later ticket).
+and the reader opens on the page that the sync saved.
 
 Power press: it ends the sync within one check, 100 ms in the scan and join and 50 ms in the wait. During a book sync
 request the press is seen only after that phase ends, so the page can stay up to the rest of the limit. The main loop then

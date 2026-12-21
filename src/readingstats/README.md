@@ -58,9 +58,10 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
 | `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
+| `sync_seen_v1.bin` | `seenRecords::VERSION` (`sync/SeenRecords.h`) | 1 | X4 only, written only while the clock policy is on: per book, the last server progress record this device handled ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)). If deleted or another version: started over; the wake page then asks once per book when the server is further. At most 256 books, the oldest goes first. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
-`reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin` and `reading_steps.bin` also have a `.bak`
+`reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin`, `reading_steps.bin` and `sync_seen_v1.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
 power cut. `reading_sessions.jsonl` is upstream's session log, the source of
 every figure. It has no fork version byte, and the feature never rewrites it.
@@ -416,7 +417,9 @@ radio off before it saves the correction and leaves held sessions held, and that
 within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, its 20 s
 limit, that it dates the held sessions, what a power press and a crash leave behind, and that with the policy off it
 touches neither the SD card nor the radio. `wake_sync` proves the book sync of that page: the order of its phases, the
-shared limit, the stop and memory checks before each phase, and that unsent data stays queued.
+shared limit, the stop and memory checks before each phase, that unsent data stays queued, and when the page moves to
+another device's position, asks or does nothing. `seen_records` proves the file of handled records and
+`credential_default` the start value of Sync Behavior.
 
 Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
 and how much battery the sleep uses:
@@ -473,3 +476,6 @@ and how much battery the sleep uses:
   untrusted time. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
   uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
   bookmark is missing or doubled on the server, the server's progress moved back.
+- **Smart Sync at wake.** With Smart Sync, sync the book on the X4 first, read further on another device and sync it there, then wake with an untrusted time. Expected: "Moved from ... to ...", and the book opens on that page.
+- **Ask Every Time at wake.** The same with Ask Every Time. Expected: a question with both positions; "Continue from there" opens that page, "Stay here" keeps yours, and with no answer until auto-sleep the next wake opens the book on your page.
+- **No repeat.** After a move or "Stay here", cause the "Syncing device" page again with no new reading elsewhere. Expected: no move and no question, also after Go to % back.

@@ -171,8 +171,8 @@ more than the recorded string bytes plus 512 bytes (plan decision 37).
   built with the same env name (`default` or `x4pro`); the upstream tree has no
   `platformio.fork.ini`, so its env is plain upstream.
 - **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 14,882 B gives a limit of
-  15,394 B.
+  `src/readingstats/hooks/i18n.md`. For example, 15,196 B gives a limit of
+  15,708 B.
   Keep that line a list item: the hook checker reads every table in
   `src/readingstats/hooks/*.md` as hook rows.
 - **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,

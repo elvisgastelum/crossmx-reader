@@ -231,8 +231,10 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   return SERVER_ERROR;
 }
 
-KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress& progress) {
+KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress& progress,
+                                                             int64_t* const acceptedAt) {
   lastHttpCode = 0;
+  if (acceptedAt) *acceptedAt = 0;
   if (!KOREADER_STORE.hasCredentials()) {
     LOG_DBG("KOSync", "No credentials configured");
     return NO_CREDENTIALS;
@@ -313,7 +315,13 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   // but Spring-based KOSync implementations (BookLore/grimmory) answer a PUT
   // with the idiomatic 201/204, which used to land in SERVER_ERROR and made
   // every sync against them fail after a successful pull — issue #2876.
-  if (httpCode >= 200 && httpCode < 300) return OK;
+  if (httpCode >= 200 && httpCode < 300) {
+    if (acceptedAt) {
+      JsonDocument answer;
+      if (!deserializeJson(answer, response.c_str())) *acceptedAt = answer["timestamp"].as<int64_t>();
+    }
+    return OK;
+  }
   if (httpCode == 401) return AUTH_FAILED;
   return SERVER_ERROR;
 }

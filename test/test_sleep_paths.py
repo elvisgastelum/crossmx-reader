@@ -122,6 +122,11 @@ SPLASH_H = (ROOT / "src/readingstats/ui/SyncSplashActivity.h").read_text()
 prepare = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::prepareForSleep()") :]
 prepare = prepare[: prepare.index("\n}\n")]
 in_order(prepare, "APP_STATE.lastSleepFromReader = true;", "splashRun::ended();")
+# No answer to the question of the page until the device sleeps means "Stay here".
+in_order(prepare, "if (state_ == State::Question) wakeSync::stayHere(continuation_);", "splashRun::ended();")
+question = SPLASH_CPP[SPLASH_CPP.index("wakeSync::run(") :]
+in_order(question, "clockSyncRun::radioOff();", "ask();")
+assert "preventAutoSleep" not in SPLASH_H
 for word in ("isReaderActivity", "emit", "drawPopup"):
     assert word not in SPLASH_CPP.replace("isReaderActivity() and", ""), word
     assert word not in SPLASH_H, word
