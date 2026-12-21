@@ -230,3 +230,68 @@ TEST_F(NetworkTimeTest, ANewStepThatNeverComesIsAskedTwiceAndStillEndsAtTheLimit
   EXPECT_GE(fake_arduino::ticks, began + networkTime::WAIT_MS);
   EXPECT_LT(fake_arduino::ticks, began + networkTime::WAIT_MS + 200);
 }
+
+namespace {
+// A stop that asks once the fake clock reaches `at`.
+struct StopAt {
+  unsigned long at = ~0UL;
+  int polls = 0;
+};
+bool stopWhenDue(void* context) {
+  auto* stop = static_cast<StopAt*>(context);
+  ++stop->polls;
+  return fake_arduino::ticks >= stop->at;
+}
+}  // namespace
+
+TEST_F(NetworkTimeTest, AStopDuringTheWaitEndsItWithinOnePoll) {
+  fake_sntp::enabled = true;
+  const unsigned long began = fake_arduino::ticks;
+  StopAt stop{began + 1000};
+
+  EXPECT_EQ(networkTime::waitForNewStep(networkTime::WAIT_MS, stopWhenDue, &stop), networkTime::Wait::STOPPED);
+  EXPECT_GE(fake_arduino::ticks, began + 1000);
+  EXPECT_LT(fake_arduino::ticks, began + 1100);
+  EXPECT_FALSE(timeSource::snapshot().hasStep);
+}
+
+TEST_F(NetworkTimeTest, AStopThatIsAlreadyAskedForEndsTheWaitBeforeTheFirstDelay) {
+  fake_sntp::enabled = true;
+  const unsigned long began = fake_arduino::ticks;
+  StopAt stop{0};
+
+  EXPECT_EQ(networkTime::waitForNewStep(networkTime::WAIT_MS, stopWhenDue, &stop), networkTime::Wait::STOPPED);
+  EXPECT_EQ(fake_arduino::ticks, began);
+  EXPECT_EQ(fake_sntp::restarts, 1);  // the request went out first
+}
+
+TEST_F(NetworkTimeTest, AStepThatArrivedWinsOverAStop) {
+  fake_sntp::enabled = true;
+  fake_sntp::onRestart = [] { timeSource::recordStep(1760000000, TRUE_TIME); };
+  StopAt stop{0};
+
+  EXPECT_EQ(networkTime::waitForNewStep(networkTime::WAIT_MS, stopWhenDue, &stop), networkTime::Wait::ARRIVED);
+}
+
+TEST_F(NetworkTimeTest, AStepInTheSamePollAsTheStopWins) {
+  fake_sntp::enabled = true;
+  const unsigned long began = fake_arduino::ticks;
+  stepIn(1000);
+  StopAt stop{began + 1000};
+
+  EXPECT_EQ(networkTime::waitForNewStep(networkTime::WAIT_MS, stopWhenDue, &stop), networkTime::Wait::ARRIVED);
+}
+
+TEST_F(NetworkTimeTest, AStopThatNeverAsksChangesNothing) {
+  fake_sntp::enabled = true;
+  const unsigned long began = fake_arduino::ticks;
+  StopAt never;
+  EXPECT_EQ(networkTime::waitForNewStep(networkTime::WAIT_MS, stopWhenDue, &never), networkTime::Wait::TIMED_OUT);
+  EXPECT_GE(fake_arduino::ticks, began + networkTime::WAIT_MS);
+  EXPECT_LT(fake_arduino::ticks, began + networkTime::WAIT_MS + 200);
+  EXPECT_EQ(fake_sntp::restarts, 2);
+  EXPECT_GE(never.polls, static_cast<int>(networkTime::WAIT_MS / 50));  // polled at every step of the wait
+
+  stepIn(3000);
+  EXPECT_EQ(networkTime::waitForNewStep(networkTime::WAIT_MS, stopWhenDue, &never), networkTime::Wait::ARRIVED);
+}

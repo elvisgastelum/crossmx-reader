@@ -26,13 +26,14 @@ void request() {
 
 bool needed() { return !timeSource::snapshot().trustedAt(timeState::rawTime()); }
 
-Wait waitForNewStep(const uint32_t timeoutMs) {
+Wait waitForNewStep(const uint32_t timeoutMs, const StopFn stop, void* const stopContext) {
   const uint32_t start = timeSource::snapshot().generation;
   request();
 
   const unsigned long began = millis();
   bool retried = false;
   while (true) {
+    if (stop && stop(stopContext)) return timeSource::snapshot().generation != start ? Wait::ARRIVED : Wait::STOPPED;
     delay(POLL_MS);
     if (timeSource::snapshot().generation != start) return Wait::ARRIVED;
     const unsigned long elapsed = millis() - began;

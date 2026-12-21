@@ -9,7 +9,7 @@
 #include <vector>
 
 enum wl_status_t { WL_IDLE_STATUS = 0, WL_CONNECTED = 3, WL_DISCONNECTED = 6 };
-enum wifi_mode_t { WIFI_OFF = 0, WIFI_STA = 1 };
+enum wifi_mode_t { WIFI_OFF = 0, WIFI_MODE_NULL = 0, WIFI_STA = 1 };
 enum wifi_scan_method_t { WIFI_FAST_SCAN = 0, WIFI_ALL_CHANNEL_SCAN = 1 };
 enum wifi_sort_method_t { WIFI_CONNECT_AP_BY_SIGNAL = 0, WIFI_CONNECT_AP_BY_SECURITY = 1 };
 constexpr int16_t WIFI_SCAN_RUNNING = -1;
@@ -32,6 +32,8 @@ inline bool scanFails = false;                          // the scan ends with WI
 // What the helper did, in order: "mode", "persistent:0", "scanMethod", "sortMethod", "disconnect:1:1",
 // "begin:<ssid>:<password>", "scan:async", "scan:sync", "scanDelete".
 inline std::vector<std::string> calls;
+inline void (*onCall)(const std::string& call) = nullptr;  // runs after each recorded call
+inline wifi_mode_t currentMode = WIFI_OFF;
 inline std::vector<unsigned long> beginTicks;
 inline int touches = 0;  // every call that changes the radio
 inline int scanStarts = 0;
@@ -42,7 +44,14 @@ inline bool joining = false;
 inline std::string joiningSsid;
 inline unsigned long joinBegan = 0;
 
+inline void note(const std::string& call) {
+  calls.push_back(call);
+  if (onCall) onCall(call);
+}
+
 inline void reset() {
+  currentMode = WIFI_OFF;
+  onCall = nullptr;
   inRange.clear();
   joinAfter.clear();
   scanMs = 1000;
@@ -75,34 +84,38 @@ struct FakeString {
 };
 
 struct FakeWiFi {
-  void mode(wifi_mode_t) {
+  void mode(wifi_mode_t newMode) {
     ++fake_wifi::touches;
-    fake_wifi::calls.push_back("mode");
+    fake_wifi::currentMode = newMode;
+    fake_wifi::note("mode");
   }
+  wifi_mode_t getMode() const { return fake_wifi::currentMode; }
   void persistent(bool on) {
     ++fake_wifi::touches;
-    fake_wifi::calls.push_back(on ? "persistent:1" : "persistent:0");
+    fake_wifi::note(on ? "persistent:1" : "persistent:0");
   }
   void setScanMethod(wifi_scan_method_t method) {
     ++fake_wifi::touches;
-    fake_wifi::calls.push_back(method == WIFI_ALL_CHANNEL_SCAN ? "scanMethod:all" : "scanMethod:fast");
+    fake_wifi::note(method == WIFI_ALL_CHANNEL_SCAN ? "scanMethod:all" : "scanMethod:fast");
   }
   void setSortMethod(wifi_sort_method_t method) {
     ++fake_wifi::touches;
-    fake_wifi::calls.push_back(method == WIFI_CONNECT_AP_BY_SIGNAL ? "sortMethod:signal" : "sortMethod:other");
+    fake_wifi::note(method == WIFI_CONNECT_AP_BY_SIGNAL ? "sortMethod:signal" : "sortMethod:other");
   }
-  void disconnect(bool wifiOff, bool eraseAp) {
+  void disconnect(bool wifiOff, bool eraseAp = false) {
     ++fake_wifi::touches;
     fake_wifi::joining = false;
-    fake_wifi::calls.push_back(std::string("disconnect:") + (wifiOff ? "1" : "0") + ":" + (eraseAp ? "1" : "0"));
+    if (wifiOff) fake_wifi::currentMode = WIFI_OFF;
+    fake_wifi::note(std::string("disconnect:") + (wifiOff ? "1" : "0") + ":" + (eraseAp ? "1" : "0"));
   }
   void begin(const char* ssid, const char* password) {
     ++fake_wifi::touches;
+    fake_wifi::currentMode = WIFI_STA;
     fake_wifi::joining = true;
     fake_wifi::joiningSsid = ssid;
     fake_wifi::joinBegan = millis();
     fake_wifi::beginTicks.push_back(millis());
-    fake_wifi::calls.push_back(std::string("begin:") + ssid + ":" + password);
+    fake_wifi::note(std::string("begin:") + ssid + ":" + password);
   }
   wl_status_t status() const {
     if (!fake_wifi::joining) return WL_DISCONNECTED;
@@ -113,7 +126,7 @@ struct FakeWiFi {
   int16_t scanNetworks(bool async) {
     ++fake_wifi::touches;
     ++fake_wifi::scanStarts;
-    fake_wifi::calls.push_back(async ? "scan:async" : "scan:sync");
+    fake_wifi::note(async ? "scan:async" : "scan:sync");
     if (fake_wifi::scanRefused) return WIFI_SCAN_FAILED;
     fake_wifi::scanning = true;
     fake_wifi::scanBegan = millis();
@@ -131,7 +144,7 @@ struct FakeWiFi {
     ++fake_wifi::touches;
     ++fake_wifi::scanDeletes;
     fake_wifi::scanning = false;
-    fake_wifi::calls.push_back("scanDelete");
+    fake_wifi::note("scanDelete");
   }
   FakeString SSID(int16_t i) const { return {fake_wifi::inRange.at(i).ssid}; }
   int32_t RSSI(int16_t i) const { return fake_wifi::inRange.at(i).rssi; }
