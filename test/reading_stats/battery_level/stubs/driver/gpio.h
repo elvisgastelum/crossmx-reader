@@ -9,6 +9,12 @@ constexpr int GPIO_MODE_OUTPUT = 1;
 constexpr int GPIO_INTR_DISABLE = 0;
 constexpr int GPIO_INTR_LOW_LEVEL = 4;
 
+struct gpio_config_t {
+  uint64_t pin_bit_mask;
+  int mode;
+  int intr_type;
+};
+inline esp_err_t gpio_config(const gpio_config_t*) { return 0; }
 inline esp_err_t gpio_hold_en(gpio_num_t) { return 0; }
 inline esp_err_t gpio_hold_dis(gpio_num_t) { return 0; }
 inline esp_err_t gpio_set_level(gpio_num_t, uint32_t) { return 0; }

@@ -1,0 +1,70 @@
+#if CROSSMX_READING_STATS
+
+#include "ClockSleep.h"
+
+#include <Arduino.h>
+#include <HalGPIO.h>
+#include <Logging.h>
+#include <TrustedTime.h>
+#include <esp_attr.h>
+
+#include "SleepPolicy.h"
+#include "WakeRoute.h"
+#include "readingstats/time/ClockPolicy.h"
+
+namespace {
+// The last battery answer, for a sleep whose battery cannot be read. Any other value means not low.
+constexpr uint32_t BATTERY_LOW = 0x4C574F4C;  // "LOWL"
+RTC_NOINIT_ATTR uint32_t lastBattery;
+
+// Lets the cell recover from the load before the reading that confirms a low level.
+constexpr uint32_t SECOND_READING_DELAY_MS = 100;
+
+sleepPolicy::Board board() {
+  if (gpio.isConfirmedX4()) return sleepPolicy::Board::X4;
+  return gpio.isXteinkDevice() && gpio.deviceIsX4() ? sleepPolicy::Board::Unsure : sleepPolicy::Board::Other;
+}
+
+sleepPolicy::Battery readBattery() {
+  sleepPolicy::Battery battery;
+  battery.known = powerManager.readBatteryLevel(battery.percent);
+  return battery;
+}
+}  // namespace
+
+HalPowerManager::ClockSleep clockSleep::plan() {
+  if (!clockPolicy::keepsClock()) return {};
+
+  // No silent sync exists yet, so savedWifi and secondsSinceSyncAttempt keep their defaults: a check every 3 hours.
+  sleepPolicy::Inputs in;
+  in.keepClockSetting = true;
+  in.board = board();
+  if (in.board == sleepPolicy::Board::X4) {
+    in.usbPower = gpio.isUsbConnected();
+    in.wasLow = lastBattery == BATTERY_LOW;
+    in.battery = readBattery();
+    if (sleepPolicy::needsSecondReading(in.battery)) {
+      delay(SECOND_READING_DELAY_MS);
+      in.radioOff = readBattery();
+    }
+  }
+  const sleepPolicy::Decision decision = sleepPolicy::decide(in);
+  lastBattery = decision.batteryLow ? BATTERY_LOW : 0;
+  LOG_INF("CLK", "Sleep: battery %d%%, USB %d, keep clock %d, latch %d, timer %lu s",
+          in.battery.known ? in.battery.percent : -1, in.usbPower, decision.keepClock, decision.holdLatch,
+          static_cast<unsigned long>(decision.timerSeconds));
+
+  // Without the latch the power goes now, or when USB is unplugged.
+  if (!decision.holdLatch) trustedtime::note();
+  return {decision.keepClock, decision.holdLatch, decision.timerSeconds};
+}
+
+bool clockSleep::timerWakeBoots() {
+  const wakeRoute::Route route = wakeRoute::route(/*timerWake=*/true, gpio.isPowerButtonPhysicallyPressed());
+  if (!wakeRoute::probesPanel(route)) return false;
+  HalPowerManager::releaseParkedPins();
+  gpio.continueAsPowerButtonWake();
+  return true;
+}
+
+#endif

@@ -60,8 +60,11 @@
 #include "activities/boot_sleep/SleepActivity.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/dating/UploadDating.h"
+#include "readingstats/power/ClockSleep.h"
+#include "readingstats/power/WakeRoute.h"
 #include "readingstats/session/SessionEvent.h"
 #include "readingstats/time/ChipRepair.h"
+#include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/DeviceTime.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
@@ -548,6 +551,21 @@ static bool holdSleepWhileUsbPowered() {
 }
 #endif
 
+// Every path into deep sleep ends here. panelAwake: the boot probe reset the panel, and no display call followed.
+static void sleepNow(const bool wakeOnHeldButton, [[maybe_unused]] const bool panelAwake) {
+  HalPowerManager::ClockSleep clock;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  clock = clockSleep::plan();
+  if (clock.keepClock && panelAwake) {
+    // The panel keeps its power, so it needs its own sleep command. No refresh: the picture stays.
+    display.begin(true);
+    display.deepSleep();
+  }
+#endif
+  Storage.prepareForDeepSleep();
+  powerManager.startDeepSleep(gpio, wakeOnHeldButton, clock);
+}
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
@@ -617,10 +635,8 @@ void enterDeepSleep(bool fromTimeout = false) {
 
   halTiltSensor.deepSleep();
   display.deepSleep();
-  Storage.prepareForDeepSleep();
   LOG_DBG("MAIN", "Entering deep sleep");
-
-  powerManager.startDeepSleep(gpio, wakeOnHeldButton);
+  sleepNow(wakeOnHeldButton, /*panelAwake=*/false);
 }
 
 void setupDisplayAndFonts(bool seamless = false) {
@@ -669,6 +685,10 @@ void setupDisplayAndFonts(bool seamless = false) {
 }
 
 void setup() {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // GPIO13 must be driven before holdPowerRails() releases its hold, or the battery latch dips.
+  HalPowerManager::restoreLatch();
+#endif
   BoardConfig::holdPowerRails();
 
 #ifdef ENABLE_SERIAL_LOG
@@ -699,7 +719,13 @@ void setup() {
   silentRebootTarget = 0;
   silentRebootPayload = 0;
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  const bool timerWake = clockPolicy::keepsClock() && gpio.isTimerWake();
+  if (!timerWake) HalPowerManager::releaseParkedPins();
+  gpio.begin(wakeRoute::probesPanel(wakeRoute::route(timerWake, /*powerPressed=*/false)));
+#else
   gpio.begin();
+#endif
   powerManager.begin();
 
   // Board TX-power ceiling. It can only be set once WiFi has started, so it is
@@ -713,6 +739,10 @@ void setup() {
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_AP_START);
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // A timer wake checks the battery and sleeps again: no SD card, settings, activity or panel.
+  if (timerWake && !clockSleep::timerWakeBoots()) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
+#endif
   const auto wakeupReason = gpio.getWakeupReason();
   // Sample the wake hold now — a click wake is released within milliseconds of
   // boot — but defer the sleep-or-boot decision until SETTINGS is loaded below:
@@ -779,6 +809,10 @@ void setup() {
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);
   pluginevents::refreshSubscriptions();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Before adopt(), which would hide that the clock was lost.
+  const bool clockLost = clockPolicy::keepsClock() && trustedtime::init(true);
+#endif
   // Seed the system clock from the battery-backed RTC: on RTC boards it is the
   // only real clock across power-off, and time() is what plugin event
   // timestamps, TLS and file dates read. Placed before trustedtime::init(),
@@ -793,13 +827,16 @@ void setup() {
   }
   // Restore the monotonic clock floor before anything reads time() (event
   // timestamps, loan-expiry checks).
-  trustedtime::init();
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // A clock that kept running is not raised to the floor: a sync may have set it back.
+  if (!clockPolicy::keepsClock()) trustedtime::init();
   // After the floor restore, before SNTP can run: a power-on starts a new span and clears the SNTP step record.
-  timeSource::begin();
+  timeSource::begin(clockLost);
   manualClock::begin();                           // load the NVS record here so the render task never opens NVS
   dating::setPublished(sessionEvent::emitDated);  // a dated session queues its reader.session event
   readingSessionLog::setRawDeviceTime(deviceTime::forSystemClockBatch);  // upload device_time from raw time()
+#else
+  trustedtime::init();
 #endif
   bleturner::begin(pageturner::host, SETTINGS.ble);
 
@@ -811,8 +848,7 @@ void setup() {
       if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
           !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
         LOG_DBG("MAIN", "Power-button wake not held for %lu ms, sleeping", WAKE_HOLD_MS);
-        Storage.prepareForDeepSleep();
-        powerManager.startDeepSleep(gpio);
+        sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);
       }
       break;
     case HalGPIO::WakeupReason::AfterUSBPower:
@@ -831,8 +867,7 @@ void setup() {
       // loop (or sleep right after a flash).
       break;
 #else
-      Storage.prepareForDeepSleep();
-      powerManager.startDeepSleep(gpio);
+      sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);
       break;
 #endif
     case HalGPIO::WakeupReason::AfterFlash:

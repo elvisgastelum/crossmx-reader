@@ -12,8 +12,9 @@
 
 #include "HalPowerManager.h"
 
-// HalPowerManager.cpp names this HalGPIO member in startDeepSleep(); nothing here calls it.
+// HalPowerManager.cpp names these HalGPIO members in startDeepSleep(); nothing here calls them.
 bool HalGPIO::isXteinkDevice() const { return true; }
+bool HalGPIO::isConfirmedX4() const { return true; }
 
 // The SDK's PowerManager is only reached from startDeepSleep().
 namespace freeink {

@@ -38,12 +38,27 @@ class HalPowerManager {
   // Control CPU frequency for power saving
   void setPowerSaving(bool enabled);
 
+  // How a sleep treats the clock. The default is the battery cut: on the Xteink C3 boards GPIO13 goes low and
+  // no timer is armed. Only a confirmed X4 (HalGPIO::isConfirmedX4()) honors anything else.
+  struct ClockSleep {
+    bool keepClock = false;     // park the panel and SD pins, because their power stays on
+    bool holdLatch = false;     // with keepClock: keep GPIO13 high, so the battery feeds the sleep
+    uint32_t timerSeconds = 0;  // with keepClock: also wake after this time; 0: no timer
+  };
+
   // Setup wake up GPIO and enter deep sleep
   // Should be called inside main loop() to handle the currentLockMode
   // wakeOnHeldButton: arm the wake without waiting for the power button's
   // release, so a press that is still down wakes the device straight back up
   // through the normal power-button wake path.
-  void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton = false) const;
+  void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton, const ClockSleep& clockSleep) const;
+
+  // The pads a keepClock sleep holds stay held after the wake reset. Both calls do nothing when the last sleep
+  // held none.
+  // First thing in setup(), before BoardConfig::holdPowerRails(): drives GPIO13 high, then releases its hold.
+  static void restoreLatch();
+  // Before the panel or the SD card is used. withPanel false leaves the panel deselected and out of reset.
+  static void releaseParkedPins(bool withPanel = true);
 
 #if FREEINK_DEVICE_PICCO
   // While USB powers the device, light-sleep instead of deep sleep (deep sleep
