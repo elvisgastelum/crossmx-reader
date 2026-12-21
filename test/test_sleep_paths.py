@@ -151,4 +151,16 @@ drawers = sorted(
 )
 assert drawers == ["SleepStyleFull.cpp", "SleepStyleFull.h", "SyncSplashActivity.cpp"], drawers
 
+# The book sync at wake runs only from the page, and the page starts only when splashRun::start() says so: it says no
+# with the setting off (test/reading_stats/policy_off).
+callers = sorted(
+    path.name for path in (ROOT / "src").rglob("*.cpp") if re.search(r"\bwakeSync::run\(", path.read_text())
+)
+assert callers == ["SyncSplashActivity.cpp"], callers
+in_order(
+    SPLASH_CPP[SPLASH_CPP.index("bool startSyncSplash(") :],
+    "{\n  if (!splashRun::start(userWake)) return false;\n",
+    "makeUniqueNoThrow<SyncSplashActivity>(",
+)
+
 print("sleep paths OK")
