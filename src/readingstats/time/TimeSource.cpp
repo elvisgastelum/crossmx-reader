@@ -11,7 +11,8 @@
 namespace timeSource {
 
 namespace {
-constexpr uint32_t RTC_MAGIC = 0x5453524D;     // "MRST"
+// "MRS2". Change it whenever Record changes, so bytes of an older layout read as no record.
+constexpr uint32_t RTC_MAGIC = 0x3253524D;
 constexpr uint32_t MANUAL_MAGIC = 0x4C4E414D;  // "MANL"
 // Taken by the SNTP task (recordStep) and the main task (snapshot, begin); the copy inside is short.
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -37,9 +38,9 @@ uint32_t nextId(const char* space, const char* key) {
   return esp_random();
 }
 
-void begin() {
+void begin(const bool clockLost) {
   portENTER_CRITICAL(&lock);
-  const bool powerOn = detail::rtc.magic != RTC_MAGIC;
+  const bool powerOn = detail::rtc.magic != RTC_MAGIC || clockLost;
   portEXIT_CRITICAL(&lock);
   if (!powerOn) return;
 
@@ -58,9 +59,10 @@ Snapshot snapshot() {
   portENTER_CRITICAL(&lock);
   copy.span = detail::rtc.span;
   copy.generation = detail::rtc.generation;
-  copy.trusted = detail::rtc.trusted != 0;
+  copy.synced = detail::rtc.synced != 0;
   copy.hasStep = detail::rtc.hasStep != 0;
   copy.step = detail::rtc.step;
+  copy.lastSync = detail::rtc.lastSync;
   copy.stepping = stepInProgress;
   portEXIT_CRITICAL(&lock);
   return copy;
@@ -75,7 +77,8 @@ void beginStep() {
 void recordStep(const int64_t before, const int64_t after) {
   portENTER_CRITICAL(&lock);
   stepInProgress = false;
-  detail::rtc.trusted = 1;
+  detail::rtc.synced = 1;
+  detail::rtc.lastSync = after;
   ++detail::rtc.generation;
   if (!detail::rtc.hasStep) {
     detail::rtc.step = Step{before, after};
@@ -86,7 +89,7 @@ void recordStep(const int64_t before, const int64_t after) {
 
 bool setManual(const int64_t offset, const uint32_t offsetGeneration, const uint32_t stepGeneration) {
   portENTER_CRITICAL(&lock);
-  const bool ok = !stepInProgress && detail::rtc.trusted == 0 && detail::rtc.generation == stepGeneration;
+  const bool ok = !stepInProgress && detail::rtc.generation == stepGeneration;
   if (ok) {
     detail::manual = ManualRecord{MANUAL_MAGIC, detail::rtc.span, stepGeneration, offsetGeneration, offset};
   }
@@ -99,7 +102,7 @@ bool manual(Manual& out) {
   const ManualRecord& m = detail::manual;
   const bool ok = m.magic == MANUAL_MAGIC && m.span == detail::rtc.span && m.stepGeneration == detail::rtc.generation &&
                   !stepInProgress;
-  if (ok) out = Manual{m.offset, m.offsetGeneration};
+  if (ok) out = Manual{m.offset, m.offsetGeneration, m.stepGeneration};
   portEXIT_CRITICAL(&lock);
   return ok;
 }
@@ -108,7 +111,7 @@ bool manualOfSpan(Manual& out) {
   portENTER_CRITICAL(&lock);
   const ManualRecord& m = detail::manual;
   const bool ok = m.magic == MANUAL_MAGIC && m.span == detail::rtc.span;
-  if (ok) out = Manual{m.offset, m.offsetGeneration};
+  if (ok) out = Manual{m.offset, m.offsetGeneration, m.stepGeneration};
   portEXIT_CRITICAL(&lock);
   return ok;
 }

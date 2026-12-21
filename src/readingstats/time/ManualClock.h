@@ -20,9 +20,9 @@ constexpr int64_t CHECK_TOLERANCE_S = 600;
 enum class Set : uint8_t { SET, REJECTED, FAILED, HELD_FAILED };
 
 // SET: stored, held records got their manual starts. REJECTED: utc outside 2025-01-01..2100-01-01 (the timeState
-// plausible window), SNTP has set the clock this power-on, or a step is under way; nothing stored. The offset could
-// not be read back after the store also reads REJECTED. FAILED: storage failed; nothing stored. HELD_FAILED: stored
-// and in effect, but the held rewrite failed.
+// plausible window), the raw clock is trusted network time (timeSource::Snapshot::trustedAt), or a step is under
+// way; nothing stored. The offset could not be read back after the store also reads REJECTED. FAILED: storage
+// failed; nothing stored. HELD_FAILED: stored and in effect, but the held rewrite failed.
 Set set(int64_t utc);
 
 // The storage half of set(): validates and stores the offset, and returns its generation. Writes no held records.
@@ -49,7 +49,9 @@ struct Due {
 };
 
 // Main task. True with the result when network time has arrived and a check is pending; false while a step is under
-// way or the clock changed under the read (retry later).
+// way or the clock changed under the read (retry later). A setting is checked only against a step that came after
+// it: false while no step has landed since the set. A setting made after an earlier sync (policy on) has no
+// recorded step to compare with, so its check ends UNCHECKED with diff 0.
 bool checkDue(Due& out);
 
 // Main task. Stores the result, then ends the check: the offset is never applied after this returns. On a chip board

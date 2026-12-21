@@ -19,7 +19,7 @@ uint32_t handledGeneration = UINT32_MAX;  // the step generation already checked
 
 bool poll() {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
-  if (!snapshot.trusted || snapshot.stepping) return false;
+  if (!snapshot.synced || snapshot.stepping) return false;
   if (snapshot.generation == handledGeneration) return false;
   if (manualClock::checkPending()) return false;  // the check has not run yet: try again next loop
   handledGeneration = snapshot.generation;
