@@ -1,4 +1,5 @@
 add_executable(OtaVersionTest
+  ForkOtaTest.cpp
   OtaVersionTest.cpp
 )
 
