@@ -165,6 +165,8 @@ cmd_tests() {
   python3 -m unittest discover -s test -p 'test_wireless_update_script.py' || return 1
   echo "== firmware size guard test"
   python3 -m unittest discover -s test -p 'test_firmware_size_guard.py' || return 1
+  echo "== PlatformIO wireless upload hook test"
+  python3 -m unittest discover -s test -p 'test_pio_wireless_upload.py' || return 1
   echo "== reading-stats host tests"
   cmake -S test -B "$build_dir" "${generator[@]+"${generator[@]}"}" -DCMAKE_BUILD_TYPE=Release >/dev/null || return 1
   cmake --build "$build_dir" >/dev/null || return 1
