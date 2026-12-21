@@ -207,7 +207,7 @@ the generator drops a key used only under a disabled `#if`, but it reads
 `build_flags` only, and the fork sets `CROSSMX_READING_STATS` in
 `build_src_flags`, so a `#if` on the flag counts as unknown and keeps the key. This cost is accepted. The flag-off size check
 allows it: the flag-off `firmware.bin` may be larger than upstream by the
-recorded string bytes plus 512 B. The figures
+recorded string bytes plus the recorded code growth plus 512 B. The figures
 are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 [docs/fork-upstream.md](../../docs/fork-upstream.md#size-check-rule).
 

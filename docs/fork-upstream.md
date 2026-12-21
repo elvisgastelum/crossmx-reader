@@ -164,17 +164,23 @@ on `develop`, so the Actions tab lists it. Start it there or with
 
 A flag-off build must stay as close to upstream as possible. The check fails
 when the flag-off `firmware.bin` is larger than the upstream `firmware.bin` by
-more than the recorded string bytes plus 512 bytes (plan decision 37).
+more than the recorded string bytes plus the recorded code growth plus 512 bytes
+(plan decision 37).
 
 - **Upstream base**: the newest upstream commit the checked commit contains,
   `git merge-base HEAD <upstream develop> <latest release tag>`. Both sides are
   built with the same env name (`default` or `x4pro`); the upstream tree has no
   `platformio.fork.ini`, so its env is plain upstream.
 - **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 15,196 B gives a limit of
-  15,708 B.
+  `src/readingstats/hooks/i18n.md`. For example, 15,196 B gives
+  15,708 B before the code growth below.
   Keep that line a list item: the hook checker reads every table in
   `src/readingstats/hooks/*.md` as hook rows.
+- **Recorded code growth**: read from the `- Accepted code growth: **N B**` line
+  in the same file; no line counts as 0. It is code that must ship with the flag
+  off, such as the epic APC-1 sync and sleep code shared with `lib/`. For
+  example, 2,304 B and 15,196 B string bytes give a limit of
+  15,196 + 2,304 + 512 = 18,012 B.
 - **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,
   in bytes.
 
