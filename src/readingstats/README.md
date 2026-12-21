@@ -40,8 +40,9 @@ only.
 Every file the feature writes (logs, caches, snapshots) starts with a version
 byte. A reader that finds an unknown version ignores the file and rebuilds it
 or starts empty; it never parses an unknown layout. Bump the version whenever
-the layout changes. The one exception is the stats upload state, which keeps its
-`counter_id` across versions; see [hooks/sync.md](hooks/sync.md).
+the layout changes. The exceptions are the stats upload state, which keeps its
+`counter_id` across versions (see [hooks/sync.md](hooks/sync.md)), and the clock
+log, which has a version `v` in every line instead of a version byte.
 
 All files are under `/.crosspoint/` on the SD card.
 
@@ -55,49 +56,17 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
+| clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
 `reading_stats_server.bin`, `reading_stats_upload.bin` and `reading_held_v1.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
 power cut. `reading_sessions.jsonl` is upstream's session log, the source of
 every figure. It has no fork version byte, and the feature never rewrites it.
 
-## Time states
-
-`timeState::now()` (`time/TimeState.h`) is the one place that says how far the time can be trusted.
-There are four states.
-
-| State | Meaning | Sessions | Upload `device_time` | Hour | Note | Manual set |
-| --- | --- | --- | --- | --- | --- | --- |
-| Trusted | The last sync is less than 6 hours old, or the clock chip holds a plausible date. | Stamped trusted and appended at once. | Raw `time()` while SNTP set the clock this power-on and the sync is fresh. | Shown. | None. | Refused while the sync is trusted; accepted when only the chip makes the time trusted. |
-| Drifting | The clock kept running and the last sync is 6 hours old or more. | A new session is held. For now the next dating pass still publishes it with its raw start, because this power-on already has a step. | Left out. | Shown. | "Estimated until Wi-Fi sync". | Accepted; the check waits for the next step. |
-| Estimated | The clock was cut and runs from the saved time, or it was set by hand. | Held until a sync dates them. After a sync in the same power-on (policy on), a hand-set time does not move the start of a held session yet. | Left out. | Hidden, unless set by hand. | "Estimated until Wi-Fi sync". | Accepted. |
-| Never synced | No floor and no sync. | Held. | Left out. | Hidden. | The never-synced note. | Accepted. |
-
-With the policy off a manual time over a chip stays Trusted.
-
-**The 6-hour rule** lives in `time/ClockPolicy.h`: `clockPolicy::syncTrusted()` is the one rule. When the clock
-keeps running in sleep (`clockPolicy::keepsClock()`), a sync is trusted while the raw clock is less than
-`TRUST_S` (6 hours) past the latest step, and not before it. When it does not, a sync is trusted for the whole
-power-on, as before, and Drifting never occurs. Every reader asks `Snapshot::trustedAt(rawNow)` or `classify()`;
-none keeps its own copy of the rule.
-
-**The TimeSource record** (`time/TimeSource.h`) lives in RTC memory and holds the power-on span, the step
-generation, the first step and `lastSync`, the network time of the latest step (set on every step). Its magic
-is 0x3253524D ("MRS2"). A record with an older magic reads as no record, so the first boot after an update is a
-new span; on a board with no chip date the time is estimated until the next sync. `timeSource::begin(clockLost)` also starts a new span when
-the clock was lost.
-
-**Test build flag.** `CROSSMX_KEEP_CLOCK_TEST` turns the policy on. It is off in every build of the repository.
-To try it, add `-DCROSSMX_KEEP_CLOCK_TEST=1` to `build_src_flags` of an env in your personal
-`platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). For now it only
-changes the trust rule: `main.cpp` does not yet pass the policy to `trustedtime::init()`, and the battery is still
-cut in sleep on an X4. The flag will be removed when the setting exists.
-
 ## Manual clock (IRS-18)
 
-A board without trusted network time can have its clock set by hand (`manualClock::set`): no
-sync this power-on or, with the policy on, a last sync 6 hours old or more. It keeps an offset
-over `time()`: `time()` never moves and the trustedtime floor is never touched, so
+A board without a network time can have its clock set by hand (`manualClock::set`). It keeps
+an offset over `time()`: `time()` never moves and the trustedtime floor is never touched, so
 `trustedNow()` and content protection do not change.
 
 - **Where it lives.** In RTC memory (`timeSource::ManualRecord`) on the X4 and on a chip board
@@ -113,13 +82,11 @@ over `time()`: `time()` never moves and the trustedtime floor is never touched, 
   the set). RTC record `timeSource::ManualRecord` (`time/TimeSource.h`), 24 bytes, no version
   byte: u32 magic (`MANUAL_MAGIC`, 0x4C4E414D, ASCII "MANL"; a missing magic means no record),
   u32 span, u32 stepGeneration, u32 offsetGeneration, i64 offset (manual UTC minus `time()` at the
-  set). `begin()` clears it on a power-on or when the clock was lost, and it is void when the span
-  or the step generation differs.
-- **Check at network time (IRS-19).** The first step after a manual set checks it; a setting is
-  never checked against a step that came before it. diff = network time minus the manual-based
-  time (X4/RTC: first step's after minus (before + offset); chip board: time() minus (chip
-  reading + offset)). An X4 setting made after an earlier sync (policy on) has no recorded step
-  to compare with: it ends UNCHECKED with diff 0. |diff| <= 600 s
+  set). `begin()` clears it on a power-on, and it is void when the span or the step generation
+  differs.
+- **Check at network time (IRS-19).** The first network time after a manual set checks it.
+  diff = network time minus the manual-based time (X4/RTC: first step's after minus (before +
+  offset); chip board: time() minus (chip reading + offset)). |diff| <= 600 s
   (`manualClock::CHECK_TOLERANCE_S`): ACCEPTED, the manual dates stay. Over it: CORRECTED, the
   held manual starts move by diff. Either way the offset is dropped (network time rules) and
   sessions are appended and uploaded only after the check (`dating::dateAndPublish` entry form
@@ -362,8 +329,8 @@ one.
 
 ### Keep clock during sleep
 
-X4 only. The level and the policy (`power/SleepPolicy.h`) exist, but no sleep path uses them yet, so
-these checks start to apply with the story that connects them.
+X4 only. The level, the policy (`power/SleepPolicy.h`) and the clock log (`power/drift-log.md`) exist,
+but no sleep path uses them yet, so these checks start to apply with the story that connects them.
 
 - **Real battery level.** Measure the cell with a multimeter near full, near half and near 3.74 V.
   Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
