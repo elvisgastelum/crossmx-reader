@@ -487,7 +487,8 @@ the power (sleep at 20% or less off USB, or pull the battery), then wake:
 
 14. **"Syncing device" shows only when needed.** Wake with a time that is not trusted and a saved
     network in range. Expected: the page shows once and the clock becomes "13:00". Sleep and wake again: no page. Failure
-    signs: the page with "13:00", at every wake, on an X3, with the setting off or with no saved network.
+    signs: the page with "13:00", at every wake, on an X3, with the setting off or with no saved network. Also wake
+    with 4% battery off USB: no page.
 15. **Restart after "Syncing device".** Expected: the page changes to the book or Home with no loading popup and no white
     page in between. Buttons, free memory and the Bluetooth page turner then work as usual.
 16. **"Syncing device" ends by itself.** Do it again with the network out of range, then with a network that has no
@@ -509,7 +510,9 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
     uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
     bookmark is missing or doubled on the server, the server's progress moved back.
 22. **Smart Sync at wake.** With Smart Sync, sync the book on the X4 first, read further on another device and sync it
-    there, then wake with an untrusted time. Expected: "Moved from ... to ...", and the book opens on that page.
+    there, then wake with an untrusted time. Expected: "Moved from ... to ...", and the book opens on that page. Then
+    delete `/.crosspoint/sync_seen_v1.bin`, repeat: Smart Sync asks first, as the reader has no record of an earlier
+    sync of the book.
 23. **Ask Every Time at wake.** The same with Ask Every Time. Expected: a question with both positions; "Continue from
     there" opens that page, "Stay here" keeps yours, and with no answer until auto-sleep the next wake opens the book on
     your page.
