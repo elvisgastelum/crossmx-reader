@@ -191,6 +191,15 @@ bool checkPending() {
   return activeNvsRecord(rec);
 }
 
+bool checkAwaitsStep() {
+  const timeSource::Snapshot snapshot = timeSource::snapshot();
+  if (snapshot.stepping) return false;
+  timeSource::Manual manual;
+  if (timeSource::manualOfSpan(manual)) return manual.stepGeneration == snapshot.generation;
+  NvsRecord rec{};
+  return activeNvsRecord(rec) && rec.span == snapshot.span && rec.stepGeneration == snapshot.generation;
+}
+
 bool checkDue(Due& out) {
   const timeSource::Snapshot before = timeSource::snapshot();
   if (!before.synced || before.stepping) return false;
@@ -198,13 +207,14 @@ bool checkDue(Due& out) {
   timeSource::Manual manual;
   if (timeSource::manualOfSpan(manual)) {
     if (manual.stepGeneration == before.generation) return false;  // no step since the set
-    if (manual.stepGeneration != 0) {
-      // Set after an earlier sync, and only the first step of the span is recorded: nothing to compare with.
+    // The step that followed the set: its `before` side is the manual clock's own time. A setting made before any
+    // sync of this power-on is followed by the first step, which the span record keeps.
+    timeSource::Step step = before.step;
+    if (manual.stepGeneration != 0 && !timeSource::manualStep(manual.offsetGeneration, step)) {
       out = Due{manual.offsetGeneration, Outcome::UNCHECKED, 0, timeState::rawTime()};
       return true;
     }
-    // The first step of the span came after the set, so its `before` side is the manual clock's own time.
-    const int64_t diff = before.step.after - (before.step.before + manual.offset);
+    const int64_t diff = step.after - (step.before + manual.offset);
     out = Due{manual.offsetGeneration, outcomeFor(diff), diff, timeState::rawTime()};
     return true;
   }

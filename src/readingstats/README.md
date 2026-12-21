@@ -56,9 +56,10 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
+| `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
-`reading_stats_server.bin`, `reading_stats_upload.bin` and `reading_held_v1.bin` also have a `.bak`
+`reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin` and `reading_steps.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
 power cut. `reading_sessions.jsonl` is upstream's session log, the source of
 every figure. It has no fork version byte, and the feature never rewrites it.
@@ -71,8 +72,8 @@ There are four states.
 | State | Meaning | Sessions | Upload `device_time` | Hour | Note | Manual set |
 | --- | --- | --- | --- | --- | --- | --- |
 | Trusted | The last sync is less than 6 hours old, or the clock chip holds a plausible date. | Stamped trusted and appended at once. | Raw `time()` while SNTP set the clock this power-on and the sync is fresh. | Shown. | None. | Refused while the sync is trusted; accepted when only the chip makes the time trusted. |
-| Drifting | The clock kept running and the last sync is 6 hours old or more. | A new session is held. For now the next dating pass still publishes it with its raw start, because this power-on already has a step. | Left out. | Shown with a `~` (this state needs the policy on). | "Estimated until Wi-Fi sync". | Accepted; the check waits for the next step. |
-| Estimated | The clock was cut and runs from the saved time, or it was set by hand. | Held until a sync dates them. After a sync in the same power-on (policy on), a hand-set time does not move the start of a held session yet. | Left out. | Policy off: hidden, unless set by hand. Policy on: `--:--` after a cut (the date gets the `~`), a `~` when set by hand. | "Estimated until Wi-Fi sync". | Accepted. |
+| Drifting | The clock kept running and the last sync is 6 hours old or more. | A new session is held until the next sync and dated by it, never published with its uncorrected start except after a battery cut. | Left out. | Shown with a `~` (this state needs the policy on). | "Estimated until Wi-Fi sync". | Accepted; the check waits for the next step. |
+| Estimated | The clock was cut and runs from the saved time, or it was set by hand. | Held until a sync dates them. After a sync in the same power-on (policy on), a hand-set time does not move the start of a held session; the next sync dates it. | Left out. | Policy off: hidden, unless set by hand. Policy on: `--:--` after a cut (the date gets the `~`), a `~` when set by hand. | "Estimated until Wi-Fi sync". | Accepted. |
 | Never synced | No floor and no sync. | Held. | Left out. | Hidden. | The never-synced note. | Accepted. |
 
 With the policy off a manual time over a chip stays Trusted. [hooks/header.md](hooks/header.md) lists the hour and
@@ -84,16 +85,32 @@ keeps running in sleep (`clockPolicy::keepsClock()`), a sync is trusted while th
 power-on, as before, and Drifting never occurs. Every reader asks `Snapshot::trustedAt(rawNow)` or `classify()`;
 none keeps its own copy of the rule.
 
+**Dating with many syncs.** With the policy on, a power-on can see many syncs, so a held session is dated by the
+sync that came after it, not by the first one. Each sync saves its correction in `reading_steps.bin`
+(`time/StepLog.h`). Sessions that share a correction get a part of it, by the time passed since the sync before.
+Example: a sync finds the clock 36 min off, 12 h after the previous sync. A session that started 1 h after the
+previous sync gets 36 min x 1 / 12 = 3 min. The first correction of a power-on counts whole.
+
+- A session stamped before a sync is dated by that sync. With no sync since, it waits.
+- After a battery cut and before a sync, a session keeps its own start (minutes off at most). The step of the
+  later power-on is not used for it.
+- When a correction was lost, a session stamped after a sync keeps its own start. One stamped before the first sync is
+  dated as with the policy off.
+- The stats screens use the same corrections (`localStats::load`).
+
+With the policy off only the first step of a power-on counts, and the file is never read or written.
+
 **The TimeSource record** (`time/TimeSource.h`) lives in RTC memory and holds the power-on span, the step
 generation, the first step and `lastSync`, the network time of the latest step (set on every step). Its magic
 is 0x3253524D ("MRS2"). A record with an older magic reads as no record, so the first boot after an update is a
 new span; on a board with no chip date the time is estimated until the next sync. `timeSource::begin(clockLost)` also starts a new span when
-the clock was lost.
+the clock was lost. The queue of up to 8 unsaved corrections and the step that checks a hand-set clock are in their
+own RTC blocks with their own magic words, so the span record and its magic stay the same.
 
 **Test build flag.** `CROSSMX_KEEP_CLOCK_TEST` turns the policy on. It is off in every build of the repository.
 To try it, add `-DCROSSMX_KEEP_CLOCK_TEST=1` to `build_src_flags` of an env in your personal
 `platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). For now it
-only changes the trust rule and the clock texts: `main.cpp` does not yet pass the policy to
+only changes the trust rule, the clock texts and the dating of held sessions: `main.cpp` does not yet pass the policy to
 `trustedtime::init()`, and the battery is still cut in sleep on an X4. The flag will be removed when the setting
 exists.
 
@@ -121,9 +138,9 @@ over `time()`: `time()` never moves and the trustedtime floor is never touched, 
   or the step generation differs.
 - **Check at network time (IRS-19).** The first step after a manual set checks it; a setting is
   never checked against a step that came before it. diff = network time minus the manual-based
-  time (X4/RTC: first step's after minus (before + offset); chip board: time() minus (chip
-  reading + offset)). An X4 setting made after an earlier sync (policy on) has no recorded step
-  to compare with: it ends UNCHECKED with diff 0. |diff| <= 600 s
+  time (X4/RTC: the after of the step that follows the set, minus (its before + offset); chip board: time() minus (chip
+  reading + offset)). An X4 setting made after an earlier sync (policy on) is compared with the step
+  that follows it; it ends UNCHECKED with diff 0 only when that step is not known. |diff| <= 600 s
   (`manualClock::CHECK_TOLERANCE_S`): ACCEPTED, the manual dates stay. Over it: CORRECTED, the
   held manual starts move by diff. Either way the offset is dropped (network time rules) and
   sessions are appended and uploaded only after the check (`dating::dateAndPublish` entry form

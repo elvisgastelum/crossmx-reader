@@ -6,10 +6,13 @@
 #include <Memory.h>
 
 #include <algorithm>
+#include <memory>
 
 #include "readingstats/PageSidecar.h"
 #include "readingstats/held/HeldSessions.h"
+#include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/ManualClock.h"
+#include "readingstats/time/StepLog.h"
 
 namespace dating {
 namespace {
@@ -27,7 +30,7 @@ struct Slot {
   int64_t end;     // network time the slot is laid out to end at
 };
 
-// The earliest manual start held for one span, or for several folded together.
+// The earliest known start held for one span (a manual one, or one its own steps date), or for several folded together.
 struct Known {
   uint32_t firstSpan;
   uint32_t lastSpan;
@@ -38,12 +41,13 @@ struct Known {
 // it right after a cut: it depends only on sessions that are still held, newest first.
 struct Plan {
   Inputs in;
-  bool manual;  // building manual starts, not publishing
+  const stepLog::Corrections* corrections;  // of the syncs so far; null while the clock policy is off
+  bool manual;                              // building manual starts, not publishing
   int64_t delta;
   int64_t anchor;
   Slot slots[MAX_SLOTS];
   size_t slotCount;
-  Known known[MAX_SLOTS];  // publishing only: manual starts by span, oldest first
+  Known known[MAX_SLOTS];  // publishing only: known starts by span, oldest first
   size_t knownCount;
   int64_t currentFirst;  // publishing only: earliest start of a current-span session without a manual start
   int64_t taken[heldSessions::MAX_BATCH];  // starts of dated sessions that commit() will publish first
@@ -84,9 +88,31 @@ void addToSlot(Plan& plan, const Held& held) {
   ++plan.slotCount;
 }
 
-// A held start the current power-on's first step puts right: raw + delta before the step, raw after.
-int64_t currentSpanStart(const Plan& plan, const Held& held) {
-  return held.generation > 0 ? held.rawStart : held.rawStart + plan.delta;
+// The step that followed the session's stamp, or null when none is known.
+const timeSource::Correction* correctionFor(const Plan& plan, const Held& held) {
+  return plan.corrections ? plan.corrections->find(held.span, held.generation) : nullptr;
+}
+
+// The session's own network-time start, without counting back: corrected by the step that followed it, or by the
+// first step of this power-on. A session stamped after a step and followed by no known one keeps its raw start,
+// which is minutes off at most. False for a session of an earlier span whose only step is not known.
+bool ownStart(const Plan& plan, const Held& held, int64_t& out) {
+  if (const timeSource::Correction* step = correctionFor(plan, held)) {
+    out = stepLog::correctedStart(*step, held.rawStart);
+  } else if (held.generation > 0) {
+    out = held.rawStart;
+  } else if (held.span == plan.in.span) {
+    out = held.rawStart + plan.delta;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+// Stamped after the latest sync of this power-on, on a clock that drifts: only the next sync can date it.
+bool waitsForSync(const Plan& plan, const Held& held) {
+  return plan.corrections && held.span == plan.in.span && held.generation > 0 &&
+         held.generation == plan.in.generation && !correctionFor(plan, held);
 }
 
 // Manual mode: an earlier span keeps the manual start it has; the current span is dated again.
@@ -124,14 +150,20 @@ bool collectKnown(void* context, const Held& held) {
   if (held.datedStart != 0) return true;
   if (held.manualStart != 0) {
     addKnown(plan, held.span, held.manualStart);
-  } else if (held.span == plan.in.span) {
-    plan.currentFirst = std::min(plan.currentFirst, currentSpanStart(plan, held));
+    return true;
+  }
+  int64_t start = 0;
+  if (!ownStart(plan, held, start)) return true;
+  if (held.span == plan.in.span) {
+    plan.currentFirst = std::min(plan.currentFirst, start);
+  } else if (plan.corrections) {
+    addKnown(plan, held.span, start);  // the spans before it end no later than this
   }
   return true;
 }
 
 // The latest a manual start of `span` can be: the network time of the step, the first session of the current
-// span, and the manual starts of the later spans. A manual start past it is wrong and is not used.
+// span, and the known starts of the later spans. A manual start past it is wrong and is not used.
 int64_t manualBound(const Plan& plan, const uint32_t span) {
   int64_t bound = plan.in.stepAfter;
   if (span != plan.in.span) bound = std::min(bound, plan.currentFirst);
@@ -156,15 +188,15 @@ bool collect(void* context, const Held& held) {
   }
   if (keepsManualStart(plan, held)) return true;
   // A manual start that holds is the session's date, like a start already in network time.
-  const bool manualDate = usesManualStart(plan, held);
-  const int64_t known = manualDate ? held.manualStart : held.rawStart;
+  int64_t known = held.manualStart;
+  const bool hasDate = usesManualStart(plan, held) || ownStart(plan, held, known);
   if (held.span == plan.in.span) {
-    plan.anchor = std::min(plan.anchor, manualDate ? known : currentSpanStart(plan, held));
-  } else if (!manualDate && held.generation == 0) {
+    plan.anchor = std::min(plan.anchor, known);
+  } else if (!hasDate) {
     addToSlot(plan, held);
   } else if (Slot* slot = slotFor(plan, held.span)) {
-    // A session of an earlier span stamped after that power-on's step: its raw start is network time, and
-    // the sessions stamped before the step came first.
+    // A session of an earlier span stamped after that power-on's step: its start is known, and the sessions
+    // stamped before the step came first.
     slot->limit = std::min(slot->limit, known);
   }
   return true;
@@ -181,14 +213,19 @@ bool isTaken(const Plan& plan, const int64_t start) {
 bool dateOne(void* context, const Held& held, int64_t& out) {
   Plan& plan = *static_cast<Plan*>(context);
   if (keepsManualStart(plan, held)) return false;
-  if (plan.manual && held.generation > 0) return false;
-  int64_t start;
+  if (plan.manual) {
+    // Already network time, or corrected by a known step: a manual time has nothing to add. The offset is over the
+    // clock of this step generation, so it does not fit a session stamped in another one.
+    if (held.generation > 0 || correctionFor(plan, held)) return false;
+    if (held.span == plan.in.span && held.generation != plan.in.generation) return false;
+  } else if (waitsForSync(plan, held)) {
+    return false;
+  }
+  int64_t start = 0;
   if (usesManualStart(plan, held)) {
     start = held.manualStart;
-  } else if (held.generation > 0) {
-    start = held.rawStart;
-  } else if (held.span == plan.in.span) {
-    start = held.rawStart + plan.delta;
+  } else if (ownStart(plan, held, start)) {
+    // Dated by its own power-on.
   } else if (const Slot* slot = slotFor(plan, held.span)) {
     // Counted back from the slot's end, so it does not depend on the older sessions that may be gone.
     start = slot->end - (slot->maxEnd - held.rawStart);
@@ -212,9 +249,18 @@ void announce(void*, const Held& held, const int64_t datedStart) {
   publishedHook(held, datedStart);
 }
 
-bool buildPlan(Plan& plan, const Inputs& in, const bool manual) {
+// The corrections dating needs, or none while the clock policy is off. False when they could not be read: dating
+// without them would publish a drifted start.
+bool loadCorrections(std::unique_ptr<stepLog::Corrections>& out) {
+  if (!clockPolicy::keepsClock()) return true;
+  out = makeUniqueNoThrow<stepLog::Corrections>();
+  return out && stepLog::load(*out);
+}
+
+bool buildPlan(Plan& plan, const Inputs& in, const stepLog::Corrections* corrections, const bool manual) {
   // Not `plan = Plan{}`: that would build the whole struct on the stack first.
   plan.in = in;
+  plan.corrections = corrections;
   plan.manual = manual;
   plan.delta = in.stepAfter - in.stepBefore;
   plan.anchor = in.stepAfter;
@@ -240,7 +286,7 @@ bool buildPlan(Plan& plan, const Inputs& in, const bool manual) {
 void setPublished(const PublishedFn published) { publishedHook = published; }
 
 Inputs inputsFrom(const timeSource::Snapshot& snapshot) {
-  return Inputs{snapshot.hasStep, snapshot.span, snapshot.step.before, snapshot.step.after};
+  return Inputs{snapshot.hasStep, snapshot.span, snapshot.step.before, snapshot.step.after, snapshot.generation};
 }
 
 Result dateAndPublish(const Inputs& inputs, const size_t maxPasses, const uint16_t announceBudget) {
@@ -249,18 +295,20 @@ Result dateAndPublish(const Inputs& inputs, const size_t maxPasses, const uint16
   announceLimit = announceBudget;
   if (!inputs.hasStep) {
     result.waiting = true;
+    result.needsStep = true;
     result.held = heldSessions::count();
     return result;
   }
   auto plan = makeUniqueNoThrow<Plan>();
-  if (!plan) {
+  std::unique_ptr<stepLog::Corrections> corrections;
+  if (!plan || !loadCorrections(corrections)) {
     result.ok = false;
     result.held = heldSessions::count();
     return result;
   }
   size_t pass = 0;
   for (; pass < maxPasses; ++pass) {
-    if (!buildPlan(*plan, inputs, false)) {
+    if (!buildPlan(*plan, inputs, corrections.get(), false)) {
       result.ok = false;
       break;
     }
@@ -281,7 +329,9 @@ Result dateAndPublish(const Inputs& inputs, const size_t maxPasses, const uint16
 
 bool applyManual(const Inputs& manualAsStep, const uint32_t offsetGeneration) {
   auto plan = makeUniqueNoThrow<Plan>();
-  if (!plan || !buildPlan(*plan, manualAsStep, true)) return false;
+  std::unique_ptr<stepLog::Corrections> corrections;
+  if (!plan || !loadCorrections(corrections)) return false;
+  if (!buildPlan(*plan, manualAsStep, corrections.get(), true)) return false;
   return heldSessions::applyManualStarts(dateOne, plan.get(), offsetGeneration);
 }
 
@@ -300,6 +350,8 @@ bool finalStart(void* context, const Held& held, int64_t& out) {
 }  // namespace
 
 Result dateAndPublish(const size_t maxPasses, const uint16_t announceBudget) {
+  // A failed save does not stop the dating: the corrections are still queued, and stepLog::load reads the queue.
+  const bool saved = stepLog::save();
   manualClock::Due due;
   if (manualClock::checkDue(due)) {
     if (!heldSessions::applyManualStarts(finalStart, &due, 0)) {
@@ -311,11 +363,16 @@ Result dateAndPublish(const size_t maxPasses, const uint16_t announceBudget) {
     manualClock::finishCheck(due);
   } else if (manualClock::checkPending()) {
     Result waiting;
+    waiting.ok = saved;
     waiting.waiting = true;
+    waiting.needsStep = manualClock::checkAwaitsStep();
     waiting.held = heldSessions::count();
     return waiting;
   }
-  return dateAndPublish(inputsFrom(timeSource::snapshot()), maxPasses, announceBudget);
+  // The snapshot comes before the corrections are read: a step between the two is then a known one.
+  Result result = dateAndPublish(inputsFrom(timeSource::snapshot()), maxPasses, announceBudget);
+  result.ok = result.ok && saved;
+  return result;
 }
 
 }  // namespace dating

@@ -93,6 +93,13 @@ deep sleep and a software restart keep it. The reset reason is never read. Only
 the first step of a power-on is kept; a later step raises the generation and sets
 `lastSync`, the network time of the latest step.
 
+While the clock keeps running in sleep (`clockPolicy::keepsClock()`), every step is also queued as a correction, up
+to 8, in its own RTC block with its own magic word ("SCP1"). The span record keeps its layout. The main task saves
+the queue in `/.crosspoint/reading_steps.bin` (`src/readingstats/time/StepLog.{h,cpp}`): u8 version, u8 count, 2 zero
+bytes, up to 32 records of 32 bytes, CRC-32. The save runs at the start of `dating::dateAndPublish`, so both sync
+paths and the background pass reach it, and no non-fork file has a new hook. With the policy off nothing is queued
+and the file is never read or written.
+
 The span id names one power-on. `timeSource::begin()` bumps a counter in NVS
 (namespace `rsspan`, key `span`) only when the magic word is missing, never
 because `time()` looks implausible: on a never-synced X4 every deep-sleep wake
@@ -166,12 +173,13 @@ and without a half-written last write.
 
 `dating::dateBeforeUpload()` (`src/readingstats/dating/UploadDating.{h,cpp}`) runs
 before every upload path uploads. It does nothing when no session is held. When
-sessions are held and this power-on has no SNTP step yet, `networkTime::waitForStep`
+sessions are held and `networkTime::needed()` is true (no sync in this power-on or, with the policy on, the last one is
+6 h old or more), `networkTime::waitForNewStep`
 (`src/readingstats/time/NetworkTime.{h,cpp}`) restarts SNTP and waits up to 10 s
 for the step generation (`timeSource`, RTC memory, read under its lock) to move. After
 2.5 s without a step it asks once more: the restart can drop the answer to the request
 the join just sent, and lwIP repeats a lost request only after 15 s.
-With a step it dates and appends at once, no wait and no SNTP restart. On timeout
+When `needed()` is false it dates and appends at once, no wait and no SNTP restart. On timeout
 the sessions stay held and are not in the session log, so the upload that follows
 sends none of them; a later sync dates them.
 
@@ -185,7 +193,8 @@ sends none of them; a later sync dates them.
 - Background: `dating::pollBackground` in the main loop dates when a step arrived on any
   connection (the step generation changed since the last finished pass), and a Wi-Fi screen
   join calls `dating::requestBackground`. A pass dates one batch (`dating::BACKGROUND_PASSES`, 32 sessions) and
-  the next loop pass carries on at once, so a backlog never blocks the loop for long. A failed pass retries after 30 s. A boot in an
+  the next loop pass carries on at once, so a backlog never blocks the loop for long. A failed pass retries after 30 s.
+  A hand-set clock that waits for its check is not retried before a new step (`Result::needsStep`). A boot in an
   already trusted span dates once, because no generation is handled yet.
 - Plugin events (IRS-11): `heldSessions::commit` calls the `dating::setPublished` hook once per
   session right after its log line (never for a line a cut call already wrote), which queues
@@ -210,7 +219,7 @@ sends none of them; a later sync dates them.
   (`src/readingstats/ui/ClockSync.cpp`), because `halClock.syncFromNTP()` returns false without
   a chip. It calls `networkTime::waitForNewStep`: it restarts SNTP and waits up to 10 s for the
   next step, even when this power-on already has one, since the clock drifts across weeks of
-  deep sleep. It asks once more after 2.5 s, as `waitForStep` does. Then it calls `dating::dateAndPublish()`, drains the plugin events it queued, and
+  deep sleep. It asks once more after 2.5 s. Then it calls `dating::dateAndPublish()`, drains the plugin events it queued, and
   shows the time from `clockDisplay::formatTime`. A timeout shows the failure screen.
   `clockHasBeenSynced` stays as it is: it only gates the chip sync on the first Wi-Fi join.
 - Chip repair: `chipRepair::poll()` (`src/readingstats/time/ChipRepair.{h,cpp}`) runs in
@@ -231,13 +240,14 @@ uploads. `dating::dateAndPublish(const Inputs&)` is the same with the inputs
 given, for host tests. The upload paths reach it through `dating::dateBeforeUpload`
 (IRS-9, below) and the reader flush holds sessions from IRS-10. `device_time` in the upload body is set by IRS-25 (hooks/reader.md, "device_time").
 
-How a held session gets its start (`raw` is its stored system-clock start):
+How a held session gets its start (`raw` is its stored system-clock start). These are the rules with the policy off;
+the rules with the policy on follow.
 
 - Generation above 0, any span: `raw`. It was stamped after a step, so it is
   network time already.
 - Generation 0, current span: `raw + (after - before)` of this power-on's first
   step. This includes a session that began before the step and ended after it.
-  A second step changes nothing: only the first is kept.
+  With the policy off a second step changes nothing: only the first is kept.
 - Generation 0, earlier span: counted back. The step of that power-on died with
   the RTC memory. Earlier spans, in span-id order, are laid end to end, the
   newest ending at the earlier of the step time and the current span's first
@@ -245,6 +255,18 @@ How a held session gets its start (`raw` is its stored system-clock start):
   span - (latest raw end of the span - raw)`. Spans beyond 32 are folded into the
   oldest. A span that also holds sessions stamped after a step of its own
   power-on ends no later than the first of those, which are in network time.
+
+With the policy on (`stepLog`), a session is dated by the step that followed it:
+
+- Generation above 0 with a following step: `stepLog::correctedStart`, the correction of that step shared by the time
+  passed since the step before it.
+- Generation above 0 in the current span with no step since: it stays held until the next step. The pass still counts
+  as done, so the background pass does not repeat it.
+- Generation above 0 in an earlier span with no step since (the battery was cut first): `raw`, minutes off at most.
+- Generation 0 in an earlier span whose first step was saved: that whole correction, not counted back.
+- Generation 0, current span: `raw + (after - before)` of the first step, as with the policy off.
+- A correction that is lost although its step came: `raw` for generation above 0; generation 0 is dated as with the
+  policy off.
 
 Starts are made unique by adding 1 s while one matches another start of the same
 batch or one already in the sidecar. A record with a `manualStart` (a manual clock
@@ -276,4 +298,6 @@ before the retry). Known limits:
   later batch is not seen.
 - A held session is placed by its span, so the held file must list a span's
   sessions together, oldest first (the reader flush appends them as they end).
+- More than 8 syncs while the card cannot be written (the queue is full), or more than 32 needed corrections, lose a
+  correction; its sessions then keep their `raw` start.
 - `PageSidecar::find` reads the whole sidecar, once per uniqueness probe.

@@ -7,6 +7,7 @@ rs_add_test(ManualClockTest
           ${REPO_ROOT}/src/readingstats/StatsCache.cpp
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
           ${REPO_ROOT}/src/readingstats/held/HeldSessions.cpp
+          ${REPO_ROOT}/src/readingstats/time/StepLog.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
           ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
@@ -34,6 +35,7 @@ rs_add_test(ManualSetTest
           ${REPO_ROOT}/src/readingstats/StatsCache.cpp
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
           ${REPO_ROOT}/src/readingstats/held/HeldSessions.cpp
+          ${REPO_ROOT}/src/readingstats/time/StepLog.cpp
           ${REPO_ROOT}/src/readingstats/PageSidecar.cpp
           ${REPO_ROOT}/src/readingstats/SessionLogReader.cpp
           ${REPO_ROOT}/src/sync/ReadingSessionLog.cpp
