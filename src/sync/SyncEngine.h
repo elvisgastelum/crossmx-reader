@@ -33,6 +33,11 @@ struct Pull {
   std::optional<KOReaderProgress> alternate;
 };
 
+// Syncs clippings, then bookmarks, reading sessions and statistics when the server offers them. False only when Sync
+// Clippings is enabled and failed. pull() runs it first; C3 callers hold a FrameBufferLoan with rendering locked, as
+// for pull().
+bool syncExtensions(const std::string& bookPath, const std::string& documentHash);
+
 // Syncs the extensions, then fetches remote progress. Bookmarks and reading
 // sessions are best effort; what was not sent stays queued on the SD card.
 // C3 callers hold a FrameBufferLoan with rendering locked until this returns.
@@ -40,6 +45,11 @@ Pull pull(const std::string& bookPath, bool smartSync);
 
 // Uploads the position the user or smart sync chose.
 KOReaderSyncClient::Error push(const KOReaderProgress& progress);
+
+// Never moves the server backwards: uploads progress only when the server has none or is not further ahead.
+// remoteResult and remotePercentage come from the progress request for documentHash.
+void uploadUnlessBehind(KOReaderProgress& progress, const std::string& documentHash,
+                        KOReaderSyncClient::Error remoteResult, float remotePercentage);
 
 // Builds the upload for a local position: the rich position and book metadata
 // are included when the server type and settings allow them. epub may be null;
