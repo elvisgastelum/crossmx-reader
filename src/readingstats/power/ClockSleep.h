@@ -14,7 +14,7 @@ namespace clockSleep {
 // (trustedtime::note()). With the policy off it reads and writes nothing and answers the cut of today.
 HalPowerManager::ClockSleep plan(bool bluetoothOff);
 
-// After a silent start (silentSync::begin()), once gpio.begin(false) ran. It reads the battery once, before any
+// After a silent start (silentSync::begin()), once gpio.begin(false) ran. It reads the battery before any
 // radio, and when a clock sync is due over a saved network it runs it (the only Wi-Fi of a silent wake, at most
 // silentSync::RADIO_MS from the wake). False: sleep again, plan() uses that battery reading. True: power is
 // pressed, also during the sync, the panel is set up and gpio.getWakeupReason() answers PowerButton, so the boot

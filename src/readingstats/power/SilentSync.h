@@ -6,9 +6,10 @@
 
 #include "readingstats/time/TimeSource.h"
 
-// When a silent clock sync at a timer wake is due, and what a crash in one leaves behind. It reads no hardware and
-// starts no radio; ClockSleep.cpp asks it and does the work. The state lives in RTC memory, so it survives deep
-// sleep and a restart, not a power loss. With the clock policy off no function here reads or writes it.
+// When a silent clock sync at a timer wake is due, and what a crash in a silent wake leaves behind. It reads no
+// hardware and starts no radio; ClockSleep.cpp asks it and does the work. The state lives in RTC memory, so it survives
+// deep sleep and a restart, not a power loss. With the clock policy off nothing creates it; the
+// marks of an existing record are still cleared.
 namespace silentSync {
 
 // From the wake: the join and the wait end here. A silent wake may take 30 s; the rest is for the radio stop and the
@@ -22,8 +23,8 @@ constexpr uint32_t DUE_SLACK_S = 5 * 60;
 struct Record {
   uint32_t magic;
   uint8_t attempted;    // a sync was tried at lastAttempt
-  uint8_t running;      // a silent wake that started a sync has not ended
-  uint8_t blocked;      // a silent sync crashed: no Wi-Fi until a normal wake
+  uint8_t running;      // a silent wake has not ended
+  uint8_t blocked;      // a silent wake crashed: no Wi-Fi until a normal wake
   int64_t lastAttempt;  // raw clock, successful or not
 };
 
@@ -31,14 +32,15 @@ namespace detail {
 extern Record rtc;  // exposed so a host test can clear it
 }  // namespace detail
 
-// First thing at every start. True when the start is silent: the sleep timer, or the restart after a crash in a
-// silent sync (it must sleep again).
+// First thing at every start, before gpio.begin(): the board is not known yet, so it cannot ask the clock policy and
+// decides from its record alone. True when the start is silent: the sleep timer, or the restart after a crash in a
+// silent wake (it must sleep again). A timer wake sets the crash marker.
 bool begin(bool timerWake, bool crashRestart);
 
 // A power press turned the silent start into a normal boot: from here a crash is an ordinary one.
 void normalWake();
 
-// True after a crash in a silent sync, until the next normal wake: no Wi-Fi.
+// True after a crash in a silent wake, until the next normal wake: no Wi-Fi.
 bool blocked();
 
 // Seconds since the last attempt or the last successful sync, whichever is newer; a screen's sync counts too.
@@ -47,9 +49,9 @@ uint32_t secondsSinceAttempt(const timeSource::Snapshot& clock, int64_t rawNow);
 
 bool due(uint32_t secondsSinceAttempt);
 
-// Right before the radio starts.
+// Notes the attempt, right before the radio starts.
 void started(int64_t rawNow);
-// Last before the sleep, after the SD writes: a crash in those counts as one of the sync.
+// Ends the silent wake, last before the sleep: clears the crash marker.
 void ended();
 
 }  // namespace silentSync

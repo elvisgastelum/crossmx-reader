@@ -31,22 +31,23 @@ RTC_NOINIT_ATTR Record rtc;
 }  // namespace detail
 
 bool begin(const bool timerWake, const bool crashRestart) {
-  if (!clockPolicy::keepsClock()) return timerWake;
+  if (!timerWake && detail::rtc.magic != RECORD_MAGIC) return false;
   Record& rec = record();
-  const bool syncWasRunning = rec.running != 0;
-  rec.running = 0;
-  if (syncWasRunning && crashRestart) {
+  const bool silentWakeRan = rec.running != 0;
+  // Not set again after a crash, so a second one is an ordinary crash and cannot loop.
+  rec.running = timerWake ? 1 : 0;
+  if (silentWakeRan && crashRestart) {
     rec.blocked = 1;
   } else if (!timerWake) {
     rec.blocked = 0;
   }
-  return wakeRoute::silentStart(timerWake, syncWasRunning, crashRestart);
+  return wakeRoute::silentStart(timerWake, silentWakeRan, crashRestart);
 }
 
 void normalWake() {
-  if (!clockPolicy::keepsClock()) return;
-  record().running = 0;
-  record().blocked = 0;
+  if (detail::rtc.magic != RECORD_MAGIC) return;
+  detail::rtc.running = 0;
+  detail::rtc.blocked = 0;
 }
 
 bool blocked() { return clockPolicy::keepsClock() && record().blocked != 0; }
@@ -74,11 +75,10 @@ void started(const int64_t rawNow) {
   Record& rec = record();
   rec.attempted = 1;
   rec.lastAttempt = rawNow;
-  rec.running = 1;
 }
 
 void ended() {
-  if (clockPolicy::keepsClock()) record().running = 0;
+  if (detail::rtc.magic == RECORD_MAGIC) detail::rtc.running = 0;
 }
 
 }  // namespace silentSync

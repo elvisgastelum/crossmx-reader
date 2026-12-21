@@ -726,7 +726,7 @@ void setup() {
   silentRebootPayload = 0;
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // First: a silent start (the sleep timer, or the restart after a crash in a silent sync) must sleep again.
+  // First: a silent start (the sleep timer, or the restart after a crash in a silent wake) must sleep again.
   const bool silentStart = silentSync::begin(gpio.isTimerWake(), gpio.isCrashRestart());
   if (!silentStart) HalPowerManager::releaseParkedPins();
   gpio.begin(wakeRoute::probesPanel(wakeRoute::route(silentStart, /*powerPressed=*/false)));

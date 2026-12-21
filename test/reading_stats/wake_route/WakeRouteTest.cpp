@@ -13,7 +13,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -425,6 +424,12 @@ class SilentSyncWakeTest : public WakeRouteTest {
     park();
   }
 
+  // A silent wake, with a sync due, that the next start finds not ended.
+  static void silentWakeRan() {
+    silentSync::begin(/*timerWake=*/true, /*crashRestart=*/false);
+    silentSync::started(rawNow - FOUR_HOURS);
+  }
+
   // The pins a sleep that keeps the clock leaves held, as the wake finds them.
   static void park() { sleepOps({true, true, THREE_HOURS}); }
 };
@@ -615,7 +620,7 @@ TEST_F(SilentSyncWakeTest, ACrashInTheSyncSleepsAgainWithoutWifiEvenWhenOverdue)
     fake_store::loads = 0;
     fake::mounts = 0;
     silentSync::detail::rtc = silentSync::Record{};
-    silentSync::started(rawNow - FOUR_HOURS);  // the sync was running when the device restarted
+    silentWakeRan();
     park();
     EXPECT_FALSE(start(reason, ESP_SLEEP_WAKEUP_UNDEFINED));
     EXPECT_TRUE(silent);
@@ -649,6 +654,14 @@ TEST_F(SilentSyncWakeTest, ACrashAfterTheRadioButBeforeTheSleepIsStillSilent) {
   EXPECT_TRUE(silentSync::blocked());
 }
 
+TEST_F(SilentSyncWakeTest, ACrashInAWakeWithoutASyncIsSilentToo) {
+  attemptedAgo(3600);
+  EXPECT_FALSE(timerWake());
+  EXPECT_EQ(syncRun.calls, 0);
+  EXPECT_FALSE(start(ESP_RST_BROWNOUT, ESP_SLEEP_WAKEUP_UNDEFINED));
+  EXPECT_TRUE(silent);
+}
+
 TEST_F(SilentSyncWakeTest, ACrashAfterTheSleepWasPlannedOrAfterAPressIsAnOrdinaryOne) {
   EXPECT_FALSE(timerWake());
   clockSleep::plan(/*bluetoothOff=*/true);
@@ -664,7 +677,7 @@ TEST_F(SilentSyncWakeTest, ACrashAfterTheSleepWasPlannedOrAfterAPressIsAnOrdinar
 }
 
 TEST_F(SilentSyncWakeTest, ABatteryCutStillWorksAfterACrash) {
-  silentSync::started(rawNow - FOUR_HOURS);
+  silentWakeRan();
   battery(MV_20);
   EXPECT_FALSE(start(ESP_RST_TASK_WDT, ESP_SLEEP_WAKEUP_UNDEFINED));
   expectCut(clockSleep::plan(/*bluetoothOff=*/true));
@@ -684,7 +697,7 @@ TEST_F(SilentSyncWakeTest, ACrashWithoutTheMarkerOrTheMarkerWithoutACrashIsANorm
     syncRun = FakeRun{};
     silentSync::detail::rtc = silentSync::Record{};
     attemptedAgo(FOUR_HOURS);
-    if (c.marker) silentSync::started(rawNow - FOUR_HOURS);
+    if (c.marker) silentWakeRan();
     EXPECT_TRUE(start(c.reset, ESP_SLEEP_WAKEUP_UNDEFINED));
     EXPECT_FALSE(silent);
     EXPECT_TRUE(has("probe"));
@@ -694,7 +707,7 @@ TEST_F(SilentSyncWakeTest, ACrashWithoutTheMarkerOrTheMarkerWithoutACrashIsANorm
 }
 
 TEST_F(SilentSyncWakeTest, ASecondRestartAfterACrashIsNotSilentAgain) {
-  silentSync::started(rawNow - FOUR_HOURS);
+  silentWakeRan();
   EXPECT_FALSE(start(ESP_RST_PANIC, ESP_SLEEP_WAKEUP_UNDEFINED));
   EXPECT_TRUE(silent);
   EXPECT_TRUE(start(ESP_RST_PANIC, ESP_SLEEP_WAKEUP_UNDEFINED));
@@ -702,7 +715,7 @@ TEST_F(SilentSyncWakeTest, ASecondRestartAfterACrashIsNotSilentAgain) {
 }
 
 TEST_F(SilentSyncWakeTest, ACrashRestartWithAPressBootsAsAPowerButtonWake) {
-  silentSync::started(rawNow - FOUR_HOURS);
+  silentWakeRan();
   fake_hw::powerPressed = true;
   EXPECT_TRUE(start(ESP_RST_PANIC, ESP_SLEEP_WAKEUP_UNDEFINED));
   EXPECT_TRUE(silent);
@@ -712,8 +725,6 @@ TEST_F(SilentSyncWakeTest, ACrashRestartWithAPressBootsAsAPowerButtonWake) {
 
 TEST_F(SilentSyncWakeTest, WithThePolicyOffNothingIsReadAndTheSleepIsAsToday) {
   fake::keepsClock = false;
-  std::vector<uint8_t> before(sizeof(silentSync::Record));
-  std::memcpy(before.data(), &silentSync::detail::rtc, before.size());
   fake_adc::feed({MV_20});
   EXPECT_FALSE(timerWake());
   EXPECT_TRUE(silent);
@@ -724,5 +735,4 @@ TEST_F(SilentSyncWakeTest, WithThePolicyOffNothingIsReadAndTheSleepIsAsToday) {
   expectCut(clockSleep::plan(/*bluetoothOff=*/true));
   EXPECT_EQ(fake_store::loads, 0);
   EXPECT_EQ(fake::mounts, 0);
-  EXPECT_EQ(std::memcmp(before.data(), &silentSync::detail::rtc, before.size()), 0);
 }

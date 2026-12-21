@@ -21,7 +21,7 @@ keeps its values 0..8.
 | src/main.cpp | 558 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
 | src/main.cpp | 569 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
 | src/main.cpp | 694 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
-| src/main.cpp | 728 | A silent start (timer wake, or the restart after a crash in a silent sync) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
+| src/main.cpp | 728 | A silent start (timer wake, or the restart after a crash in a silent wake) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
 | src/main.cpp | 749 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
@@ -75,13 +75,13 @@ the clock policy off none of it runs.
 
 The order in one silent wake:
 
-1. The battery is read once, before the radio starts. The same reading is used
-   for the sleep that ends the wake.
-2. On battery at 20% or less the power is cut: no card, no Wi-Fi. On USB the
-   sync can run at any level.
+1. The crash marker is set. The battery is read before the radio starts, and
+   the sleep that ends the wake uses that reading.
+2. On battery at 20% or less the power is cut: no Wi-Fi, and the card is
+   mounted only for the clock log. On USB the sync can run at any level.
 3. If the sync is not due, or no network is saved, the radio stays off.
 4. If it is due, the SD card is mounted to read the saved networks. The wake
-   line of the clock log is noted in memory and the crash marker is set. A scan
+   line of the clock log, with its own battery reading, is noted in memory. A scan
    finds the saved networks in range and the device joins one of them. Then it
    waits for network time.
 5. The radio is turned off. Then the correction is written to
@@ -106,15 +106,19 @@ rest of the 30 s is for the radio stop and the SD card. A radio driver call that
 never returns has no hard stop.
 
 Power press: the button is checked every 100 ms in the scan and in the join, and
-every 50 ms in the wait. A press stops the sync. The start then goes on as a power-button wake, and the hold is counted from the
-press. A click shorter than one check can be missed.
+every 50 ms in the wait. A press stops the sync. The start then goes on as a
+power-button wake, and the hold is counted from the press. A click shorter than
+one check can be missed.
 
-Crash marker: it lives in RTC memory. It is set right before the radio starts
-and cleared last, just before the sleep, or by a power press. After a panic,
-watchdog, brownout, CPU lock-up or power glitch with the marker set, the start
-is silent: no panel probe and no crash screen. `crash_report.txt` is still
-written. There is no Wi-Fi until the next normal wake. The battery check goes on
-every 3 hours. A second crash is an ordinary one, so this cannot loop.
+Crash marker: it lives in RTC memory. Every timer wake sets it at its start and
+clears it last, just before the sleep. A power press clears it too. After a
+panic, watchdog, brownout, CPU lock-up or power glitch with the marker set, the
+start is silent: no panel probe and no crash screen. `crash_report.txt` is still
+written after a panic. There is no Wi-Fi until the next normal wake. The battery
+check goes on every 3 hours. The restart after a crash does not set the marker
+again, so a second crash is an ordinary one and cannot loop.
+`silentSync::begin()` runs before `gpio.begin()`, so it decides from this record
+and never asks the clock policy.
 
 `wakeRoute::silentStart()` and `wakeRoute::probesPanel()` (`power/WakeRoute.h`)
 own those start rules.

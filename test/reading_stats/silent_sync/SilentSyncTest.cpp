@@ -30,14 +30,12 @@ class SilentSyncTest : public ::testing::Test {
     return snapshot;
   }
 
-  // The record as a restart finds it. A block comes from a crash in a sync, as it does on the device.
+  // The record as a restart finds it. A block comes from a crash in a silent wake, as it does on the device.
   static void arrange(const bool running, const bool blocked) {
     silentSync::detail::rtc = silentSync::Record{};
-    if (blocked) {
-      silentSync::started(NOW);
-      silentSync::begin(/*timerWake=*/true, /*crashRestart=*/true);
-    }
-    if (running) silentSync::started(NOW);
+    silentSync::begin(/*timerWake=*/true, /*crashRestart=*/false);
+    if (blocked) silentSync::begin(/*timerWake=*/true, /*crashRestart=*/true);
+    if (!running) silentSync::ended();
   }
 };
 
@@ -104,7 +102,9 @@ TEST_F(SilentSyncTest, AnAttemptThatFailedWaitsThreeHoursLessTheSlack) {
   EXPECT_TRUE(silentSync::due(silentSync::secondsSinceAttempt(neverSynced, NOW + DUE_AFTER)));
 }
 
-TEST_F(SilentSyncTest, StartedMarksTheSyncRunningAndEndedClearsIt) {
+TEST_F(SilentSyncTest, ATimerWakeRunsFromItsStartToItsEnd) {
+  EXPECT_TRUE(silentSync::begin(/*timerWake=*/true, /*crashRestart=*/false));
+  EXPECT_EQ(silentSync::detail::rtc.running, 1);
   silentSync::started(NOW);
   EXPECT_EQ(silentSync::detail::rtc.running, 1);
   EXPECT_EQ(silentSync::detail::rtc.lastAttempt, NOW);
@@ -114,7 +114,7 @@ TEST_F(SilentSyncTest, StartedMarksTheSyncRunningAndEndedClearsIt) {
   EXPECT_EQ(silentSync::detail::rtc.lastAttempt, NOW);
 }
 
-TEST_F(SilentSyncTest, ACrashInASyncMakesTheNextStartSilentAndBlocksWifi) {
+TEST_F(SilentSyncTest, ACrashInASilentWakeMakesTheNextStartSilentAndBlocksWifi) {
   struct Case {
     bool timerWake, crashRestart, running, startedBlocked;
     bool silent, blocked;
@@ -144,7 +144,7 @@ TEST_F(SilentSyncTest, ACrashInASyncMakesTheNextStartSilentAndBlocksWifi) {
     arrange(c.running, c.startedBlocked);
     EXPECT_EQ(silentSync::begin(c.timerWake, c.crashRestart), c.silent);
     EXPECT_EQ(silentSync::blocked(), c.blocked);
-    EXPECT_EQ(silentSync::detail::rtc.running, 0);
+    EXPECT_EQ(silentSync::detail::rtc.running, c.timerWake ? 1 : 0);
   }
 }
 
@@ -164,7 +164,7 @@ TEST_F(SilentSyncTest, TheBlockEndsAtANormalWakeAndAtANormalStart) {
 }
 
 TEST_F(SilentSyncTest, ASecondRestartAfterACrashDoesNotLoop) {
-  silentSync::started(NOW);
+  silentSync::begin(/*timerWake=*/true, /*crashRestart=*/false);
   EXPECT_TRUE(silentSync::begin(/*timerWake=*/false, /*crashRestart=*/true));
   EXPECT_FALSE(silentSync::begin(/*timerWake=*/false, /*crashRestart=*/true));
 }
@@ -182,16 +182,31 @@ TEST_F(SilentSyncTest, MemoryThatIsNotARecordReadsAsNoRecord) {
   }
 }
 
-TEST_F(SilentSyncTest, WithThePolicyOffNothingIsReadOrWrittenAndATimerWakeIsTheOnlySilentStart) {
-  arrange(/*running=*/true, /*blocked=*/false);
-  silentSync::started(NOW - 100);
-  for (const int fill : {-1, 0xA5}) {
-    if (fill >= 0) std::memset(&silentSync::detail::rtc, fill, sizeof(silentSync::Record));
+TEST_F(SilentSyncTest, TheStartIsDecidedBeforeThePolicyCanAnswer) {
+  silentSync::begin(/*timerWake=*/true, /*crashRestart=*/false);
+  fake::keepsClock = false;  // the board is not known yet
+  EXPECT_TRUE(silentSync::begin(/*timerWake=*/false, /*crashRestart=*/true));
+  fake::keepsClock = true;
+  EXPECT_TRUE(silentSync::blocked());
+}
+
+TEST_F(SilentSyncTest, AWakeThatFindsThePolicyOffStillClearsTheMarker) {
+  for (const auto end : {&silentSync::ended, &silentSync::normalWake}) {
+    silentSync::begin(/*timerWake=*/true, /*crashRestart=*/false);
+    fake::keepsClock = false;
+    end();
+    EXPECT_FALSE(silentSync::begin(/*timerWake=*/false, /*crashRestart=*/true)) << "an ordinary crash later";
+    fake::keepsClock = true;
+  }
+}
+
+TEST_F(SilentSyncTest, WithThePolicyOffNothingIsWrittenAndNoStartIsSilent) {
+  for (const int fill : {0, 0xA5}) {
+    std::memset(&silentSync::detail::rtc, fill, sizeof(silentSync::Record));
     std::vector<uint8_t> before(sizeof(silentSync::Record));
     std::memcpy(before.data(), &silentSync::detail::rtc, before.size());
     fake::keepsClock = false;
 
-    EXPECT_TRUE(silentSync::begin(/*timerWake=*/true, /*crashRestart=*/true));
     EXPECT_FALSE(silentSync::begin(/*timerWake=*/false, /*crashRestart=*/true));
     EXPECT_FALSE(silentSync::begin(/*timerWake=*/false, /*crashRestart=*/false));
     silentSync::normalWake();

@@ -45,7 +45,7 @@ in_order(SETUP, "case HalGPIO::WakeupReason::PowerButton:", "sleepNow(/*wakeOnHe
 in_order(SETUP, "case HalGPIO::WakeupReason::AfterUSBPower:", "sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);")
 
 # The latch is driven before its hold is released, the silent start is known before gpio.begin(), and a silent
-# start (timer wake, or the restart after a crash in a silent sync) ends before anything else starts.
+# start (timer wake, or the restart after a crash in a silent wake) ends before anything else starts.
 in_order(
     SETUP,
     "HalPowerManager::restoreLatch();",

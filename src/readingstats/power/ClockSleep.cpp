@@ -85,7 +85,7 @@ void mountCard() {
   cardWaits = false;
   HalPowerManager::releaseParkedPins(/*withPanel=*/false);
   if (Storage.begin()) {
-    HalSystem::checkPanic();  // keeps the crash report of a silent sync that crashed
+    HalSystem::checkPanic();  // keeps the crash report of a silent wake that crashed
   } else {
     LOG_ERR("CLK", "No SD card, the clock log waits");
   }
@@ -93,9 +93,7 @@ void mountCard() {
 
 // Only asked when it can matter: with Wi-Fi blocked or a sync not near, the answer is no.
 bool savedWifi(const uint32_t secondsSinceSyncAttempt) {
-  if (silentSync::blocked() || secondsSinceSyncAttempt < sleepPolicy::SYNC_INTERVAL_S - silentSync::DUE_SLACK_S) {
-    return false;
-  }
+  if (!silentSync::due(secondsSinceSyncAttempt)) return false;
   mountCard();
   if (WIFI_STORE.getCredentialCount() == 0) WIFI_STORE.loadFromFile();
   return WIFI_STORE.getCredentialCount() > 0;
