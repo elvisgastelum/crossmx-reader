@@ -13,6 +13,9 @@
 namespace networkTime {
 
 constexpr uint32_t WAIT_MS = 10000;
+// Both waits ask once more when this much time has passed without a step. lwIP repeats a lost request only
+// after 15 s, past the whole wait, and the restart drops the answer to a request the join just sent.
+constexpr uint32_t RETRY_MS = 2500;
 
 enum class Wait : uint8_t {
   TRUSTED,    // this power-on already has a step: no wait, SNTP untouched
@@ -22,6 +25,10 @@ enum class Wait : uint8_t {
 
 // True while this power-on has no step, so waitForStep() would wait.
 bool needed();
+
+// Asks the network for the time now, also when SNTP already runs from an earlier join: it restarts a
+// running SNTP and starts one that is off. Does not wait.
+void request();
 
 // Returns at once when a step was seen this power-on. Otherwise it first restarts SNTP from here (an
 // earlier failed attempt in the same wake slows its retries, and trustedtime::startSync() returns early
