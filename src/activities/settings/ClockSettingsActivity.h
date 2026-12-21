@@ -12,7 +12,9 @@ class ClockSettingsActivity final : public UiListActivity {
  public:
   explicit ClockSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
-#if CROSSMX_READING_STATS               // crossmx: reading-stats
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  static constexpr int ITEM_COUNT = 8;          // upstream rows, Set Time, Set Date, then Keep clock during sleep
+#elif CROSSMX_READING_STATS                     // crossmx: reading-stats
   static constexpr int ITEM_COUNT = 7;  // upstream rows, then Set Time and Set Date (IRS-20)
 #else
   static constexpr int ITEM_COUNT = 5;
@@ -21,7 +23,11 @@ class ClockSettingsActivity final : public UiListActivity {
   void onEnter() override;
 
  private:
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  int listCount() const override { return keepClockOffered_ ? ITEM_COUNT : ITEM_COUNT - 1; }
+#else
   int listCount() const override { return ITEM_COUNT; }
+#endif
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   const char* headerTitle() const override;
@@ -42,5 +48,12 @@ class ClockSettingsActivity final : public UiListActivity {
   void refreshCheckNote();
   clockSet::Applied applied_{};
   char note_[96] = {0};
+#endif
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  // The last sync and the last sleep of the clock log. Read on enter, after the toggle and when a sync returns.
+  void loadUsage();
+  bool keepClockOffered_ = false;
+  driftLog::Summary summary_{};
+  char usage_[192] = {0};
 #endif
 };

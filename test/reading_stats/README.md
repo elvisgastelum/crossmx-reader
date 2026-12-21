@@ -18,6 +18,7 @@ developer machine, not on the device.
   stories rely on.
 - `manual_clock/` tests the manual clock offset (storage, time state, clock display) and a manual set over
   the held store and dating.
+- `clock_policy/` tests the clock policy: the setting AND a confirmed X4.
 - `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.
 
 ## Add a test

@@ -22,11 +22,6 @@ RTC_NOINIT_ATTR uint32_t lastBattery;
 // Lets the cell recover from the load before the reading that confirms a low level.
 constexpr uint32_t SECOND_READING_DELAY_MS = 100;
 
-sleepPolicy::Board board() {
-  if (gpio.isConfirmedX4()) return sleepPolicy::Board::X4;
-  return gpio.isXteinkDevice() && gpio.deviceIsX4() ? sleepPolicy::Board::Unsure : sleepPolicy::Board::Other;
-}
-
 // Keeps the voltage of the last good reading for the clock log.
 sleepPolicy::Battery readBattery(uint16_t& millivolts) {
   sleepPolicy::Battery battery;
@@ -47,7 +42,7 @@ HalPowerManager::ClockSleep clockSleep::plan(const bool bluetoothOff) {
   sleepPolicy::Inputs in;
   uint16_t millivolts = 0;
   in.keepClockSetting = true;
-  in.board = board();
+  in.board = clockPolicy::board();
   if (in.board == sleepPolicy::Board::X4) {
     in.usbPower = gpio.isUsbConnected();
     in.wasLow = lastBattery == BATTERY_LOW;
