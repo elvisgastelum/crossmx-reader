@@ -18,12 +18,19 @@ struct SyncCredentials {
   std::string password = "pass";
   std::string md5Password = "1a1dc91c907325c69271ddf0c944bc72";  // md5("pass")
   std::string baseUrl = "https://sync.test";
+  // Settings a test may change; the defaults are what the stub always answered.
+  DocumentMatchMethod matchMethod = DocumentMatchMethod::FILENAME;
+  bool syncClippings = false;
+  bool syncOnSleep = true;
+  bool sendMetadata = false;
 
   KOReaderServerType getServerType() const { return serverType; }
-  DocumentMatchMethod getMatchMethod() const { return DocumentMatchMethod::FILENAME; }
+  DocumentMatchMethod getMatchMethod() const { return matchMethod; }
   bool supportsRichProgress() const { return serverType == KOReaderServerType::CROSSPOINT; }
   bool supportsExtendedMetadata() const { return serverType == KOReaderServerType::CROSSPOINT; }
-  bool getSyncClippings() const { return false; }
+  bool getSyncClippings() const { return syncClippings; }
+  bool getSyncOnSleep() const { return syncOnSleep; }
+  bool getSendMetadata() const { return sendMetadata; }
   bool hasCredentials() const { return credentials; }
   const std::vector<Header>& getCustomHeaders() const { return customHeaders; }
   std::string getUsername() const { return username; }

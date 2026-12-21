@@ -101,6 +101,21 @@ bool syncEngine::prepareSleepSync() {
   return true;
 }
 
+void syncEngine::uploadUnlessBehind(KOReaderProgress& progress, const std::string& documentHash,
+                                    const KOReaderSyncClient::Error remoteResult, const float remotePercentage) {
+  // Never move the server backwards without the user: a further remote position waits for a manual sync.
+  const bool upload = remoteResult == KOReaderSyncClient::NOT_FOUND ||
+                      (remoteResult == KOReaderSyncClient::OK && progress.percentage >= remotePercentage);
+  if (!upload) {
+    LOG_INF("SYNC", "Progress not uploaded (result=%d remote=%.4f local=%.4f)", remoteResult, remotePercentage,
+            progress.percentage);
+    return;
+  }
+  progress.document = documentHash;
+  const KOReaderSyncClient::Error result = push(progress);
+  LOG_INF("SYNC", "Progress upload result=%d", result);
+}
+
 void syncEngine::syncOnSleep() {
   if (!sleepBook) return;
   const SleepBook book = std::move(*sleepBook);
@@ -113,15 +128,5 @@ void syncEngine::syncOnSleep() {
     LOG_ERR("SYNC", "Sync on sleep: stopped before progress");
     return;
   }
-  // Never move the server backwards without the user: a further remote position waits for a manual sync.
-  const bool upload = remote.result == KOReaderSyncClient::NOT_FOUND ||
-                      (remote.result == KOReaderSyncClient::OK && progress.percentage >= remote.remote.percentage);
-  if (!upload) {
-    LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d remote=%.4f local=%.4f)", remote.result,
-            remote.remote.percentage, progress.percentage);
-    return;
-  }
-  progress.document = remote.documentHash;
-  const KOReaderSyncClient::Error result = push(progress);
-  LOG_INF("SYNC", "Sync on sleep: progress upload result=%d", result);
+  uploadUnlessBehind(progress, remote.documentHash, remote.result, remote.remote.percentage);
 }

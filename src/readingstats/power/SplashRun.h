@@ -39,8 +39,9 @@ bool takeMarker();
 // no splash: a crash in it would not be seen.
 bool start(bool userWake);
 
-// `startedAt` is millis() at the start of the page. Returns with the radio off. Dates held sessions after a sync.
-clockSyncRun::Result sync(uint32_t startedAt, wifiJoin::StopFn stop, void* stopContext);
+// `startedAt` is millis() at the start of the page. Dates held sessions after a sync. Returns with the radio off,
+// except after SYNCED with keepRadio: then it is still on and the caller ends it with clockSyncRun::radioOff().
+clockSyncRun::Result sync(uint32_t startedAt, wifiJoin::StopFn stop, void* stopContext, bool keepRadio = false);
 
 // Removes the marker. Last call, before the restart or the sleep.
 void ended();
