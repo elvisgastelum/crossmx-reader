@@ -244,7 +244,8 @@ void driftLog::Summary::feed(const Entry& entry) {
     hasDrift = entry.hasDrift;
     driftSeconds = entry.hasDrift ? entry.driftSeconds : 0;
     driftPerHour = entry.hasDrift ? entry.driftPerHour : NAN;
-  } else if (entry.event == Event::Wake) {
+  } else {
+    // A sleep starts a new measure, which only its wake can fill: after a battery cut there is none.
     hasBatteryUsed = entry.hasBatteryUsed;
     batteryUsed = entry.hasBatteryUsed ? entry.batteryUsed : 0;
     batteryPerHour = entry.hasBatteryUsed ? entry.batteryPerHour : NAN;

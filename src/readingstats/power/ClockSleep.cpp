@@ -40,11 +40,6 @@ struct Reading {
 };
 Reading kept;
 
-sleepPolicy::Board board() {
-  if (gpio.isConfirmedX4()) return sleepPolicy::Board::X4;
-  return gpio.isXteinkDevice() && gpio.deviceIsX4() ? sleepPolicy::Board::Unsure : sleepPolicy::Board::Other;
-}
-
 // Keeps the voltage of the last good reading for the clock log.
 sleepPolicy::Battery readBattery(uint16_t& millivolts) {
   sleepPolicy::Battery battery;
@@ -56,7 +51,7 @@ sleepPolicy::Battery readBattery(uint16_t& millivolts) {
 Reading readBatteries() {
   Reading reading;
   reading.taken = true;
-  if (board() != sleepPolicy::Board::X4) return reading;
+  if (clockPolicy::board() != sleepPolicy::Board::X4) return reading;
   reading.battery = readBattery(reading.millivolts);
   if (sleepPolicy::needsSecondReading(reading.battery)) {
     delay(SECOND_READING_DELAY_MS);
@@ -69,7 +64,7 @@ Reading readBatteries() {
 sleepPolicy::Inputs batteryInputs(const Reading& reading) {
   sleepPolicy::Inputs in;
   in.keepClockSetting = true;
-  in.board = board();
+  in.board = clockPolicy::board();
   if (in.board == sleepPolicy::Board::X4) {
     in.usbPower = gpio.isUsbConnected();  // always fresh
     in.wasLow = lastBattery == BATTERY_LOW;

@@ -33,6 +33,7 @@ Welcome to the **CrossPoint** firmware. This guide outlines the hardware control
         - [Option B: Legacy Public KOReader Server (`sync.koreader.rocks`)](#option-b-legacy-public-koreader-server-synckoreaderrocks)
         - [Option C: Self-Hosted Server (Docker Compose)](#option-c-self-hosted-server-docker-compose)
         - [Syncing While Reading](#syncing-while-reading)
+      - [3.6.8 Keep Clock During Sleep (Xteink X4)](#368-keep-clock-during-sleep-xteink-x4)
     - [3.7 Sleep Screen](#37-sleep-screen)
       - [Cover settings](#cover-settings)
       - [Custom images](#custom-images)
@@ -368,6 +369,8 @@ Side buttons, and Taps and gestures where supported by the device. See the
 
 - **OPDS Servers**: Manage one or more OPDS [(Open Publication Distribution System)](https://en.wikipedia.org/wiki/Open_Publication_Distribution_System) libraries for browsing and downloading books. See [OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries) below.
 
+- **Clock** (**Settings → System → Clock**): Set the clock format, time zone and header display, set the time and date by hand, and sync the clock over Wi-Fi with **Sync Clock Now**. On the Xteink X4 it also has **Keep clock during sleep**. See [Keep Clock During Sleep (Xteink X4)](#368-keep-clock-during-sleep-xteink-x4).
+
 - **Clear Reading Cache** (**Settings → Reader**): Clear the internal SD card cache.
 
 - **Use book metadata**: Read the title and author stored inside each book when the Library index is rebuilt. When disabled or unavailable, the Library uses the filename.
@@ -582,6 +585,34 @@ Once any of the options above is set up, press **Confirm** while reading to open
 - **Sync On Sleep** is off by default. When it is on and you put the device to sleep from an EPUB, CrossPoint joins a saved Wi-Fi network that is in range, preferring the last one you used (if the battery is at least 20%), and syncs that book after the sleep screen appears: bookmarks, reading sessions, clippings if enabled, and your position. Your position is uploaded only when the server is not further ahead; a further position on the server waits for a manual **Sync Progress**. Going to sleep takes a few seconds longer and uses more battery. If the network is not reachable, the device just sleeps.
 - With **Sync Behavior** set to **Ask every time**, choose **Apply Remote** to jump to remote progress or **Upload Local** to push current progress.
 - With **Sync Behavior** set to **Smart sync**, CrossPoint auto-resolves simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
+
+#### 3.6.8 Keep Clock During Sleep (Xteink X4)
+
+The Xteink X4 has no clock chip. Without this setting, the clock stops when the device sleeps on battery, because sleep cuts the power. With **Keep clock during sleep** on, the clock keeps running while the device sleeps.
+
+- **Where it is:** **Settings → System → Clock → Keep clock during sleep**. It is on by default. It is shown only on the Xteink X4. You can turn it off.
+- **Low battery:** with 20% battery or less, the device switches the clock off during sleep to save power, as it does with the setting off.
+- **Silent sync:** about every 3 hours of sleep, the reader wakes for a moment. The screen does not change. It checks the battery and, when a saved Wi-Fi network is in range, corrects the clock from the network. No books or reading stats are sent.
+
+With the setting on, the clock text tells you how much to trust the hour:
+
+- **13:00**: the hour is known.
+- **~13:00**: the hour is an estimate. The last sync is 6 hours old or more, or the clock was set by hand.
+- **--:--**: the power was cut in sleep, so the hour is unknown.
+- **~December 20, 2026**: the date is an estimate too.
+
+A Wi-Fi sync (**Sync Clock Now**) makes the hour and the date exact again.
+
+Under the list on the Clock screen, two small lines show the last sync and the last sleep, for example:
+
+- `Last sync: December 20, 2026 14:03, off by 3m (3.0 min/h)`: how far the clock was off at the last sync, and how fast it drifted.
+- `Last sleep: 1% battery (1.0% per hour)`: how much battery the last sleep used.
+
+A line is left out when there is no data for it. With the setting off, both lines are hidden. "Last sleep" is the sleep since the last wake, so a long night with a wake every 3 hours is shown in parts.
+
+The clock log is in `/.crosspoint/clock_drift.jsonl` and `/.crosspoint/clock_drift_old.jsonl` on the SD card (up to 64 KB each). It holds the times of sleeps, wakes and syncs, the clock drift, the battery level and voltage, the chip temperature, a clock calibration value and the firmware version. It holds no book titles, account or Wi-Fi details. It is never uploaded. It is safe to delete.
+
+Turning **Keep clock during sleep** off returns to the old behavior: sleep on battery cuts the power, the hour is hidden after waking until the next Wi-Fi sync or until you set the time by hand, there is no silent sync, and the `~` and `--:--` marks are not used.
 
 ### 3.7 Sleep Screen
 

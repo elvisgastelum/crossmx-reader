@@ -13,6 +13,7 @@
 #include "ClockPolicy.h"
 #include "ClockSetModel.h"
 #include "readingstats/ClockDisplay.h"
+#include "readingstats/DateFormat.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "readingstats/time/TimeState.h"
@@ -358,4 +359,97 @@ TEST_F(ClockSetModelTest, SyncRowPolicyOnNeverSyncedIsNotSet) {
   char buf[12] = "untouched";
   EXPECT_FALSE(clockSet::syncRowTime(buf, sizeof(buf), false, false));
   EXPECT_STREQ(buf, "untouched");
+}
+
+// The usage lines.
+namespace {
+constexpr int64_t SYNC_1403 = JAN_15_2027_0800_UTC + 6 * 3600 + 3 * 60;
+
+driftLog::Summary sampleSummary() {
+  driftLog::Summary summary;
+  summary.hasSync = true;
+  summary.lastSync = SYNC_1403;
+  summary.hasDrift = true;
+  summary.driftSeconds = 180;
+  summary.driftPerHour = 3.0f;
+  summary.hasBatteryUsed = true;
+  summary.batteryUsed = 1;
+  summary.batteryPerHour = 1.0f;
+  return summary;
+}
+
+std::string usage(const driftLog::Summary& summary, bool use12Hour = false, size_t size = 192) {
+  std::string buf(size, 'x');
+  clockSet::formatUsage(buf.data(), buf.size(), summary, use12Hour);
+  return buf.c_str();
+}
+
+std::string longDate() {
+  char date[48];
+  DateFormat::formatLongDate(date, sizeof(date), 2027, 1, 15);
+  return date;
+}
+}  // namespace
+
+TEST_F(ClockSetModelTest, UsageShowsTheTicketExample) {
+  EXPECT_EQ(usage(sampleSummary()),
+            "Last sync: " + longDate() + " 14:03, off by 3m (3.0 min/h)\nLast sleep: 1% battery (1.0% per hour)");
+}
+
+TEST_F(ClockSetModelTest, UsageReadsAFastClockLikeASlowOne) {
+  driftLog::Summary fast = sampleSummary();
+  fast.driftSeconds = -180;
+  fast.driftPerHour = -3.0f;
+  EXPECT_EQ(usage(fast), usage(sampleSummary()));
+}
+
+TEST_F(ClockSetModelTest, UsageFirstSyncHasNoDrift) {
+  driftLog::Summary summary = sampleSummary();
+  summary.hasDrift = false;
+  summary.hasBatteryUsed = false;
+  EXPECT_EQ(usage(summary), "Last sync: " + longDate() + " 14:03");
+}
+
+TEST_F(ClockSetModelTest, UsageOnlyBattery) {
+  driftLog::Summary summary = sampleSummary();
+  summary.hasSync = false;
+  EXPECT_EQ(usage(summary), "Last sleep: 1% battery (1.0% per hour)");
+}
+
+TEST_F(ClockSetModelTest, UsageAChargingSleepHasNoLine) {
+  driftLog::Summary summary = sampleSummary();
+  summary.hasSync = false;
+  summary.batteryUsed = -3;
+  EXPECT_EQ(usage(summary), "");
+}
+
+TEST_F(ClockSetModelTest, UsageEmptyIsEmpty) { EXPECT_EQ(usage(driftLog::Summary{}), ""); }
+
+TEST_F(ClockSetModelTest, UsageTwelveHour) {
+  driftLog::Summary summary = sampleSummary();
+  summary.hasBatteryUsed = false;
+  EXPECT_EQ(usage(summary, true), "Last sync: " + longDate() + " 2:03 PM, off by 3m (3.0 min/h)");
+}
+
+TEST_F(ClockSetModelTest, UsageSmallBufferIsTerminated) {
+  const std::string full = usage(sampleSummary());
+  const std::string firstLine = full.substr(0, full.find('\n'));
+  EXPECT_EQ(usage(sampleSummary(), false, firstLine.size() + 1), firstLine) << "the second line is dropped";
+  EXPECT_EQ(usage(sampleSummary(), false, 10), firstLine.substr(0, 9));
+  EXPECT_EQ(usage(sampleSummary(), false, 1), "");
+}
+
+TEST_F(ClockSetModelTest, UsageSpanishWithTheLongestMonthFitsTheBuffer) {
+  I18N.setLanguage(Language::ES);
+  driftLog::Summary summary = sampleSummary();
+  summary.lastSync = 1822000000;  // September 2027
+  summary.driftSeconds = 99 * 3600 + 59 * 60;
+  summary.driftPerHour = 123.4f;
+  summary.batteryUsed = 100;
+  summary.batteryPerHour = 100.0f;
+  const std::string text = usage(summary, true);
+  I18N.setLanguage(Language::EN);
+  EXPECT_NE(text.find('\n'), std::string::npos) << text;
+  EXPECT_NE(text.find("batería"), std::string::npos) << text;
+  EXPECT_LT(text.size(), 192u);
 }

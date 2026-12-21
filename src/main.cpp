@@ -781,6 +781,10 @@ void setup() {
   // We need 6 open files concurrently when parsing a new chapter
   if (!Storage.begin()) {
     LOG_ERR("MAIN", "SD card initialization failed");
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+    // The saved setting cannot be read: cut the power in sleep, as with the setting off.
+    SETTINGS.keepClockInSleep = 0;
+#endif
     setupDisplayAndFonts(isSilentReboot);
     activityManager.goToFullScreenMessage("SD card error", EpdFontFamily::BOLD);
     return;

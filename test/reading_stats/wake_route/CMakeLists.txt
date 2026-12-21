@@ -10,8 +10,10 @@ rs_add_test(WakeRouteTest
           ${REPO_ROOT}/src/readingstats/power/ClockSleep.cpp
           ${REPO_ROOT}/src/readingstats/power/SilentSync.cpp
           ${REPO_ROOT}/src/readingstats/power/SleepPolicy.cpp
+          ${REPO_ROOT}/src/readingstats/time/ClockPolicy.cpp
           ${SDK}/BatteryMonitor/src/BatteryMonitor.cpp
   INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+           ${CMAKE_CURRENT_SOURCE_DIR}/../clock_policy/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../battery_level/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../held/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../wifi_join/stubs

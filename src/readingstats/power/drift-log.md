@@ -2,7 +2,7 @@
 
 The clock log records how far the X4 clock drifts and how fast the battery
 drains in sleep. It is the data for a later automatic drift correction, which
-does not exist yet. It is written only on an X4 with the clock policy on.
+does not exist yet. It is written only on an X4 with the Keep clock during sleep setting on.
 
 Code: `power/DriftLog.h` (the format and the file) and `power/ClockLog.h` (which
 lines a sleep and a wake add).
@@ -76,6 +76,14 @@ ones are lost.
 
 The syncs come from the corrections that `time/StepLog.h` keeps, so every
 successful sync gets its line, whatever screen started it.
+
+## On the Clock screen
+
+Settings > System > Clock shows the last sync and the last sleep from this log,
+in two small lines under the list. `clockLog::summary()` reads the two files,
+then the lines waiting in RTC memory, then the syncs that have no line yet. It
+writes nothing. A line without data is not drawn, and with the setting off both
+lines are hidden. "Last sleep" is the sleep since the last wake.
 
 ## Copy the log
 
