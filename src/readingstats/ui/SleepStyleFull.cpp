@@ -268,11 +268,11 @@ void drawSyncSplashPage(GfxRenderer& renderer, const FullPage& page, const char*
   }
 
   // Sync icon, gap and text, centered together on the bottom line.
-  const char* text = statusLine != nullptr ? statusLine : "";
+  if (statusLine == nullptr || *statusLine == '\0') return;
   const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
   const int textY = height - kBottomGap - lineHeight;
   const std::string line =
-      renderer.truncatedText(UI_12_FONT_ID, text, width - 2 * margin - kSyncIconSize - kSyncIconGap);
+      renderer.truncatedText(UI_12_FONT_ID, statusLine, width - 2 * margin - kSyncIconSize - kSyncIconGap);
   const int total = kSyncIconSize + kSyncIconGap + renderer.getTextWidth(UI_12_FONT_ID, line.c_str());
   const int x = (width - total) / 2;
   namespace fui = freeink::ui;

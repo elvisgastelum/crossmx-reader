@@ -43,13 +43,15 @@ bool syncExtensions(const std::string& bookPath, const std::string& documentHash
 // C3 callers hold a FrameBufferLoan with rendering locked until this returns.
 Pull pull(const std::string& bookPath, bool smartSync);
 
-// Uploads the position the user or smart sync chose.
+// The progress part of pull(): documentHash must be set. Fills result, remote and alternate.
+void fetchProgress(const std::string& bookPath, bool smartSync, Pull& pull);
+
+// Uploads the position the user or smart sync chose, and stores an accepted record as handled.
 KOReaderSyncClient::Error push(const KOReaderProgress& progress);
 
-// Never moves the server backwards: uploads progress only when the server has none or is not further ahead.
-// remoteResult and remotePercentage come from the progress request for documentHash.
-void uploadUnlessBehind(KOReaderProgress& progress, const std::string& documentHash,
-                        KOReaderSyncClient::Error remoteResult, float remotePercentage);
+// Stores a server record as handled, under its own document id, for the wake sync (readingstats/sync/SeenRecords.h).
+// Does nothing in builds without the "Syncing device" page.
+void rememberHandled(const KOReaderProgress& remote);
 
 // Builds the upload for a local position: the rich position and book metadata
 // are included when the server type and settings allow them. epub may be null;

@@ -18,7 +18,7 @@ enum class DocumentMatchMethod : uint8_t {
 // the class's public section would otherwise declare it.
 constexpr size_t KOREADER_MAX_CUSTOM_HEADERS = 2;
 
-// How manual "Sync Progress" resolves differences after fetching remote progress.
+// How "Sync Progress" and the X4's sync at wake resolve differences after fetching remote progress.
 enum class KOReaderSyncBehavior : uint8_t {
   ASK_EVERY_TIME = 0,  // Preserve legacy behavior: always show Apply/Upload choices.
   SMART = 1,           // Auto-resolve simple cases using furthest progress.

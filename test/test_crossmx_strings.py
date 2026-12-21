@@ -147,7 +147,10 @@ FROZEN_KEYS = (
     "STR_RS_CLOCK_LAST_SYNC",
     "STR_RS_CLOCK_LAST_SYNC_OFF",
     "STR_RS_CLOCK_SLEEP_BATTERY",
-    "STR_RS_SYNCING_DEVICE",)
+    "STR_RS_SYNCING_DEVICE",
+    "STR_RS_SYNC_MOVED",
+    "STR_RS_SYNC_CONTINUE_THERE",
+    "STR_RS_SYNC_STAY_HERE",)
 
 # printf conversions (%% included) and named {tokens} substituted by the caller.
 PLACEHOLDER_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d+)?(?:hh|h|ll|l|z)?[diouxXcs])|\{[a-z]+\}")

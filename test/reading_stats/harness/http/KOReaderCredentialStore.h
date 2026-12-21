@@ -1,11 +1,13 @@
 // Host stub for reading-stats transport tests. Shadows harness/KOReaderCredentialStore.h so the
 // key is the real MD5 hex of the password, as KOReaderCredentialStore::getMd5Password() returns it.
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
 enum class KOReaderServerType { CROSSPOINT, KOSYNC, OTHER };
 enum class DocumentMatchMethod { FILENAME, BINARY };
+enum class KOReaderSyncBehavior : uint8_t { ASK_EVERY_TIME = 0, SMART = 1 };
 
 struct SyncCredentials {
   struct Header {
@@ -23,6 +25,7 @@ struct SyncCredentials {
   bool syncClippings = false;
   bool syncOnSleep = true;
   bool sendMetadata = false;
+  KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::SMART;
 
   KOReaderServerType getServerType() const { return serverType; }
   DocumentMatchMethod getMatchMethod() const { return matchMethod; }
@@ -31,6 +34,7 @@ struct SyncCredentials {
   bool getSyncClippings() const { return syncClippings; }
   bool getSyncOnSleep() const { return syncOnSleep; }
   bool getSendMetadata() const { return sendMetadata; }
+  KOReaderSyncBehavior getSyncBehavior() const { return syncBehavior; }
   bool hasCredentials() const { return credentials; }
   const std::vector<Header>& getCustomHeaders() const { return customHeaders; }
   std::string getUsername() const { return username; }

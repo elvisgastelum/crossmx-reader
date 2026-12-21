@@ -1,20 +1,23 @@
 # The book sync of the "Syncing device" page, after the clock sync. Real: WakeSync, SyncEngine, SyncOnSleep,
-# SyncRequest, KOReaderSyncClient, ReadingSessionLog, StatsUploader (with what it needs), SplashRun, ClockSyncRun,
-# WifiJoin, Dating, the held store and the time files. Faked at link level in the test: clippingSync, bookmarkSync,
-# KOReaderDocumentId, ProgressMapper::toSavedProgress and StatsPull::refresh. stubs/ comes first: the heap,
-# the book, the renderer and its loan, the render lock and the SD card reads of this test. The other stubs come
-# from the neighbouring folders.
+# SyncRequest, RemotePosition, ProgressComparison, SeenRecords, KOReaderSyncClient, ReadingSessionLog, StatsUploader
+# (with what it needs), SplashRun, ClockSyncRun, WifiJoin, Dating, the held store and the time files. Faked at link
+# level in the test: clippingSync, bookmarkSync, KOReaderDocumentId, ProgressMapper (toSavedProgress, toCrossPoint and
+# fromRichPosition) and StatsPull::refresh. stubs/ comes first: the heap, the book, the renderer and its loan, the
+# render lock and the SD card reads and writes of this test. The other stubs come from the neighbouring folders.
 rs_add_test(WakeSyncTest
   SOURCES WakeSyncTest.cpp
           ${REPO_ROOT}/src/sync/WakeSync.cpp
           ${REPO_ROOT}/src/sync/SyncEngine.cpp
           ${REPO_ROOT}/src/sync/SyncOnSleep.cpp
           ${REPO_ROOT}/src/sync/SyncRequest.cpp
+          ${REPO_ROOT}/src/sync/RemotePosition.cpp
           ${REPO_ROOT}/src/sync/ReadingSessionLog.cpp
           ${REPO_ROOT}/lib/KOReaderSync/KOReaderSyncClient.cpp
+          ${REPO_ROOT}/lib/KOReaderSync/ProgressComparison.cpp
           ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsUploader.cpp
           ${REPO_ROOT}/src/readingstats/sync/UploadState.cpp
+          ${REPO_ROOT}/src/readingstats/sync/SeenRecords.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsSyncClient.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsDeviceId.cpp
           ${REPO_ROOT}/src/readingstats/StatsCache.cpp
@@ -43,6 +46,7 @@ rs_add_test(WakeSyncTest
            ${CMAKE_CURRENT_SOURCE_DIR}/../harness/http
            ${CMAKE_CURRENT_SOURCE_DIR}/../../fs_helpers/stubs
            ${REPO_ROOT}/lib/FsHelpers
+           ${REPO_ROOT}/lib/Epub
            ${REPO_ROOT}/src/readingstats
            ${REPO_ROOT}/src/readingstats/dating
            ${REPO_ROOT}/src/readingstats/time)

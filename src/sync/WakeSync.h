@@ -2,6 +2,9 @@
 
 #if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
 
+#include <CrossPointPosition.h>
+#include <KOReaderSyncClient.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -11,7 +14,7 @@
 class GfxRenderer;
 
 // The book sync of the "Syncing device" page: progress of the last open EPUB, then its reading data, with Wi-Fi up
-// already and under one time limit. Loop task only.
+// already and under one time limit. Loop task only. It also continues from another device: see WakeDecision.h.
 namespace wakeSync {
 
 enum class Phase : uint8_t { PROGRESS, READING_DATA };
@@ -39,12 +42,27 @@ struct Options {
   void* context = nullptr;  // for stop and onPhase
 };
 
+// A further position of the server that this run took over, or that the user must choose about.
+struct Continuation {
+  enum class Kind : uint8_t { NONE, MOVED, ASK };
+  Kind kind = Kind::NONE;
+  float localPercentage = 0.0f;  // before a move; 0.0 to 1.0
+  KOReaderProgress remote{};
+  CrossPointPosition position{};  // the server's position in the local book
+};
+
 // A book sync is wanted when a server is set up and the book is an EPUB. Sync On Sleep is not asked.
 bool wanted(const std::string& bookPath);
 
-// Uploads the saved position unless the server is further ahead, then syncs the extensions. The caller has Wi-Fi up
-// and turns it off afterwards.
-Result run(const Options& options);
+// Compares the saved position with the server's: uploads it, or takes the server's page over (MOVED, already saved),
+// or leaves the choice to the caller (ASK). Then syncs the extensions. `continuation` is valid for every result. The
+// caller has Wi-Fi up and turns it off afterwards.
+Result run(const Options& options, Continuation& continuation);
+
+// The two answers to ASK. Neither needs Wi-Fi, and the same server record is not asked about again.
+// Saves the server's page as the book's position. False: it could not be saved, and the wake sync asks again later.
+bool continueThere(const std::string& bookPath, const Continuation& continuation);
+void stayHere(const Continuation& continuation);
 
 }  // namespace wakeSync
 

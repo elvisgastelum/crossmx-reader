@@ -7,18 +7,23 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <cstdio>
+#include <string>
+
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/ActivityManager.h"
 #include "readingstats/power/SplashRun.h"
 #include "readingstats/ui/SleepStyleFull.h"
-#include "sync/WakeSync.h"
 #include "util/PowerButtonClickInput.h"
 
 namespace readingstats {
 
 namespace {
+// Longer than the button debounce: a press made during the sync reaches the main loop only after it.
+constexpr uint32_t QUESTION_QUIET_MS = 150;
+
 bool powerPressed(void*) { return gpio.isPowerButtonPhysicallyPressed(); }
 
 void showPhase(void* context, const wakeSync::Phase phase) {
@@ -43,12 +48,15 @@ void SyncSplashActivity::onEnter() {
 void SyncSplashActivity::prepareForSleep() {
   // enterDeepSleep() set this from isReaderActivity() and saves it after this call.
   if (toBook_) APP_STATE.lastSleepFromReader = true;
+  // No answer until the device sleeps means "Stay here".
+  if (state_ == State::Question) wakeSync::stayHere(continuation_);
   splashRun::ended();
 }
 
 void SyncSplashActivity::render(RenderLock&&) {
   drawSyncSplashPage(renderer, page_, status_);
   // The first paint replaces the sleep picture; later ones only change the status line.
+  if (question_.processRender(renderer, mappedInput)) return;
   renderer.displayBuffer(firstPaint_ ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstPaint_ = false;
 }
@@ -84,22 +92,39 @@ void SyncSplashActivity::loop() {
                                                .limitMs = splashRun::LIMIT_MS,
                                                .stop = powerPressed,
                                                .onPhase = showPhase,
-                                               .context = this});
+                                               .context = this},
+                                              continuation_);
         clockSyncRun::radioOff();
         if (bookResult == wakeSync::Result::STOPPED) {
+          if (continuation_.kind == wakeSync::Continuation::Kind::MOVED) showStatus(movedLine());
           enterPowerPress();
           return;
         }
       }
-      // The last line is about the clock only: data the book sync did not send stays queued for the next sync.
-      {
-        RenderLock lock;
-        status_ = synced ? tr(STR_CLOCK_SYNC_OK) : tr(STR_CLOCK_SYNC_FAIL);
+      if (continuation_.kind == wakeSync::Continuation::Kind::ASK) {
+        ask();
+        return;
       }
-      requestUpdateAndWait();
-      leave();
+      // Without a move the last line is about the clock only: data the book sync did not send stays queued.
+      const bool moved = continuation_.kind == wakeSync::Continuation::Kind::MOVED;
+      finish(moved ? movedLine() : synced ? tr(STR_CLOCK_SYNC_OK) : tr(STR_CLOCK_SYNC_FAIL));
       return;
     }
+
+    case State::Question:
+      if (!inputOpen_) {
+        if (mappedInput.isPressed(MappedInputManager::Button::Confirm) ||
+            mappedInput.isPressed(MappedInputManager::Button::Back)) {
+          lastHeld_ = millis();
+        }
+        inputOpen_ = millis() - lastHeld_ >= QUESTION_QUIET_MS;
+        return;
+      }
+      question_.handleInput(mappedInput, [this] {
+        if (question_.isActive()) requestUpdate();
+      });
+      if (!question_.isActive()) answer(continueChosen_);
+      return;
 
     case State::PowerPress:
       // The main loop handles the press before this runs; a long hold sleeps.
@@ -124,6 +149,51 @@ void SyncSplashActivity::showStatus(const char* text) {
 void SyncSplashActivity::enterPowerPress() {
   state_ = State::PowerPress;
   lastHeld_ = millis();
+}
+
+void SyncSplashActivity::finish(const char* text) {
+  showStatus(text);
+  leave();
+}
+
+const char* SyncSplashActivity::movedLine() {
+  char from[12];
+  char to[12];
+  snprintf(from, sizeof(from), "%.2f%%", static_cast<double>(continuation_.localPercentage * 100));
+  snprintf(to, sizeof(to), "%.2f%%", static_cast<double>(continuation_.remote.percentage * 100));
+  snprintf(movedLine_, sizeof(movedLine_), tr(STR_RS_SYNC_MOVED), from, to);
+  return movedLine_;
+}
+
+void SyncSplashActivity::ask() {
+  char here[16];
+  char there[16];
+  snprintf(here, sizeof(here), " %.2f%%", static_cast<double>(continuation_.localPercentage * 100));
+  snprintf(there, sizeof(there), " %.2f%%", static_cast<double>(continuation_.remote.percentage * 100));
+  std::string body = std::string(tr(STR_LOCAL_LABEL)) + here + "\n" + tr(STR_REMOTE_LABEL) + there;
+  if (!continuation_.remote.device.empty()) body += " (" + continuation_.remote.device + ")";
+  const char* const options[] = {tr(STR_RS_SYNC_CONTINUE_THERE), tr(STR_RS_SYNC_STAY_HERE)};
+  {
+    RenderLock lock;
+    status_ = "";  // the button hints take the place of the status line
+    question_.showMessage(tr(STR_PROGRESS_FOUND), body.c_str(), options, 2, 0,
+                          [this](const int option) { continueChosen_ = option == 0; });
+  }
+  state_ = State::Question;
+  requestUpdateAndWait();
+  lastHeld_ = millis();
+}
+
+void SyncSplashActivity::answer(const bool continueThere) {
+  const char* text = tr(STR_CLOCK_SYNC_OK);
+  if (!continueThere) {
+    wakeSync::stayHere(continuation_);
+  } else if (wakeSync::continueThere(APP_STATE.openEpubPath, continuation_)) {
+    text = movedLine();
+  } else {
+    text = tr(STR_SAVE_PROGRESS_FAILED);
+  }
+  finish(text);
 }
 
 void SyncSplashActivity::leave() {

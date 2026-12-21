@@ -114,9 +114,10 @@ class KOReaderSyncClient {
    * Update reading progress for a document.
    * Obeys the active SyncDeadline: NETWORK_ERROR once it is over.
    * @param progress The progress data to upload
+   * @param acceptedAt Output, optional: the server's timestamp of the stored record, 0 when the answer has none
    * @return OK on success, error code on failure
    */
-  static Error updateProgress(const KOReaderProgress& progress);
+  static Error updateProgress(const KOReaderProgress& progress, int64_t* acceptedAt = nullptr);
 
   /**
    * Get human-readable error message.

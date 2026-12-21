@@ -5,13 +5,18 @@ also downloads the stats (RST-44).
 
 | File | Line | Why |
 | --- | --- | --- |
-| src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook. |
-| src/sync/SyncEngine.cpp | 45 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
+| src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook and the handled server records (APC-15). |
+| src/sync/SyncEngine.cpp | 46 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
+| src/sync/SyncEngine.cpp | 95 | X4: `push()` stores each accepted upload as the handled server record of its book (APC-15). |
+| src/sync/SyncEngine.cpp | 108 | X4: stores a server record whose page was taken over, or is already the local one, as handled (APC-15). |
+| src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the wake sync does with the server's record (APC-15). |
 | src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14). |
 | src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run`: progress first, then `syncEngine::syncExtensions`, all under one `SyncDeadline` (APC-14). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 158 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
-| src/activities/reader/KOReaderSyncActivity.cpp | 188 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 90 | Stores the server record whose page the manual sync applied as handled (APC-15). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 161 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 191 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 269 | Stores a server record that is already the local page as handled (APC-15). |
 | src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), on the X4 the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
 | src/main.cpp | 488 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
 | src/main.cpp | 509 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
@@ -102,8 +107,9 @@ It ignores the Sync On Sleep setting. The setting is not read.
 
 Order:
 
-1. Phase 1, progress: GET the server position, then PUT ours, unless the server is further
-   ahead. The position comes from the saved `progress.bin`, not from a reader.
+1. Phase 1, progress: GET the server position, compare it with ours, then PUT ours when it is
+   further, or continue from the server's (APC-15, below). Our position comes from the saved
+   `progress.bin`, not from a reader.
 2. Phase 2, `syncEngine::syncExtensions`: clippings (only if Sync Clippings is on), the
    extensions probe, bookmarks, reading sessions (with the sessions that were just dated), and
    the statistics upload.
@@ -111,14 +117,15 @@ Order:
 This is the opposite of `syncEngine::pull()`, which runs the extensions first and then the
 progress. The order differs because this sync has a time limit: the progress goes first, so the
 limit cannot cut it off. `pull()`, `syncOnSleep()` and the manual sync keep their
-order and have no time limit. `syncEngine::syncExtensions` is the step `pull()` runs, and
-`syncEngine::uploadUnlessBehind` is the upload rule of `syncOnSleep()`; the wake sync calls both.
+order and have no time limit. The wake sync calls the same steps as the others:
+`syncEngine::syncExtensions` and `syncEngine::fetchProgress` of `pull()`, and `compareRemote` and `push`
+of the manual sync.
 
 Limit. All requests share the 20 s that began with the page, through `SyncDeadline` (see
 [sync_request.md](sync_request.md)): at most 5 s for one request, and no new request after 20 s.
 Unsent data stays queued, and the next sync sends it.
 
-Guard. Before each phase, and again after the book was loaded for its position, the run checks:
+Guard. Before each phase, and again after each load of the book (before the GET and before the PUT), the run checks:
 
 - Power pressed: stop.
 - Time over: end.
@@ -128,17 +135,62 @@ A power press during a request is seen only after that phase ends, because a req
 stopped in the middle.
 
 Page text. The text changes only between the phases ("Sync Progress", then "Syncing…"), because
-the framebuffer is lent while a request runs. The last line still tells only about the clock
-("Clock synced" or "Sync failed"), not about the book.
+the framebuffer is lent while a request runs. The last line tells about the clock
+("Clock synced" or "Sync failed"), or about the move when the page moved.
 
-Not done:
-
-- The reader's page does not move, even when the server is ahead. That is a later ticket.
-- Nothing downloads statistics. The statistics are only uploaded.
+Nothing downloads statistics. The statistics are only uploaded.
 
 The page is described in [sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
 
 Host tests: `test/reading_stats/wake_sync`.
+
+## Continue from another device (APC-15)
+
+`wakeSync::decide` (`src/sync/WakeDecision.h`) picks one action for the server's record. The page comparison is
+`syncEngine::compareRemote`, the one of the manual sync.
+
+- No record on the server: upload our page.
+- The request failed, or the pages cannot be compared: keep the page, upload nothing.
+- Our page is further: upload it.
+- Same page: nothing is sent; the record counts as handled.
+- The server is further, but the record was handled before, or the book is finished here: keep the page, upload nothing.
+- The server is further with another record than the handled one: Smart Sync moves, Ask Every Time asks.
+- The server is further and no record was handled yet: ask, also with Smart Sync. It can be this device's own old upload.
+
+Sync Behavior is the only setting. It changes two things only: the move or the question above, and, as in the manual
+sync, that Smart Sync also looks for a record under the other document match method.
+
+**Move.** The server's page is written to `progress.bin` (`EpubReaderUtils::saveProgress`, as the manual sync does) and
+the last line says "Moved from 12.34% to 45.67%". The old page is not stored and there is no undo; Go to % goes back.
+
+**Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue from there" and "Stay here".
+It takes input only after it is drawn and Confirm and Back were up for 150 ms, so a press made during the sync does
+not answer it. Back is "Stay here". So is no answer: the question stays until auto-sleep, and `prepareForSleep()` then stores the
+record as handled. "Stay here" uploads nothing, and the next wake still opens the book. A power press during the sync
+opens the book without the question; it comes back at a later page.
+
+**Handled records.** `/.crosspoint/sync_seen_v1.bin` (`readingstats/sync/SeenRecords.h`) holds, per book, the last server
+record this device handled: server timestamp and position. These paths write it:
+
+- `syncEngine::push()`, for each accepted upload: the wake sync, Sync On Sleep and the manual Sync Progress. The
+  timestamp comes from the answer to the PUT. When either side has none, the position alone decides.
+- `syncEngine::rememberHandled()`, when the manual sync applies the server's page or finds both sides equal, and in
+  `wakeSync` after a move, an answer, or when both sides are equal.
+
+A record found under the other match method is kept under its own document id, so an upload under the configured id
+does not hide it.
+
+A further record that Sync On Sleep, or a manual sync left with Back, only saw is not stored, so the next page still
+moves or asks. A move saves the page first and the record second: a power cut between them leaves both sides equal.
+With "Keep clock during sleep" off the file is not read or written. Uploads made while it is off are not known later,
+so after turning it on the first further record can be an own upload.
+
+**New and existing setups.** A new install has no `koreader.json`: it starts with Smart Sync, and the first save keeps it.
+An existing file with no `syncBehavior`, or with an invalid one, loads as Ask Every Time, so no existing account starts
+to move pages by itself. A saved choice is kept.
+
+Host tests: `test/reading_stats/wake_sync`, `seen_records` and `credential_default`; that sleeping on the question
+stores "Stay here": `test/test_sleep_paths.py`.
 
 ## SNTP step record (IRS-6)
 

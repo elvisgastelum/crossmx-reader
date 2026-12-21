@@ -19,6 +19,8 @@ developer machine, not on the device.
 - `manual_clock/` tests the manual clock offset (storage, time state, clock display) and a manual set over
   the held store and dating.
 - `clock_policy/` tests the clock policy: the setting AND a confirmed X4.
+- `seen_records/` tests the file of handled server records: layout, other versions, the book limit and power cuts.
+- `credential_default/` runs the real credential store: Sync Behavior of a new install, an old file and a bad value.
 - `wake_sync/` tests the book sync of the "Syncing device" page at wake: phase order, the shared time limit and the
   checks before each phase.
 - `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.

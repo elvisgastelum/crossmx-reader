@@ -171,8 +171,8 @@ more than the recorded string bytes plus 512 bytes (plan decision 37).
   built with the same env name (`default` or `x4pro`); the upstream tree has no
   `platformio.fork.ini`, so its env is plain upstream.
 - **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 14,882 B gives a limit of
-  15,394 B.
+  `src/readingstats/hooks/i18n.md`. For example, 15,196 B gives a limit of
+  15,708 B.
   Keep that line a list item: the hook checker reads every table in
   `src/readingstats/hooks/*.md` as hook rows.
 - **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,
@@ -229,6 +229,7 @@ hook.
 | `HalPowerManager::readBatteryLevel()` added | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | Reads the battery level in 1% steps; the level shown on screen is unchanged. |
 | Shared Wi-Fi join | `src/network/WifiJoin.h`, `src/network/WifiJoin.cpp`, used by `src/main.cpp` and `src/activities/network/WifiSelectionActivity.cpp` | One stoppable join of a saved network replaces the copies in the callers. |
 | No random SNTP delay | `platformio.ini` | `CONFIG_LWIP_SNTP_STARTUP_DELAY=n` in the C3 envs: the first time request goes out at once. |
+| Upload timestamp | `lib/KOReaderSync/KOReaderSyncClient.h`, `lib/KOReaderSync/KOReaderSyncClient.cpp` | `updateProgress()` can return the server's timestamp of the stored record. Optional; the request is unchanged. |
 | Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `prepareClockSleep()` holds the pins and arms the timer; without it `startDeepSleep()` is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. A flag-off build calls none of them, so the linker drops them. |
 | Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isCrashRestart()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`, which takes the time of the press: `verifyPowerButtonWakeup()` then counts the hold from there. No timer is armed unless `src/` asks, and `begin()` and the hold check of any other wake work as upstream. |
 | One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
