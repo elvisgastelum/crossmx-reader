@@ -8,7 +8,7 @@
 
 // The clock log: how far the clock drifts and how fast the battery drains, one JSON object per line on the
 // SD card. The format is in drift-log.md. The file names stay private to DriftLog.cpp, so nothing can upload
-// the log by accident. The caller decides whether to log at all; nothing calls it yet.
+// the log by accident. The caller (ClockLog.h) decides whether to log at all.
 namespace driftLog {
 
 constexpr int FORMAT = 1;                     // "v" in every line; bump it when a field changes its meaning

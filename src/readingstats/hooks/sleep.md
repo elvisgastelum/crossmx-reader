@@ -18,8 +18,52 @@ keeps its values 0..8.
 | src/activities/boot_sleep/SleepActivity.cpp | 992 | Band styles: draw the band into the B/W image frame before any refresh. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1050 | Band styles: keep the band black and white in each gray-plane pass. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1183 | Cover + band: without a cover, only cleans to white so the band page follows. |
+| src/main.cpp | 557 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
+| src/main.cpp | 568 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
+| src/main.cpp | 693 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
+| src/main.cpp | 727 | A timer wake starts without the panel probe; any other start first releases the pins the sleep held (APC-10). |
+| src/main.cpp | 747 | A timer wake checks the battery and sleeps again, or boots when power is pressed (APC-10). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
+
+## Sleep with the clock running (APC-10)
+
+Only with the clock policy on (`time/ClockPolicy.h`). With it off every path
+below sleeps and starts as before.
+
+`sleepNow` in `src/main.cpp` is the one way into deep sleep: normal sleep, a
+power press that was too short, a start by USB power, and a timer wake. It
+calls `clockSleep::plan()`, which reads the battery, asks `power/SleepPolicy.h`,
+writes the clock log, and saves the time with `trustedtime::note()` whenever the
+battery will not hold the sleep. `HalPowerManager::prepareClockSleep()` then holds
+the pins and arms the timer, right before `startDeepSleep()`.
+
+- Policy off, an X3, an unclear detection, or 20% or less on battery: GPIO13, the
+  battery latch, goes low and cuts the power, as before. No timer.
+- X4 above 20%, or with an unknown level: GPIO13 is held high, the panel and SD
+  pins are held, and a timer wakes the device after 3 hours.
+- X4 on USB at 20% or less: the same, but GPIO13 goes low, so unplugging cuts the
+  power.
+
+Held pins: panel CS and SD CS high, so neither chip listens to the bus; DC low;
+SCLK and MOSI high; panel RESET high (the SDK does that one). GPIO12 and GPIO13
+are on the VDD3P3_CPU supply of the ESP32-C3, which stays on in deep sleep.
+
+At a start, `restoreLatch()` sets the level and direction of GPIO13 while the
+hold still freezes the pin, and only then releases it. It runs before
+`BoardConfig::holdPowerRails()`, which releases first.
+
+A timer wake (`HalGPIO::WakeupReason::Timer`) skips the panel probe, because the
+probe resets the panel and ends its own sleep. `wakeRoute::probesPanel()` is the
+one rule for that. It then sleeps again before the SD card, the settings or any
+activity starts; only the clock log mounts the card. When power is pressed at
+that moment, the start goes on as a power-button wake: the pins are released,
+the panel is probed, and the usual hold check applies. A click that starts and
+ends inside this short check is missed.
+
+A rejected power press and a start by USB power have probed the panel. When its
+power stays on, `sleepNow` starts the panel and sends it back to sleep, without a
+refresh.
 
 ## Order in `SleepActivity::onEnter`
 

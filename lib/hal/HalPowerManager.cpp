@@ -4,6 +4,7 @@
 #include <Logging.h>
 #include <PowerManager.h>
 #include <WiFi.h>
+#include <esp_attr.h>
 #include <esp_sleep.h>
 #include <soc/soc_caps.h>
 
@@ -31,6 +32,87 @@ HalPowerManager powerManager;  // Singleton instance
 // Xteink boards. Other boards use it for unrelated signals, including the
 // X4 Pro display chip select.
 static constexpr gpio_num_t XTEINK_C3_GPIO13 = GPIO_NUM_13;
+
+namespace {
+#if !SOC_PM_SUPPORT_EXT1_WAKEUP
+// What the last sleep left held, beside the pad holds themselves: both survive every reset but a power loss.
+constexpr uint32_t PARKED = 0x4B525031;             // "1PRK": the panel and SD pins
+constexpr uint32_t PARKED_WITH_LATCH = 0x4B525032;  // "2PRK": and GPIO13 high
+RTC_NOINIT_ATTR uint32_t parkedPins;
+bool latchHeld = false;  // this sleep keeps GPIO13 high
+
+// The level and direction are set while a hold still freezes the pad, so releasing it causes no dip.
+void drivePin(const int8_t pin, const uint32_t level) {
+  if (pin < 0) return;
+  const auto g = static_cast<gpio_num_t>(pin);
+  gpio_config_t config = {};
+  config.pin_bit_mask = 1ULL << pin;
+  config.mode = GPIO_MODE_OUTPUT;
+  config.intr_type = GPIO_INTR_DISABLE;
+  gpio_set_level(g, level);
+  gpio_config(&config);
+  gpio_hold_dis(g);
+}
+
+struct ParkedPin {
+  int8_t pin;
+  uint8_t level;
+  bool panel;
+};
+
+// Both chips deselected, the shared bus at rest. SCLK rests high: on the C3 it is GPIO8, a boot strap.
+// powerDownRailsForSleep() holds RESET high.
+std::array<ParkedPin, 5> busPins() {
+  const auto& board = BoardConfig::ACTIVE;
+  return {{{board.display.cs, 1, true},
+           {board.display.dc, 0, true},
+           {board.sd.cs, 1, false},
+           {board.display.sclk, 1, false},
+           {board.display.mosi, 1, false}}};
+}
+#endif
+}  // namespace
+
+void HalPowerManager::restoreLatch() {
+#if !SOC_PM_SUPPORT_EXT1_WAKEUP
+  if (parkedPins == PARKED_WITH_LATCH) drivePin(XTEINK_C3_GPIO13, 1);
+#endif
+}
+
+void HalPowerManager::releaseParkedPins(const bool withPanel) {
+#if !SOC_PM_SUPPORT_EXT1_WAKEUP
+  if (parkedPins != PARKED && parkedPins != PARKED_WITH_LATCH) return;
+  for (const ParkedPin& p : busPins()) {
+    if (withPanel || !p.panel) drivePin(p.pin, p.level);
+  }
+  if (withPanel) parkedPins = 0;
+#endif
+}
+
+void HalPowerManager::prepareClockSleep(const HalGPIO& gpio, const ClockSleep& clockSleep) {
+#if !SOC_PM_SUPPORT_EXT1_WAKEUP
+  const bool keepClock = clockSleep.keepClock && gpio.isConfirmedX4();
+  latchHeld = keepClock && clockSleep.holdLatch;
+  if (latchHeld) {
+    drivePin(XTEINK_C3_GPIO13, 1);
+    gpio_hold_en(XTEINK_C3_GPIO13);
+  }
+  if (keepClock) {
+    // The panel and the SD card keep their power.
+    for (const ParkedPin& p : busPins()) {
+      drivePin(p.pin, p.level);
+      if (p.pin >= 0) gpio_hold_en(static_cast<gpio_num_t>(p.pin));
+    }
+    // After a timer wake RESET is still held; without this powerDownRailsForSleep() would pulse it low.
+    drivePin(BoardConfig::ACTIVE.display.rst, 1);
+    if (clockSleep.timerSeconds != 0) esp_sleep_enable_timer_wakeup(clockSleep.timerSeconds * 1000000ULL);
+  }
+  // USB or a pressed power button can keep the power on through a cut, so it must not leave pins of the last sleep
+  // held.
+  if (!keepClock) releaseParkedPins();
+  parkedPins = latchHeld ? PARKED_WITH_LATCH : keepClock ? PARKED : 0;
+#endif
+}
 
 void HalPowerManager::begin() {
   if (BoardConfig::ACTIVE.batteryAdc >= 0) {
@@ -99,7 +181,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool wakeOnHeldButton)
 #endif
 
 #if !SOC_PM_SUPPORT_EXT1_WAKEUP
-  if (gpio.isXteinkDevice()) {
+  if (gpio.isXteinkDevice() && !latchHeld) {
     // GPIO13 gates the battery MOSFET on both Xteink C3 boards; driving it low
     // is the battery power-off (the SDK wake source still handles USB power).
     // Release any surviving pad hold first: hold_en survives deep sleep via
@@ -250,7 +332,7 @@ uint8_t interpolatePercent(const int32_t mv) {
 }
 }  // namespace
 
-bool HalPowerManager::readBatteryLevel(uint8_t& percent) const {
+bool HalPowerManager::readBatteryLevel(uint8_t& percent, uint16_t* const millivolts) const {
   const BatteryMonitor battery;
   std::array<uint16_t, 5> samples{};
   for (auto& sample : samples) sample = battery.readMillivolts();
@@ -258,6 +340,7 @@ bool HalPowerManager::readBatteryLevel(uint8_t& percent) const {
   const uint16_t median = samples[samples.size() / 2];
   if (median == 0) return false;
   percent = interpolatePercent(median);
+  if (millivolts != nullptr) *millivolts = median;
   return true;
 }
 

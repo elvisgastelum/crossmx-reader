@@ -9,7 +9,7 @@ struct TwoWire {
   void beginTransmission(uint8_t) {}
   size_t write(uint8_t) { return 1; }
   uint8_t endTransmission(bool = true) { return 4; }
-  size_t requestFrom(uint8_t, size_t) { return 0; }
+  size_t requestFrom(uint8_t, size_t, uint8_t = 1) { return 0; }
   int read() { return 0; }
 };
 inline TwoWire Wire;

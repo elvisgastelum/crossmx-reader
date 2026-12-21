@@ -49,7 +49,9 @@ HalGPIO::DeviceType nvsToDeviceType(NvsDeviceValue value) {
   return value == NvsDeviceValue::X3 ? HalGPIO::DeviceType::X3 : HalGPIO::DeviceType::X4;
 }
 
-HalGPIO::DeviceType detectDeviceTypeWithFingerprint() {
+// `confirmed` stays false only for the fallback of an unclear probe.
+HalGPIO::DeviceType detectDeviceTypeWithFingerprint(bool& confirmed) {
+  confirmed = true;
   // Explicit override for recovery/support:
   // 0 = auto, 1 = force X4, 2 = force X3
   const NvsDeviceValue overrideValue = readNvsDeviceValue(NVS_KEY_DEV_OVERRIDE, NvsDeviceValue::Unknown);
@@ -82,6 +84,7 @@ HalGPIO::DeviceType detectDeviceTypeWithFingerprint() {
   }
 
   // Conservative fallback for first boot with inconclusive probes.
+  confirmed = false;
   return HalGPIO::DeviceType::X4;
 }
 
@@ -108,11 +111,8 @@ bool HalGPIO::consumeTouchEdge() {
 #endif
 }
 
-void HalGPIO::begin() {
+void HalGPIO::beginDisplayBus() {
 #if FREEINK_MCU_C3
-  _deviceType = detectDeviceTypeWithFingerprint();
-  BoardConfig::selectDevice(deviceIsX3() ? BoardConfig::Board::XteinkX3 : BoardConfig::Board::XteinkX4);
-
   // Resolve the per-batch controller before SPI owns the display pins. FreeInk
   // checks the OEM hw_calib/screenType value first, then falls back to its
   // two-pass display-bus probe. X3's facade keys panel selection off the sibling
@@ -123,6 +123,19 @@ void HalGPIO::begin() {
   }
 
   SPI.begin(EPD_SCLK, SPI_MISO, EPD_MOSI, EPD_CS);
+#endif
+}
+
+void HalGPIO::continueAsPowerButtonWake() {
+  _timerWakeBoots = true;
+  beginDisplayBus();
+}
+
+void HalGPIO::begin(const bool withDisplay) {
+#if FREEINK_MCU_C3
+  _deviceType = detectDeviceTypeWithFingerprint(_deviceConfirmed);
+  BoardConfig::selectDevice(deviceIsX3() ? BoardConfig::Board::XteinkX3 : BoardConfig::Board::XteinkX4);
+  if (withDisplay) beginDisplayBus();
 
   if (deviceIsX4()) {
     pinMode(BAT_GPIO0, INPUT);
@@ -321,6 +334,10 @@ bool HalGPIO::isXteinkDevice() const {
          BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4;
 }
 
+bool HalGPIO::isConfirmedX4() const {
+  return _deviceConfirmed && BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4;
+}
+
 bool HalGPIO::verifyPowerButtonWakeup(const unsigned long minimumHoldMs) {
   // M5Paper v1.1: the classic ESP32's reset-to-setup() latency exceeds a normal
   // wheel click, so a click wake is always released before this samples and
@@ -377,7 +394,13 @@ bool HalGPIO::coldBootImpliesPowerButton() const {
   return isXteinkDevice() || BoardConfig::isPaperMono() || BoardConfig::isSticky() || BoardConfig::isMetalioEInk4();
 }
 
+bool HalGPIO::isTimerWake() const {
+  return esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+}
+
 HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
+  if (isTimerWake()) return _timerWakeBoots ? WakeupReason::PowerButton : WakeupReason::Timer;
+
   const auto wakeupCause = esp_sleep_get_wakeup_cause();
   const auto resetReason = esp_reset_reason();
 
