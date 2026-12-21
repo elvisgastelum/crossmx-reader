@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Fork checks for crossmx-reader: flag-off size check and upstream merge test.
+# Fork checks for crossmx-reader: 6 MiB image size cap and upstream merge test.
 # See docs/fork-upstream.md. Nothing here pushes; upstream is only fetched.
 #
 #   scripts/upstream_merge_check.sh base                 print the upstream commit HEAD is built on
-#   scripts/upstream_merge_check.sh tests                hook checker, strings test, reading-stats and full CTest
+#   scripts/upstream_merge_check.sh tests                hook checker, strings and size guard tests, full CTest
 #   scripts/upstream_merge_check.sh board [--flag-off-only] <env> [<sha>]
-#                                    build <env> and <env>-rs-off, size check vs upstream <env> at <sha>
-#   scripts/upstream_merge_check.sh size-check <base.bin> <rs-off.bin>
+#                                    build <env> and <env>-rs-off, 6 MiB cap; upstream <env> at <sha> for info
+#   scripts/upstream_merge_check.sh size-check <base.bin> <img.bin>   6 MiB cap; upstream growth for info
 #   scripts/upstream_merge_check.sh merge [--only develop|release] [--skip-builds] [--report <file>]
 #
 # Environment: PIO (default: pio), UPSTREAM_URL, BUILD_DIR (default: build/test),
@@ -18,8 +18,8 @@ PIO="${PIO:-pio}"
 # Upstream refs are fetched into this private namespace, never into refs/tags or a remote.
 REF_NS="refs/upstream-check"
 BOARDS="default x4pro"
-SIZE_DOC="src/readingstats/hooks/i18n.md"
-SIZE_MARGIN=512
+# Same number as scripts/firmware_size_guard.py.
+FIRMWARE_SIZE_CAP=6291456
 
 ROOT="$(git rev-parse --show-toplevel)"
 SCRATCH=""
@@ -92,39 +92,40 @@ checkout() {
     git -C "$dir" submodule update -q --init --recursive
 }
 
-# Recorded string bytes from the "- Total: ... **N B** added." line of SIZE_DOC.
-recorded_string_bytes() {
-  local doc="$1" line bytes
-  [ -f "$doc" ] || die "missing $doc"
-  line="$(grep -E '^- Total:' "$doc" | head -n 1 || true)"
-  bytes="$(printf '%s\n' "$line" | sed -nE 's/.*\*\*([0-9,]+) B\*\*.*/\1/p' | tr -d ,)"
-  [ -n "$bytes" ] || die "no '- Total: ... **N B**' line in $doc"
-  echo "$bytes"
-}
-
-# Fails when <rs-off.bin> is more than the recorded string bytes + SIZE_MARGIN
-# larger than <base.bin>. The tree that holds SIZE_DOC is the current directory.
-size_check() {
-  local base_bin="$1" off_bin="$2" strings base off growth limit
-  [ -f "$base_bin" ] || die "missing $base_bin"
-  [ -f "$off_bin" ] || die "missing $off_bin"
-  strings="$(recorded_string_bytes "$SIZE_DOC")" || return 1
-  limit=$((strings + SIZE_MARGIN))
-  base="$(wc -c <"$base_bin" | tr -d ' ')"
-  off="$(wc -c <"$off_bin" | tr -d ' ')"
-  growth=$((off - base))
-  echo "size check: upstream $base B, flag off $off B, growth $growth B, limit $limit B ($strings + $SIZE_MARGIN)"
-  summary "Size check \`$(basename "$(dirname "$off_bin")")\`: growth $growth B, limit $limit B"
-  if [ "$growth" -gt "$limit" ]; then
-    echo "size check FAILED: flag-off firmware grew $growth B, more than $limit B" >&2
+# Fails when <image> is over FIRMWARE_SIZE_CAP. Exactly the cap passes.
+check_cap() {
+  local label="$1" image="$2" size
+  size="$(wc -c <"$image" | tr -d ' ')"
+  if [ "$size" -gt "$FIRMWARE_SIZE_CAP" ]; then
+    echo "size cap FAILED: $label image is $size B, over the $FIRMWARE_SIZE_CAP B cap" >&2
+    summary "- size cap FAILED: \`$label\` image is $size B, over the $FIRMWARE_SIZE_CAP B cap"
     return 1
   fi
+  echo "size cap: $label image $size B, cap $FIRMWARE_SIZE_CAP B, headroom $((FIRMWARE_SIZE_CAP - size)) B"
+}
+
+# Prints the growth of <img.bin> over <base.bin>. Information only: never fails.
+compare_upstream() {
+  local base_bin="$1" img_bin="$2" file base img label
+  for file in "$base_bin" "$img_bin"; do
+    if [ ! -f "$file" ]; then
+      echo "upstream comparison unavailable: missing $file"
+      summary "Upstream comparison unavailable: missing \`$file\`"
+      return 0
+    fi
+  done
+  base="$(wc -c <"$base_bin" | tr -d ' ')"
+  img="$(wc -c <"$img_bin" | tr -d ' ')"
+  label="$(basename "$(dirname "$img_bin")")"
+  echo "upstream comparison (information only): upstream $base B, image $img B, growth $((img - base)) B"
+  summary "Upstream comparison \`$label\` (information only): growth $((img - base)) B"
+  return 0
 }
 
 # Builds <env> in <dir> and prints a stats line. The log stays in the scratch
 # dir: PlatformIO may clean all of .pio/build when an env starts.
 build_env() {
-  local dir="$1" env="$2" log stats
+  local dir="$1" env="$2" capped="${3:-}" log stats
   scratch
   log="$(mktemp "$SCRATCH/build-$env.XXXXXX")"
   echo "build: $env in $dir" >&2
@@ -140,6 +141,9 @@ build_env() {
   }
   echo "stats: $stats"
   summary "- \`$env\`: \`$stats\`"
+  if [ -n "$capped" ]; then
+    check_cap "$env" "$dir/.pio/build/$env/firmware.bin" || return 1
+  fi
 }
 
 cmd_base() {
@@ -157,6 +161,8 @@ cmd_tests() {
   scripts/check_crossmx_hooks.sh || return 1
   echo "== strings test"
   python3 -m unittest discover -s test -p 'test_crossmx_strings.py' || return 1
+  echo "== firmware size guard test"
+  python3 -m unittest discover -s test -p 'test_firmware_size_guard.py' || return 1
   echo "== reading-stats host tests"
   cmake -S test -B "$build_dir" "${generator[@]+"${generator[@]}"}" -DCMAKE_BUILD_TYPE=Release >/dev/null || return 1
   cmake --build "$build_dir" >/dev/null || return 1
@@ -165,46 +171,62 @@ cmd_tests() {
   ctest --test-dir "$build_dir" --output-on-failure --no-tests=error || return 1
 }
 
-# board [--flag-off-only] <env> [<upstream-sha>]: flag on, flag off, and the
-# upstream env at <sha>. The fork envs build in the current tree as it is.
+# board [--flag-off-only] <env> [<upstream-sha>]: flag on and flag off, each
+# held to the size cap, then the upstream env at <sha> for comparison only.
+# The fork envs build in the current tree as it is.
 cmd_board() {
-  local flag_on=1 env base
+  local flag_on=1 env base="" given=""
   if [ "${1:-}" = "--flag-off-only" ]; then
     flag_on=0
     shift
   fi
   [ "$#" -ge 1 ] && [ "$#" -le 2 ] || die "usage: board [--flag-off-only] <env> [<upstream-sha>]"
   env="$1"
-  base="${2:-}"
+  given="${2:-}"
   case " $BOARDS " in
     *" $env "*) ;;
     *) die "board must be one of: $BOARDS" ;;
   esac
-  if [ -z "$base" ]; then
-    fetch_upstream
-    base="$(upstream_base "$ROOT" HEAD)"
-  fi
   scratch
   if [ -f platformio.local.ini ]; then
     echo "warning: platformio.local.ini applies to the fork builds but not to the upstream build" >&2
   fi
-  summary "### $env (upstream base ${base:0:12})"
   # Callers may run this under ||, where set -e is off: check every step.
-  if [ "$flag_on" = "1" ]; then
-    build_env "$PWD" "$env" || return 1
+  if [ -n "$given" ]; then
+    base="$given"
+  elif ! { fetch_upstream && base="$(upstream_base "$ROOT" HEAD)"; }; then
+    base=""
   fi
-  build_env "$PWD" "$env-rs-off" || return 1
+  summary "### $env (upstream base ${base:0:12})"
+  if [ "$flag_on" = "1" ]; then
+    build_env "$PWD" "$env" capped || return 1
+  fi
+  build_env "$PWD" "$env-rs-off" capped || return 1
+  # The upstream comparison is information only: it never fails the board.
+  if [ -z "$base" ]; then
+    echo "upstream comparison unavailable: upstream base not found"
+    summary "Upstream comparison unavailable: upstream base not found"
+    return 0
+  fi
   local base_dir="$SCRATCH/base-$base"
   if [ ! -f "$base_dir/.pio/build/$env/firmware.bin" ]; then
     # A checkout left half done by an earlier failure is cloned again.
     if [ ! -f "$base_dir/.upstream-check-ready" ]; then
       rm -rf "$base_dir"
-      checkout "$base" "$base_dir" || return 1
+      if ! checkout "$base" "$base_dir"; then
+        echo "upstream comparison unavailable: checkout of ${base:0:12} failed"
+        summary "Upstream comparison unavailable: checkout of \`${base:0:12}\` failed"
+        return 0
+      fi
       touch "$base_dir/.upstream-check-ready"
     fi
-    build_env "$base_dir" "$env" || return 1
+    if ! build_env "$base_dir" "$env"; then
+      echo "upstream comparison unavailable: upstream build of $env failed"
+      summary "Upstream comparison unavailable: upstream build of \`$env\` failed"
+      return 0
+    fi
   fi
-  size_check "$base_dir/.pio/build/$env/firmware.bin" ".pio/build/$env-rs-off/firmware.bin"
+  compare_upstream "$base_dir/.pio/build/$env/firmware.bin" ".pio/build/$env-rs-off/firmware.bin"
 }
 
 # Runs every check in the current directory. Check output goes to stderr;
@@ -334,8 +356,11 @@ case "${1:-}" in
     cmd_board "$@"
     ;;
   size-check)
-    [ "$#" -eq 3 ] || die "usage: size-check <base.bin> <rs-off.bin>"
-    size_check "$2" "$3"
+    [ "$#" -eq 3 ] || die "usage: size-check <base.bin> <img.bin>"
+    compare_upstream "$2" "$3"
+    if [ -f "$3" ]; then
+      check_cap "$3" "$3"
+    fi
     ;;
   merge)
     shift

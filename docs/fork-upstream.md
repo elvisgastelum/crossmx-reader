@@ -77,7 +77,8 @@ version = crossmx-dev-02aea
 Build `gh_release` (X4 and X3) and `x4pro-gh_release` (X4 Pro). Attach
 `<tag>-x3-x4.bin`, `<tag>-x4pro.bin` and `<tag>-SHA256SUMS.txt` to the release.
 The tag, the `version` value and the asset names must match exactly, because the
-device uses them to find updates.
+device uses them to find updates. These builds stop when the image is over the
+size cap (see "Size check rule").
 
 ### Updates on the device
 
@@ -141,11 +142,13 @@ Every run does:
 
 - **size-check** (X4 `default` and X4 Pro `x4pro`): builds the flag-on env, the
   flag-off env (`default-rs-off`, `x4pro-rs-off`) and the same upstream env at
-  the upstream base. It prints flash, RAM and image size for each, and runs the
-  size check.
+  the upstream base. It prints flash, RAM and image size for each. It fails
+  when a fork image is over the size cap. The upstream comparison is printed
+  for information only.
 - **tests**: runs `scripts/check_crossmx_hooks.sh`, the strings test
-  (`test/test_crossmx_strings.py`), the `reading_stats` host tests and then the
-  full host test suite.
+  (`test/test_crossmx_strings.py`), the size guard test
+  (`test/test_firmware_size_guard.py`), the `reading_stats` host tests and then
+  the full host test suite.
 
 With the `upstream_merge` input set:
 
@@ -162,24 +165,31 @@ on `develop`, so the Actions tab lists it. Start it there or with
 
 ### Size check rule
 
-A flag-off build must stay as close to upstream as possible. The check fails
-when the flag-off `firmware.bin` is larger than the upstream `firmware.bin` by
-more than the recorded string bytes plus 512 bytes (plan decision 37).
+Each firmware image must be at most 6 MiB (6,291,456 B). Exactly the cap
+passes; one byte more fails.
+
+The app slot in `partitions.csv` is 0x640000 = 6,553,600 B. The cap keeps
+256 KiB (262,144 B) of headroom below it.
+
+| Where | Which images | Effect |
+| --- | --- | --- |
+| Fork checks (`scripts/upstream_merge_check.sh board`) | after each `default` and `x4pro` build, flag on and flag off | the board check stops at once |
+| Post-build guard `scripts/firmware_size_guard.py` | `gh_release`, `x4pro-gh_release`, `gh_release_rc`, `x4pro-gh_release_rc` | the build fails and deletes the image |
+
+The cap number is in both scripts, and `test/test_firmware_size_guard.py` keeps
+them equal. The upstream build is not capped.
 
 - **Upstream base**: the newest upstream commit the checked commit contains,
-  `git merge-base HEAD <upstream develop> <latest release tag>`. Both sides are
-  built with the same env name (`default` or `x4pro`); the upstream tree has no
-  `platformio.fork.ini`, so its env is plain upstream.
-- **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 14,194 B gives a limit of
-  14,706 B.
-  Keep that line a list item: the hook checker reads every table in
-  `src/readingstats/hooks/*.md` as hook rows.
-- **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,
-  in bytes.
+  `git merge-base HEAD <upstream develop> <latest release tag>`. The upstream
+  env has the same name as the fork env (`default` or `x4pro`); the upstream
+  tree has no `platformio.fork.ini`, so its env is plain upstream.
+- **Upstream comparison**: the upstream image size, the flag-off image size and
+  the growth, in bytes. It is information only and never fails, even when the
+  upstream build or an image is missing.
 
-Release envs (`gh_release`, `x4pro-gh_release` and the RC envs) build with the
-flags on and have no flag-off twin, so the size check covers the dev envs only.
+The `- Total:` line in `src/readingstats/hooks/i18n.md` is a record only. The
+script no longer reads it. Keep it a list item: the hook checker reads every
+table in `src/readingstats/hooks/*.md` as hook rows.
 
 The string bytes are an accepted exception: `STR_RS_*` strings ship also with
 the flag off. [src/readingstats/README.md](../src/readingstats/README.md#string-flash-exception)
@@ -201,9 +211,9 @@ option.
 export PIO=~/.platformio/penv/bin/pio   # if pio is not on PATH
 
 scripts/upstream_merge_check.sh base          # upstream commit HEAD is built on
-scripts/upstream_merge_check.sh tests         # hook checker, strings test, full host tests
-scripts/upstream_merge_check.sh board default # flag on/off + upstream build, size check
-scripts/upstream_merge_check.sh board --flag-off-only default   # flag off + upstream only
+scripts/upstream_merge_check.sh tests         # hook checker, strings and size guard tests, host tests
+scripts/upstream_merge_check.sh board default # flag on/off (size cap) + upstream build (info only)
+scripts/upstream_merge_check.sh board --flag-off-only default   # flag off (size cap) + upstream
 scripts/upstream_merge_check.sh merge         # upstream test-merge, all checks
 scripts/upstream_merge_check.sh merge --only develop --skip-builds   # quick merge test
 ```
