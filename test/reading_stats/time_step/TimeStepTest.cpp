@@ -20,7 +20,8 @@ void sntpAnswer(const int64_t seconds) {
 class TimeStepTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    timeSource::detail::rtc = timeSource::Record{};  // a power loss
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
+    timeSource::detail::rtc = timeSource::Record{};             // a power loss
     timeSource::begin();
     fake_sntp::status = SNTP_SYNC_STATUS_RESET;
     fake_nvs::storedFloor = 0;

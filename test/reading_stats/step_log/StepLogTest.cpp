@@ -79,6 +79,7 @@ void hold(const Held& held) { ASSERT_EQ(heldSessions::append(held), heldSessions
 class StepLogTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     fake::reset();
     fake::resetCut();
     fake_nvs::storedSpan = 0;
@@ -261,6 +262,32 @@ TEST_F(StepLogTest, OnlyTheBackupLeftByACutIsReadAndTheNextSaveKeepsItsCorrectio
   EXPECT_EQ(log->count, 2u);
   EXPECT_EQ(occurrences(*log, span, 0), 1u);
   EXPECT_EQ(occurrences(*log, span, 1), 1u);
+}
+
+TEST_F(StepLogTest, AnOlderBackupBesideTheFileIsRemovedAndNeverComesBack) {
+  arrangeFileAndQueue();
+  const std::string older = fake::contents(stepLog::PATH);
+  ASSERT_TRUE(stepLog::save());
+  fake::add(stepLog::BACKUP_PATH, older);  // a cut before replaceFile removed it
+  timeSource::recordStep(T0 + 24 * H, T0 + 24 * H + 60);
+
+  fake::cutAfter = 1;  // the save dies right after it settled the backup
+  EXPECT_FALSE(stepLog::save());
+  fake::resetCut();
+  EXPECT_FALSE(Storage.exists(stepLog::BACKUP_PATH));
+  EXPECT_EQ(loaded()->count, 3u);  // two from the file, one still queued
+}
+
+TEST_F(StepLogTest, ALostClockKeepsTheUnsavedCorrectionsAndALostMemoryDoesNot) {
+  fake::keepsClock = true;
+  const uint32_t earlier = span;
+  timeSource::recordStep(T0, T0 + 600);
+  timeSource::begin(/*clockLost=*/true);
+  ASSERT_NE(timeSource::snapshot().span, earlier);
+  EXPECT_NE(loaded()->find(earlier, 0), nullptr);
+
+  powerOn();
+  EXPECT_EQ(queued(), 0u);
 }
 
 TEST_F(StepLogTest, AnyPowerCutInASaveLeavesBothCorrectionsReadableAndNoneTwice) {

@@ -77,11 +77,18 @@ bool loadFile(Corrections& out) {
   return true;
 }
 
-// A correction already in the file (a restart between the save and the drop) is not added twice.
-void addMissing(Corrections& out, const Correction* pending, const size_t count) {
-  for (size_t i = 0; i < count; ++i) {
+// Reads the queue, then the file, and returns the size of the queue in `queued`. The queue comes first: a save
+// between the two reads moves corrections to the file, never out of sight.
+bool loadAll(Corrections& out, size_t& queued) {
+  out.count = 0;
+  Correction* pending = out.items + MAX_CORRECTIONS;  // past what the file can fill, so it needs no stack
+  queued = timeSource::pendingCorrections(pending);
+  if (!loadFile(out)) return false;
+  // A correction already in the file (a restart between the save and the drop) is not added twice.
+  for (size_t i = 0; i < queued; ++i) {
     if (out.find(pending[i].span, pending[i].generation) == nullptr) out.items[out.count++] = pending[i];
   }
+  return true;
 }
 
 struct Needs {
@@ -143,8 +150,12 @@ bool writeFile(const Corrections& log) {
   const size_t size = out - buffer.get();
 
   Storage.mkdir("/.crosspoint");
-  // Only the .bak is left after a cut inside an earlier replace: take it back before the next replace drops it.
-  if (!Storage.exists(PATH) && Storage.exists(BACKUP_PATH) && !Storage.rename(BACKUP_PATH, PATH)) return false;
+  // A cut inside an earlier replace left a .bak. Alone it is the log: take it back. Beside the file it is older, and
+  // the next replace would restore it over the file.
+  if (Storage.exists(BACKUP_PATH)) {
+    const bool settled = Storage.exists(PATH) ? Storage.remove(BACKUP_PATH) : Storage.rename(BACKUP_PATH, PATH);
+    if (!settled) return false;
+  }
   HalFile file = Storage.open(TEMP_PATH, O_WRONLY | O_CREAT | O_TRUNC);
   if (!file) return false;
   const bool wrote = file.write(buffer.get(), size) == size;
@@ -166,28 +177,22 @@ const Correction* Corrections::find(const uint32_t span, const uint32_t generati
 bool load(Corrections& out) {
   out.count = 0;
   if (!clockPolicy::keepsClock()) return true;
-  // Queue first: a save between the two reads moves corrections to the file, never out of sight.
-  Correction pending[timeSource::MAX_PENDING];
-  const size_t count = timeSource::pendingCorrections(pending);
-  if (!loadFile(out)) return false;
-  addMissing(out, pending, count);
-  return true;
+  size_t queued = 0;
+  return loadAll(out, queued);
 }
 
 bool save() {
   if (!clockPolicy::keepsClock()) return true;
-  Correction pending[timeSource::MAX_PENDING];
-  const size_t count = timeSource::pendingCorrections(pending);
-  if (count == 0) return true;
+  if (!timeSource::hasPendingCorrections()) return true;
   auto log = makeUniqueNoThrow<Corrections>();
-  if (!log || !loadFile(*log)) return false;
-  addMissing(*log, pending, count);
+  size_t queued = 0;
+  if (!log || !loadAll(*log, queued)) return false;
   prune(*log);
   if (!writeFile(*log)) {
     LOG_ERR("STEP", "Corrections not saved");
     return false;
   }
-  timeSource::dropCorrections(count);
+  timeSource::dropCorrections(queued);
   return true;
 }
 

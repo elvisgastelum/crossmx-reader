@@ -56,7 +56,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
-| `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
+| `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
 `reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin` and `reading_steps.bin` also have a `.bak`
@@ -94,7 +94,8 @@ previous sync gets 36 min x 1 / 12 = 3 min. The first correction of a power-on c
 - A session stamped before a sync is dated by that sync. With no sync since, it waits.
 - After a battery cut and before a sync, a session keeps its own start (minutes off at most). The step of the
   later power-on is not used for it.
-- A correction that was lost keeps the session's own start.
+- When a correction was lost, a session stamped after a sync keeps its own start. One stamped before the first sync is
+  dated as with the policy off.
 - The stats screens use the same corrections (`localStats::load`).
 
 With the policy off only the first step of a power-on counts, and the file is never read or written.
@@ -109,7 +110,7 @@ own RTC blocks with their own magic words, so the span record and its magic stay
 **Test build flag.** `CROSSMX_KEEP_CLOCK_TEST` turns the policy on. It is off in every build of the repository.
 To try it, add `-DCROSSMX_KEEP_CLOCK_TEST=1` to `build_src_flags` of an env in your personal
 `platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). For now it
-only changes the trust rule and the clock texts: `main.cpp` does not yet pass the policy to
+only changes the trust rule, the clock texts and the dating of held sessions: `main.cpp` does not yet pass the policy to
 `trustedtime::init()`, and the battery is still cut in sleep on an X4. The flag will be removed when the setting
 exists.
 

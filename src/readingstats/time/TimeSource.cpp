@@ -43,9 +43,9 @@ uint32_t nextId(const char* space, const char* key) {
 
 void begin(const bool clockLost) {
   portENTER_CRITICAL(&lock);
-  const bool powerOn = detail::rtc.magic != RTC_MAGIC || clockLost;
+  const bool memoryLost = detail::rtc.magic != RTC_MAGIC;
   portEXIT_CRITICAL(&lock);
-  if (!powerOn) return;
+  if (!memoryLost && !clockLost) return;
 
   const uint32_t span =
       nextId("rsspan", "span");  // NVS I/O, outside the lock; nothing writes the record before begin() returns
@@ -54,7 +54,8 @@ void begin(const bool clockLost) {
   detail::rtc.magic = RTC_MAGIC;
   detail::rtc.span = span;
   detail::manual = ManualRecord{};
-  detail::pending = PendingRecord{};
+  // Unsaved corrections name their own span, so a lost clock alone leaves them.
+  if (clockPolicy::keepsClock() && memoryLost) detail::pending = PendingRecord{};
   detail::manualStep = ManualStepRecord{};
   portEXIT_CRITICAL(&lock);
 }
@@ -113,13 +114,20 @@ void recordStep(const int64_t before, const int64_t after) {
   portEXIT_CRITICAL(&lock);
 }
 
-size_t pendingCorrections(Correction (&out)[MAX_PENDING]) {
+size_t pendingCorrections(Correction* out) {
   portENTER_CRITICAL(&lock);
   const PendingRecord& queue = detail::pending;
   const size_t count = queue.magic == PENDING_MAGIC && queue.count <= MAX_PENDING ? queue.count : 0;
   for (size_t i = 0; i < count; ++i) out[i] = queue.items[i];
   portEXIT_CRITICAL(&lock);
   return count;
+}
+
+bool hasPendingCorrections() {
+  portENTER_CRITICAL(&lock);
+  const bool any = detail::pending.magic == PENDING_MAGIC && detail::pending.count > 0;
+  portEXIT_CRITICAL(&lock);
+  return any;
 }
 
 void dropCorrections(const size_t count) {

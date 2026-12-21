@@ -43,7 +43,8 @@ int64_t estimatedStart(const heldSessions::Held& held, const Clock& clock,
 // a record may or may not be in the log. It is left out until the next dating run publishes or clears
 // it, rather than counted twice. False when the held file could not be read; summary then holds the
 // records read before the failure. Heap: heldSessions::forEach's walk buffer, about 2 KB, and with
-// the clock policy on the corrections, about 2 KB more, freed on return; nothing when there is no held file.
+// the clock policy on the corrections, about 2 KB more, freed on return. With the policy off, nothing when there is no
+// held file.
 bool addHeld(StatsCache::Summary& summary, const Clock& clock);
 
 // StatsCache::load, then addHeld. False when the cache could not be loaded; a held file that cannot

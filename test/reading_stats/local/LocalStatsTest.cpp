@@ -65,6 +65,7 @@ std::unique_ptr<StatsCache::Summary> empty() {
 class LocalStatsTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     setenv("TZ", "UTC0", 1);
     tzset();
     fake::reset();

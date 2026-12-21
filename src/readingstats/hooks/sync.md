@@ -264,7 +264,9 @@ With the policy on (`stepLog`), a session is dated by the step that followed it:
   as done, so the background pass does not repeat it.
 - Generation above 0 in an earlier span with no step since (the battery was cut first): `raw`, minutes off at most.
 - Generation 0 in an earlier span whose first step was saved: that whole correction, not counted back.
-- A correction that is lost although its step came: `raw`.
+- Generation 0, current span: `raw + (after - before)` of the first step, as with the policy off.
+- A correction that is lost although its step came: `raw` for generation above 0; generation 0 is dated as with the
+  policy off.
 
 Starts are made unique by adding 1 s while one matches another start of the same
 batch or one already in the sidecar. A record with a `manualStart` (a manual clock

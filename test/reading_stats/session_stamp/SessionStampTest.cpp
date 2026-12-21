@@ -37,6 +37,7 @@ const std::string PATH = "/books/a.epub";
 class SessionStampTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     fake::reset();
     fake::resetCut();
     fake_nvs::storedSpan = 0;

@@ -94,10 +94,10 @@ struct Manual {
 };
 
 namespace detail {
-extern Record rtc;           // exposed so a host test can clear it like a power loss
-extern ManualRecord manual;  // cleared by begin() on a power-on, like the two below
-extern PendingRecord pending;
-extern ManualStepRecord manualStep;
+extern Record rtc;                   // exposed so a host test can clear it like a power loss
+extern ManualRecord manual;          // cleared by begin() on a power-on
+extern ManualStepRecord manualStep;  // cleared with it
+extern PendingRecord pending;        // cleared by begin() only when RTC memory was lost
 }  // namespace detail
 
 // Call once at boot, before SNTP can run. When the magic word is missing (a power-on) or the clock was lost
@@ -114,8 +114,10 @@ void beginStep();
 // From the SNTP step override only, with the system time before and after the step.
 void recordStep(int64_t before, int64_t after);
 
-// Copies the queued corrections, oldest first, and returns how many. Any task.
-size_t pendingCorrections(Correction (&out)[MAX_PENDING]);
+// Copies the queued corrections, oldest first, and returns how many. `out` has room for MAX_PENDING. Any task.
+size_t pendingCorrections(Correction* out);
+
+bool hasPendingCorrections();
 
 // Drops the `count` oldest queued corrections: they are saved. Main task.
 void dropCorrections(size_t count);

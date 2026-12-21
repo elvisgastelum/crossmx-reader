@@ -30,7 +30,7 @@ struct Slot {
   int64_t end;     // network time the slot is laid out to end at
 };
 
-// The earliest manual start held for one span, or for several folded together.
+// The earliest known start held for one span (a manual one, or one its own steps date), or for several folded together.
 struct Known {
   uint32_t firstSpan;
   uint32_t lastSpan;
@@ -47,7 +47,7 @@ struct Plan {
   int64_t anchor;
   Slot slots[MAX_SLOTS];
   size_t slotCount;
-  Known known[MAX_SLOTS];  // publishing only: manual starts by span, oldest first
+  Known known[MAX_SLOTS];  // publishing only: known starts by span, oldest first
   size_t knownCount;
   int64_t currentFirst;  // publishing only: earliest start of a current-span session without a manual start
   int64_t taken[heldSessions::MAX_BATCH];  // starts of dated sessions that commit() will publish first
@@ -150,15 +150,20 @@ bool collectKnown(void* context, const Held& held) {
   if (held.datedStart != 0) return true;
   if (held.manualStart != 0) {
     addKnown(plan, held.span, held.manualStart);
-  } else if (held.span == plan.in.span) {
-    int64_t start = 0;
-    if (ownStart(plan, held, start)) plan.currentFirst = std::min(plan.currentFirst, start);
+    return true;
+  }
+  int64_t start = 0;
+  if (!ownStart(plan, held, start)) return true;
+  if (held.span == plan.in.span) {
+    plan.currentFirst = std::min(plan.currentFirst, start);
+  } else if (plan.corrections) {
+    addKnown(plan, held.span, start);  // the spans before it end no later than this
   }
   return true;
 }
 
 // The latest a manual start of `span` can be: the network time of the step, the first session of the current
-// span, and the manual starts of the later spans. A manual start past it is wrong and is not used.
+// span, and the known starts of the later spans. A manual start past it is wrong and is not used.
 int64_t manualBound(const Plan& plan, const uint32_t span) {
   int64_t bound = plan.in.stepAfter;
   if (span != plan.in.span) bound = std::min(bound, plan.currentFirst);
@@ -290,6 +295,7 @@ Result dateAndPublish(const Inputs& inputs, const size_t maxPasses, const uint16
   announceLimit = announceBudget;
   if (!inputs.hasStep) {
     result.waiting = true;
+    result.needsStep = true;
     result.held = heldSessions::count();
     return result;
   }

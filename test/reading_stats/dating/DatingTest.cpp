@@ -88,6 +88,7 @@ size_t sidecarRecords() {
 class DatingTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     fake::reset();
     fake::resetCut();
     fake_nvs::storedSpan = 0;
@@ -870,6 +871,21 @@ TEST_F(PolicyOnDatingTest, ACutAfterTheSecondCorrectionWasSavedStillDatesBothSes
   // The generation 1 session shares the saved correction; the generation 0 one gets its whole first correction,
   // not a place counted back from the new span.
   EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, LATE + SHARE}));
+}
+
+TEST_F(PolicyOnDatingTest, ASpanWithoutASyncIsNotLaidOutAfterALaterSpanWithASavedCorrection) {
+  hold(make(FLOOR + 100, span, 0));  // this power-on never syncs
+  span = powerOn();
+  hold(make(FLOOR + 1000, span, 0));
+  firstSync();
+  ASSERT_TRUE(stepLog::save());
+  span = powerOn();  // the battery was cut between the save and the dating
+  sntpStep(SECOND_BEFORE, SECOND_BEFORE + 3 * 24 * H);
+
+  EXPECT_EQ(dating::dateAndPublish().published, 2u);
+  // The synced span has its exact start; the 60 s session of the span before it ends there.
+  const int64_t exact = FLOOR + 1000 + DELTA;
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{exact - 60, exact}));
 }
 
 TEST_F(PolicyOnDatingTest, ADamagedCorrectionFileWithTheStepAlreadyInPublishesTheSessionAtItsRawStart) {

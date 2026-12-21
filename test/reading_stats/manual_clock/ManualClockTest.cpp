@@ -33,6 +33,7 @@ void powerLoss() {
 class ManualClockTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     fake_nvs::storedSpan = 0;
     fake_nvs::opens = true;
     fake_nvs::writes = true;

@@ -101,6 +101,7 @@ void manualSntpTask(const unsigned long ticks) {
 class UploadDatingTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     fake::reset();
     fake::resetCut();
     fake::keepsClock = false;

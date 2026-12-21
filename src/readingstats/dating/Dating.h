@@ -42,7 +42,8 @@
 //  - Generation above 0 in an earlier span with no step since (the battery was cut first): its raw start, minutes off
 //    at most. The step of the later power-on is never used for it.
 //  - Generation 0 in an earlier span whose first step was saved: that whole correction, not counted back.
-//  - A correction that is lost although its step came (the file damaged or full): the raw start.
+//  - A correction that is lost although its step came (the file damaged or full): the raw start for generation above 0;
+//    generation 0 is dated as with the policy off.
 //
 // Every start is forced unique, +1 s while it matches a start dated in the same batch or already in the
 // page sidecar.
