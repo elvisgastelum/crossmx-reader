@@ -161,6 +161,8 @@ cmd_tests() {
   scripts/check_crossmx_hooks.sh || return 1
   echo "== strings test"
   python3 -m unittest discover -s test -p 'test_crossmx_strings.py' || return 1
+  echo "== wireless update script test"
+  python3 -m unittest discover -s test -p 'test_wireless_update_script.py' || return 1
   echo "== firmware size guard test"
   python3 -m unittest discover -s test -p 'test_firmware_size_guard.py' || return 1
   echo "== reading-stats host tests"
