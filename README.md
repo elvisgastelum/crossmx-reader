@@ -14,7 +14,7 @@ A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/cros
 
 All rows show on every board. The X4 has no clock chip: its day figures are dated by Wi-Fi time or by a time set by hand on the Clock screen, and are marked "Estimated" until a Wi-Fi sync.
 
-All fork code sits behind one build flag, `CROSSMX_READING_STATS`. Builds with the flag off behave like upstream. Details: [src/readingstats/README.md](src/readingstats/README.md).
+Reading statistics sit behind the build flag `CROSSMX_READING_STATS` ([src/readingstats/README.md](src/readingstats/README.md)). Updates from this fork sit behind `CROSSMX_FORK_OTA` ([docs/fork-upstream.md](docs/fork-upstream.md#updates-on-the-device)). Builds with both flags off behave like upstream.
 
 ## Branches
 
@@ -30,12 +30,13 @@ Fork work uses branches named `crossmx-*`. The checks run after an upstream merg
 
 Download firmware from [Releases](https://github.com/elvisgastelum/crossmx-reader/releases):
 
-- `crossmx-vX.Y.Z`: a stable release. `X.Y.Z` is the upstream CrossPoint version it is based on.
+- `crossmx-vX.Y.Z`: the first stable release on an upstream CrossPoint version, `X.Y.Z`.
+- `crossmx-vX.Y.Z.N`: a later stable release on the same upstream version. A higher `N` is newer.
 - `crossmx-dev-<commit>`: a development build. `<commit>` is the first 5 characters of the commit.
 
 Each release has one `.bin` per device: `-x3-x4` for the X4 (the X3 uses the same image but is untested) and `-x4pro` for the X4 Pro. Flash it with `esptool` at offset `0x10000`, as in [Install firmware](#install-firmware) below. Check the download against the release's `-SHA256SUMS.txt` file.
 
-The built-in update check looks for upstream releases. It does not offer them over a fork build.
+The built-in update check offers newer stable releases of this fork, never upstream ones. `crossmx-v2.1.0` and older do not have this check, so flash a newer release by hand once. Development builds are never offered an update; flash those by hand too.
 
 ---
 

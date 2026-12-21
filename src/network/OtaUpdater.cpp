@@ -18,9 +18,16 @@
 #include "FirmwareBoardTag.h"
 #include "FirmwareFlasher.h"
 #include "OtaVersion.h"
+#if CROSSMX_FORK_OTA  // crossmx: fork-ota
+#include "ForkOta.h"
+#endif
 
 namespace {
+#if CROSSMX_FORK_OTA  // crossmx: fork-ota
+using crossmx_ota::latestReleaseUrl;
+#else
 constexpr char latestReleaseUrl[] = "https://api.github.com/repos/crosspoint-reader/crosspoint-reader/releases/latest";
+#endif
 }  // namespace
 
 OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
@@ -55,7 +62,11 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
       releaseParser.feed(reinterpret_cast<const char*>(data + offset), 1);
       offset++;
       if (releaseParser.foundTag()) {
+#if CROSSMX_FORK_OTA  // crossmx: fork-ota
+        crossmx_ota::formatAssetName(assetName, sizeof(assetName), releaseParser.getTagName(), assetSuffix);
+#else
         snprintf(assetName, sizeof(assetName), "crosspoint-%s%s.bin", releaseParser.getTagName(), assetSuffix);
+#endif
         releaseParser.setFirmwareAssetName(assetName);
         assetNameSet = true;
       }
@@ -96,7 +107,11 @@ bool OtaUpdater::isUpdateNewer() const {
   if (!updateAvailable || latestVersion.empty()) {
     return false;
   }
+#if CROSSMX_FORK_OTA  // crossmx: fork-ota
+  return crossmx_ota::isNewerThan(latestVersion.c_str(), CROSSPOINT_VERSION);
+#else
   return ota_version::isNewerThan(latestVersion.c_str(), CROSSPOINT_VERSION);
+#endif
 }
 
 const std::string& OtaUpdater::getLatestVersion() const { return latestVersion; }
