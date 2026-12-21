@@ -93,8 +93,10 @@ class ClockSyncRunTest : public ::testing::Test {
     fake_wifi::inRange.push_back({ssid, -50});
   }
 
-  static Result run(const uint32_t limitMs = 0, const wifiJoin::StopFn stop = nullptr, void* context = nullptr) {
-    return clockSyncRun::run({.logTag = "T", .limitMs = limitMs, .stop = stop, .stopContext = context});
+  static Result run(const uint32_t limitMs = 0, const wifiJoin::StopFn stop = nullptr, void* context = nullptr,
+                    const uint32_t timeWaitMs = networkTime::WAIT_MS) {
+    return clockSyncRun::run(
+        {.logTag = "T", .limitMs = limitMs, .timeWaitMs = timeWaitMs, .stop = stop, .stopContext = context});
   }
 
   static unsigned long spent() { return fake_arduino::ticks - START; }
@@ -191,6 +193,15 @@ TEST_F(ClockSyncRunTest, JoinedButNoTimeIsNoTimeAfterTheWait) {
   EXPECT_GE(spent(), networkTime::WAIT_MS);
   EXPECT_LT(spent(), 1000 + 100 + 300 + networkTime::WAIT_MS + 300);
   EXPECT_FALSE(fileSaved());
+}
+
+TEST_F(ClockSyncRunTest, AShorterTimeWaitGivesNoTimeAfterThatWaitAndTheDefaultStaysTenSeconds) {
+  saveAndSee("A");
+  fake_wifi::joinAfter["A"] = 300;
+  EXPECT_EQ(run(0, nullptr, nullptr, 5000), Result::NO_TIME);
+  EXPECT_TRUE(radioOff());
+  EXPECT_GE(spent(), 5000u);
+  EXPECT_LT(spent(), 1000 + 100 + 300 + 5000 + 300);
 }
 
 TEST_F(ClockSyncRunTest, AnAnswerThatComesInAsTheWaitGivesUpIsNotLost) {

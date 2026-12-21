@@ -33,7 +33,7 @@ Result attempt(const Options& options, const unsigned long began) {
       return Result::TIME_LIMIT;
   }
 
-  uint32_t waitMs = networkTime::WAIT_MS;
+  uint32_t waitMs = options.timeWaitMs;
   if (options.limitMs != 0) {
     const uint32_t spent = static_cast<uint32_t>(millis() - began);
     if (spent >= options.limitMs) return Result::TIME_LIMIT;
@@ -47,7 +47,7 @@ Result attempt(const Options& options, const unsigned long began) {
     case networkTime::Wait::TIMED_OUT:
       break;
   }
-  return waitMs < networkTime::WAIT_MS ? Result::TIME_LIMIT : Result::NO_TIME;
+  return waitMs < options.timeWaitMs ? Result::TIME_LIMIT : Result::NO_TIME;
 }
 }  // namespace
 

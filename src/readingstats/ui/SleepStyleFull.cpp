@@ -14,6 +14,10 @@
 #include "HeatMap.h"
 #include "RecentBooksStore.h"
 #include "RhythmModel.h"
+#if FREEINK_DEVICE_X4
+#include "components/UiAppHelpers.h"
+#include "components/icons/listIcons.h"
+#endif
 #include "fontIds.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/SleepStats.h"
@@ -43,8 +47,10 @@ constexpr int kBottomGap = 36;
 constexpr int kHeatGap = 28;  // around the heat map block
 constexpr int kHeatMaxCell = 22;
 constexpr int kHeatCellGap = 4;
-constexpr int kHeatLabelGap = 6;  // between its label and the grid
-constexpr int kNoteGap = 10;      // above the date note
+constexpr int kHeatLabelGap = 6;       // between its label and the grid
+constexpr int kNoteGap = 10;           // above the date note
+constexpr int16_t kSyncIconSize = 32;  // the wake splash status line
+constexpr int kSyncIconGap = 10;
 
 void drawBoxes(const GfxRenderer& renderer, const FullPage& page, const int margin, const int y, const int boxHeight) {
   const int width = renderer.getScreenWidth();
@@ -87,7 +93,14 @@ int drawBook(const GfxRenderer& renderer, const FullPage& page, const int margin
   y += renderer.getLineHeight(SMALL_FONT_ID) + 4;
   const std::string title = renderer.truncatedText(UI_12_FONT_ID, page.title, width, EpdFontFamily::BOLD);
   renderer.drawText(UI_12_FONT_ID, margin, y, title.c_str(), true, EpdFontFamily::BOLD);
-  y += renderer.getLineHeight(UI_12_FONT_ID) + 8;
+  if (page.author[0] != '\0') {
+    y += renderer.getLineHeight(UI_12_FONT_ID) + 4;
+    const std::string author = renderer.truncatedText(SMALL_FONT_ID, page.author, width);
+    renderer.drawText(SMALL_FONT_ID, margin, y, author.c_str());
+    y += renderer.getLineHeight(SMALL_FONT_ID) + 8;
+  } else {
+    y += renderer.getLineHeight(UI_12_FONT_ID) + 8;
+  }
   if (page.progress < 0) return y;
   renderer.drawRoundedRect(margin, y, width, kBarHeight, kFrame, 4, true);
   const int filled = (width - 2 * kFrame) * page.progress / 100;
@@ -111,10 +124,10 @@ void drawHeat(const GfxRenderer& renderer, const StatsSource::View& view, const 
                 view.days.calendar, view.calendarSeconds, todayCell);
 }
 
-void drawPage(const GfxRenderer& renderer, const FullPage& page, const StatsSource::View& view, const int todayCell) {
+// The page from the top through the date note; returns the y below it.
+int drawFigures(const GfxRenderer& renderer, const FullPage& page, const int margin) {
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
-  const int margin = width / kMarginDivisor;
   const int line12 = renderer.getLineHeight(UI_12_FONT_ID);
   int y = height * kTopRatioPermille / 1000;
 
@@ -134,6 +147,14 @@ void drawPage(const GfxRenderer& renderer, const FullPage& page, const StatsSour
     renderer.drawCenteredText(SMALL_FONT_ID, y + kNoteGap, note.c_str());
     y += kNoteGap + renderer.getLineHeight(SMALL_FONT_ID);
   }
+  return y;
+}
+
+void drawPage(const GfxRenderer& renderer, const FullPage& page, const StatsSource::View& view, const int todayCell) {
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  const int margin = width / kMarginDivisor;
+  int y = drawFigures(renderer, page, margin);
   y += 44;
   y = drawBook(renderer, page, margin, y);
 
@@ -142,33 +163,53 @@ void drawPage(const GfxRenderer& renderer, const FullPage& page, const StatsSour
   renderer.drawCenteredText(SMALL_FONT_ID, sleepingY, tr(STR_SLEEPING));
 }
 
-}  // namespace
+// Work memory of a page: Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and page text.
+struct Work {
+  StatsCache::Summary summary;
+  StatsSource::View view;
+  FullPage page;
+};
 
-bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& cleanScreen) {
-  // Usually reads only the session just flushed; a rebuild reads the whole log.
-  // update() frees its own work memory before the page data is allocated.
+// Updates the cache and loads the summary into new work memory; nullptr, logged, when that fails.
+// Usually reads only the session just flushed; a rebuild reads the whole log.
+// update() frees its own work memory before the page data is allocated.
+std::unique_ptr<Work> openWork() {
   if (StatsCache::update() == StatsCache::UpdateResult::FAILED) {
     LOG_ERR("RSSLP", "Stats cache update failed");
-    return false;
+    return nullptr;
   }
-  // Summary (about 4.5 KB), the StatsSource view (about 0.5 KB) and page text
-  // on the heap: held through the clean refresh, freed before the page refresh.
-  // localStats::load adds about 2 KB for the held sessions, and StatsSource::load
-  // about 1.3 KB, each freed on return; they use no network.
-  struct Work {
-    StatsCache::Summary summary;
-    StatsSource::View view;
-    FullPage page;
-  };
-  const auto work = makeUniqueNoThrow<Work>();
+  // On the heap: localStats::load adds about 2 KB for the held sessions, and
+  // StatsSource::load about 1.3 KB, each freed on return; they use no network.
+  auto work = makeUniqueNoThrow<Work>();
   if (!work) {
     LOG_ERR("RSSLP", "OOM: sleep stats");
-    return false;
+    return nullptr;
   }
   if (!localStats::load(work->summary)) {
     LOG_ERR("RSSLP", "Stats cache load failed");
-    return false;
+    return nullptr;
   }
+  return work;
+}
+
+// Reads the date, loads the StatsSource view, lets fill(work, now, today) fill the page, then applies the
+// StatsSource figures to it. Returns today.
+template <typename Fill>
+int32_t fillWork(Work& work, Fill&& fill) {
+  const localStats::Today now = localStats::today();
+  const int32_t today = now.day;
+  StatsSource::load(work.summary, today, work.view);
+  fill(work, now, today);
+  if (work.view.hasDays) applySleepDays(work.view.days, work.page);
+  return today;
+}
+
+}  // namespace
+
+bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& cleanScreen) {
+  // Held through the clean refresh, freed before the page refresh.
+  const auto work = openWork();
+  if (!work) return false;
 
   std::string title;
   int progress = -1;
@@ -178,18 +219,70 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
     title = book.title.empty() ? book.path.substr(book.path.find_last_of('/') + 1) : book.title;
     progress = loadBookProgress(book.path);
   }
-  const localStats::Today now = localStats::today();
-  const int32_t today = now.day;
-  StatsSource::load(work->summary, today, work->view);
-  SleepStats::fillFullPage(work->summary, datesKnown(now.state), today, title.c_str(), progress, work->page,
-                           dateNote(now.state));
-  if (work->view.hasDays) applySleepDays(work->view.days, work->page);
+  const int32_t today = fillWork(*work, [&](Work& w, const localStats::Today& now, const int32_t day) {
+    SleepStats::fillFullPage(w.summary, datesKnown(now.state), day, title.c_str(), progress, w.page,
+                             dateNote(now.state));
+  });
 
   cleanScreen();
   renderer.clearScreen();
   drawPage(renderer, work->page, work->view, RhythmModel::calendarToday(today));
   return true;
 }
+
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4
+bool loadSyncSplashPage(const std::string& bookPath, FullPage& page) {
+  const auto work = openWork();
+  if (!work) return false;
+
+  std::string title;
+  std::string author;
+  int progress = -1;
+  if (!bookPath.empty()) {
+    for (const RecentBook& book : RECENT_BOOKS.getBooks()) {
+      if (book.path != bookPath) continue;
+      title = book.title;
+      author = book.author;
+      break;
+    }
+    if (title.empty()) title = bookPath.substr(bookPath.find_last_of('/') + 1);
+    progress = loadBookProgress(bookPath);
+  }
+  const SleepStats::SplashBook book{title.c_str(), author.c_str(), progress};
+  fillWork(*work, [&](Work& w, const localStats::Today& now, const int32_t today) {
+    SleepStats::fillSplashPage(w.summary, datesKnown(now.state), today, bookPath.empty() ? nullptr : &book, w.page,
+                               dateNote(now.state));
+  });
+  page = work->page;
+  return true;
+}
+
+void drawSyncSplashPage(GfxRenderer& renderer, const FullPage& page, const char* statusLine) {
+  renderer.clearScreen();
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  const int margin = width / kMarginDivisor;
+  if (page.boxCount > 0) {
+    const int y = drawFigures(renderer, page, margin);
+    if (page.hasBook) drawBook(renderer, page, margin, y + 44);
+  }
+
+  // Sync icon, gap and text, centered together on the bottom line.
+  const char* text = statusLine != nullptr ? statusLine : "";
+  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  const int textY = height - kBottomGap - lineHeight;
+  const std::string line =
+      renderer.truncatedText(UI_12_FONT_ID, text, width - 2 * margin - kSyncIconSize - kSyncIconGap);
+  const int total = kSyncIconSize + kSyncIconGap + renderer.getTextWidth(UI_12_FONT_ID, line.c_str());
+  const int x = (width - total) / 2;
+  namespace fui = freeink::ui;
+  fui::GfxRendererTarget target = makeUiTarget(renderer);
+  target.bitmap(fui::Rect{static_cast<int16_t>(x), static_cast<int16_t>(textY + (lineHeight - kSyncIconSize) / 2),
+                          kSyncIconSize, kSyncIconSize},
+                fui::bitmapFromIcon(icon_refresh_cw_32), fui::BitmapMode::Center);
+  renderer.drawText(UI_12_FONT_ID, x + kSyncIconSize + kSyncIconGap, textY, line.c_str());
+}
+#endif
 
 }  // namespace readingstats
 #endif

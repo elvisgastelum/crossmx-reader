@@ -57,6 +57,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
 | `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
+| `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
 `reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin` and `reading_steps.bin` also have a `.bak`
@@ -118,7 +119,7 @@ without the X4 do not contain the setting.
   the timer, the setting can only change while awake, and the default in memory is on.
 - When the SD card fails at boot, the saved value is unknown. `src/main.cpp` turns the policy off for this power-on and
   saves nothing, so the sleep cuts the power.
-- Setting off is the behavior from before the feature: the battery is cut at sleep, no timer wake, no silent sync, no log
+- Setting off is the behavior from before the feature: the battery is cut at sleep, no timer wake, no silent sync, no "Syncing device" page, no log
   line, the hour is hidden after a sleep, no "~" and no "--:--".
 - Turning it off while sessions wait for a date: they are dated with the first sync of this power-on. When a sync has
   already set the clock, they are published with their own start, which can be some minutes off per hour since that sync.
@@ -127,7 +128,8 @@ without the X4 do not contain the setting.
 
 With the policy on an X4 above 20% keeps its clock through sleep, checks the battery every 3 hours and corrects the
 clock over a saved network (see [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10) and
-[the silent sync](hooks/sleep.md#silent-clock-sync-apc-11)), and the clock log is written
+[the silent sync](hooks/sleep.md#silent-clock-sync-apc-11)), and a wake with a time that is not trusted shows the
+["Syncing device" page](hooks/sleep.md#syncing-device-page-at-wake-apc-13). The clock log is written
 ([power/drift-log.md](power/drift-log.md)). It also changes the trust rule, the clock texts and the dating of held
 sessions. Details of the setting: [hooks/settings.md](hooks/settings.md#keep-clock-during-sleep-apc-12).
 
@@ -411,7 +413,9 @@ before (`test/reading_stats/wake_route`, `sleep_policy`, `clock_log`, `clock_pol
 `test/test_sleep_paths.py`, `test/test_keep_clock_setting.py`). `silent_sync` proves when a silent sync is due, that a crash in one blocks
 Wi-Fi and cannot loop, that `clockSyncRun::run()` scans, stops on a stop request or the time limit, turns the
 radio off before it saves the correction and leaves held sessions held, and that the stop is checked
-within one poll in the scan, the join and the wait.
+within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, its 20 s
+limit, that it dates the held sessions, what a power press and a crash leave behind, and that with the policy off it
+touches neither the SD card nor the radio.
 
 Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
 and how much battery the sleep uses:
@@ -453,3 +457,14 @@ and how much battery the sleep uses:
   Failure signs: a blank panel, an SD card error, a press that is ignored while held.
 - **Battery cut before Wi-Fi.** At 20% or less, off USB, wait for the timer wake. Expected: the power is cut
   and the log shows no join. On USB at the same level the sync runs.
+- **"Syncing device" shows only when needed.** Wake with a time that is not trusted ("~13:00" or "--:--") and a saved
+  network in range. Expected: the page shows once and the clock becomes "13:00". Sleep and wake again: no page. Failure
+  signs: the page with "13:00", at every wake, on an X3, with the setting off or with no saved network.
+- **"Syncing device" ends by itself.** Do it again with the network out of range, then with a network that has no
+  internet. Expected: "Sync failed" within about 20 s, then the book opens on the same page; no new page for 3 hours.
+- **Restart after "Syncing device".** Expected: the page changes to the book or Home with no loading popup and no white
+  page in between. Buttons, free memory and the Bluetooth page turner then work as usual.
+- **Crash or battery pull during "Syncing device".** Reset the device, and in another run pull the battery, while the
+  page shows, then start it. Expected: the book opens without the page and without Wi-Fi, and the device does not go
+  back to sleep. Failure signs: the page again at that start, a crash screen, a loop.
+- **Power during "Syncing device".** Hold power. Expected: the device sleeps, and the next wake opens the book.

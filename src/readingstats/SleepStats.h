@@ -110,6 +110,7 @@ struct FullPage {
   static constexpr size_t kTextBytes = 64;
   static constexpr size_t kValueBytes = 24;
   static constexpr size_t kMaxBoxes = 3;
+  static constexpr size_t kAuthorBytes = 96;
 
   struct Box {
     char value[kValueBytes] = {};
@@ -126,7 +127,8 @@ struct FullPage {
   // Current book; without one the page shows STR_RS_SLEEP_NO_BOOK.
   bool hasBook = false;
   char title[SessionLogReader::MAX_TITLE_BYTES + 1] = {};
-  int8_t progress = -1;  // 0-99, or -1 when unknown
+  char author[kAuthorBytes] = {};  // only on the wake splash; empty on the sleep page
+  int8_t progress = -1;            // 0-100 (100 only on the wake splash), or -1 when unknown
   char progressText[kValueBytes] = {};
   // One line for an estimated or unknown date; a translation, nullptr for none.
   const char* note = nullptr;
@@ -139,6 +141,18 @@ struct FullPage {
 // in progress. note: readingstats::dateNote(), kept in page.note.
 void fillFullPage(const StatsCache::Summary& summary, bool hasClockChip, int32_t today, const char* bookTitle,
                   int bookProgress, FullPage& page, const char* note = nullptr);
+
+// The book of the wake splash; progress 0-100, or -1 when unknown.
+struct SplashBook {
+  const char* title;
+  const char* author;
+  int progress;
+};
+
+// The page of the wake splash: the figures of the Full page and the book about to open, a finished one too.
+// book: nullptr when waking to Home, which leaves the book part out.
+void fillSplashPage(const StatsCache::Summary& summary, bool datesKnown, int32_t today, const SplashBook* book,
+                    FullPage& page, const char* note = nullptr);
 
 }  // namespace readingstats::SleepStats
 #endif

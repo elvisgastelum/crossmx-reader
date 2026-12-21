@@ -4,6 +4,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Utf8.h>
 
 #include <cstdio>
 #include <cstring>
@@ -82,6 +83,19 @@ void longDate(char* out, const size_t size, const int32_t day) {
   }
 }
 
+// Title and progress of the current book; the caller has decided there is one.
+void setBook(FullPage& page, const char* title, const int progress) {
+  page.hasBook = true;
+  snprintf(page.title, sizeof(page.title), "%s", title);
+  page.progress = static_cast<int8_t>(progress < 0 ? -1 : progress);
+  if (page.progress >= 0) snprintf(page.progressText, sizeof(page.progressText), "%d%%", page.progress);
+}
+
+// Cuts a string that snprintf shortened inside a UTF-8 character back to the last whole one.
+void trimToCharacter(char* text, const size_t length) {
+  text[utf8SafeTruncateBuffer(text, static_cast<int>(length))] = '\0';
+}
+
 }  // namespace
 
 void fillFullPage(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today,
@@ -113,11 +127,18 @@ void fillFullPage(const StatsCache::Summary& summary, const bool hasClockChip, c
            static_cast<unsigned>(summary.totals().booksFinished));
   page.boxes[page.boxCount++].label = tr(STR_RS_BOOKS_FINISHED);
 
-  page.hasBook = bookTitle != nullptr && bookTitle[0] != '\0' && bookProgress < 100;
-  if (page.hasBook) {
-    snprintf(page.title, sizeof(page.title), "%s", bookTitle);
-    page.progress = static_cast<int8_t>(bookProgress < 0 ? -1 : bookProgress);
-    if (page.progress >= 0) snprintf(page.progressText, sizeof(page.progressText), "%d%%", page.progress);
+  if (bookTitle != nullptr && bookTitle[0] != '\0' && bookProgress < 100) setBook(page, bookTitle, bookProgress);
+}
+
+void fillSplashPage(const StatsCache::Summary& summary, const bool datesKnown, const int32_t today,
+                    const SplashBook* book, FullPage& page, const char* note) {
+  fillFullPage(summary, datesKnown, today, nullptr, -1, page, note);
+  if (book == nullptr || book->title == nullptr || book->title[0] == '\0') return;
+  setBook(page, book->title, book->progress > 100 ? 100 : book->progress);
+  trimToCharacter(page.title, strnlen(page.title, sizeof(page.title)));
+  if (book->author != nullptr) {
+    snprintf(page.author, sizeof(page.author), "%s", book->author);
+    trimToCharacter(page.author, strnlen(page.author, sizeof(page.author)));
   }
 }
 

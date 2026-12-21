@@ -5,9 +5,10 @@
 #include <cstdint>
 
 #include "network/WifiJoin.h"
+#include "readingstats/time/NetworkTime.h"
 
 // One clock correction over a saved Wi-Fi network: no screen, book, session, dating, upload or plugin event. The
-// caller needs the SD card mounted. A silent wake and, later, a normal wake use it.
+// caller needs the SD card mounted. A silent wake and the "Syncing device" page of a normal wake use it.
 namespace clockSyncRun {
 
 enum class Result : uint8_t {
@@ -21,7 +22,8 @@ enum class Result : uint8_t {
 
 struct Options {
   const char* logTag;
-  uint32_t limitMs;  // for the whole run without the radio stop; 0 = none
+  uint32_t limitMs;                            // for the whole run without the radio stop; 0 = none
+  uint32_t timeWaitMs = networkTime::WAIT_MS;  // for the network time after the join
   wifiJoin::StopFn stop = nullptr;
   void* stopContext = nullptr;
 };
