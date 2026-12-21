@@ -8,7 +8,10 @@
 namespace deviceTime {
 
 bool forSystemClockBatch(int64_t& out) {
-  out = timeSource::snapshot().trusted ? timeState::rawTime() : 0;
+  // The record first: a step landing between the two reads must not pass off a pre-step time as trusted.
+  const timeSource::Snapshot snapshot = timeSource::snapshot();
+  const int64_t raw = timeState::rawTime();
+  out = snapshot.trustedAt(raw) ? raw : 0;
   return true;
 }
 

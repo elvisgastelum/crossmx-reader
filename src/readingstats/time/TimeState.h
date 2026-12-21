@@ -7,17 +7,21 @@
 // The one place the fork reads what is known about the time: later stories (session stamps, stats, screens,
 // upload, the clock) ask here and never read halClock, trustedtime or time() themselves.
 //
-//  - Trusted: SNTP has set the clock since power-on, or the clock chip holds a plausible date.
-//    A plausible chip date counts even when trustedtime::adopt() vetoed the chip at boot (it read more than a
-//    year ahead of the floor): trust here means "a date source exists", not "time() came from the chip".
-//  - Estimated: no network time and no chip date yet, but the floor restored at boot gives time() a last-known
-//    time plus uptime. Dates from it can be off by the days the device sat powered off or drifted.
+//  - Trusted: the last sync is less than clockPolicy::TRUST_S (6 hours) old, or the clock chip holds a
+//    plausible date. A plausible chip date counts even when trustedtime::adopt() vetoed the chip at boot (it read
+//    more than a year ahead of the floor): trust here means "a date source exists", not "time() came from the chip".
+//  - Drifting: SNTP set the clock this power-on, the clock kept running in sleep, and the last sync is 6 hours old
+//    or more. time() is still a date, but it may have drifted.
+//  - Estimated: the clock was cut and runs from the saved time, or it was set by hand. Dates from it can be off by
+//    the days the device sat powered off or drifted.
 //  - Never synced: no floor and no SNTP. time() counts from near 0 and is not a date.
-// A manual clock setting (manualClock) is a known time too: it makes the state Estimated, or Trusted when a chip
-// holds a date, and knownNow is the manual time, not raw time(). Network time wins over it: a step voids it.
+// With the policy off (clockPolicy::keepsClock() false) a sync stays trusted for the whole power-on and Drifting
+// never occurs; a manual time over a chip stays Trusted.
+// A manual clock setting (manualClock) is a known time too: knownNow is the manual time, not raw time(). Network
+// time wins over it while it is trusted: a step voids it.
 namespace timeState {
 
-enum class State : uint8_t { Trusted, Estimated, NeverSynced };
+enum class State : uint8_t { Trusted, Drifting, Estimated, NeverSynced };
 
 struct Info {
   State state;
@@ -29,12 +33,14 @@ struct Info {
 
 // What the state depends on, so the rules can be tested without a clock.
 struct Inputs {
-  bool sntpThisPowerOn;  // timeSource::snapshot().trusted
-  bool chipPlausible;    // the clock chip holds a date inside the supported window
-  bool floorKnown;       // trustedtime::trustedNow() != 0
-  int64_t rawNow;        // time()
-  bool manualActive;     // a manual clock offset is in effect
-  int64_t manualNow;     // the manual UTC now, when manualActive
+  bool sntpThisPowerOn;     // timeSource::snapshot().synced
+  bool chipPlausible;       // the clock chip holds a date inside the supported window
+  bool floorKnown;          // trustedtime::trustedNow() != 0
+  int64_t rawNow;           // time()
+  bool manualActive;        // a manual clock offset is in effect
+  int64_t manualNow;        // the manual UTC now, when manualActive
+  int64_t lastSync = 0;     // network time of the latest SNTP step
+  bool keepsClock = false;  // clockPolicy::keepsClock()
 };
 
 Info classify(const Inputs& in);

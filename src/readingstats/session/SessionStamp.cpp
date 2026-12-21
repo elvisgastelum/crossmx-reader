@@ -34,7 +34,7 @@ Stamp stampFrom(const Inputs& in) {
   }
   // Never 0 or negative: the held store takes a start above 0, and a session needs one to count.
   stamp.epoch = std::max<int64_t>(in.rawNow, 1);
-  stamp.tag.trusted = in.hasStep;
+  stamp.tag.trusted = in.syncTrusted;
   return stamp;
 }
 
@@ -54,7 +54,7 @@ Stamp take() {
     in.chipPlausible = timeState::chipDate(in.chipEpoch);
     in.rawNow = timeState::rawTime();
     const timeSource::Snapshot after = timeSource::snapshot();
-    in.hasStep = before.hasStep;
+    in.syncTrusted = before.trustedAt(in.rawNow);
     in.span = before.span;
     in.generation = before.generation;
     consistent = !after.stepping && before.generation == after.generation;

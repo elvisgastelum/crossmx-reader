@@ -67,10 +67,11 @@ already (stamped from raw `time()` after an SNTP step, or dated from the step be
 was logged), so `deviceTime::forSystemClockBatch` (`src/readingstats/time/DeviceTime.{h,cpp}`,
 registered at boot with `readingSessionLog::setRawDeviceTime`) decides:
 
-- In a span where SNTP has set the clock (`timeSource::snapshot().trusted`): raw `time()`,
+- While the system clock is trusted network time (`timeSource::Snapshot::trustedAt`): raw `time()`,
   with no floor and no manual offset. The floor can sit ahead of real time, and the server
   would move the dated batch back again by that amount.
-- Before a step this power-on: no `device_time` at all. The floor or an estimated clock
+- Before a step this power-on, or 6 hours after the last one with the clock policy on: no
+  `device_time` at all. The floor or an estimated clock
   is not something the dated sessions can be compared with. (An older server, or this
   firmware without the flag, treats a missing field as "no reading", as it does for a clock
   that was never set.)
