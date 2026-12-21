@@ -60,6 +60,7 @@
 #include "activities/boot_sleep/SleepActivity.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/dating/UploadDating.h"
+#include "readingstats/power/ClockLog.h"
 #include "readingstats/power/ClockSleep.h"
 #include "readingstats/power/WakeRoute.h"
 #include "readingstats/session/SessionEvent.h"
@@ -555,7 +556,8 @@ static bool holdSleepWhileUsbPowered() {
 static void sleepNow(const bool wakeOnHeldButton, [[maybe_unused]] const bool panelAwake) {
   HalPowerManager::ClockSleep clock;
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  clock = clockSleep::plan();
+  const bleturner::Status bluetooth = bleturner::status();
+  clock = clockSleep::plan(!bluetooth.running && !bluetooth.starting && !bluetooth.stopping);
   if (clock.keepClock && panelAwake) {
     // The panel keeps its power, so it needs its own sleep command. No refresh: the picture stays.
     display.begin(true);
@@ -832,6 +834,7 @@ void setup() {
   if (!clockPolicy::keepsClock()) trustedtime::init();
   // After the floor restore, before SNTP can run: a power-on starts a new span and clears the SNTP step record.
   timeSource::begin(clockLost);
+  if (clockPolicy::keepsClock()) clockLog::wake();
   manualClock::begin();                           // load the NVS record here so the render task never opens NVS
   dating::setPublished(sessionEvent::emitDated);  // a dated session queues its reader.session event
   readingSessionLog::setRawDeviceTime(deviceTime::forSystemClockBatch);  // upload device_time from raw time()

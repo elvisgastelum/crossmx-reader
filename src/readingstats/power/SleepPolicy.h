@@ -5,7 +5,7 @@
 #include <cstdint>
 
 // Pure decision for sleep: keep the clock running through sleep or cut the power as today, for how long, and
-// whether the silent sync at a timer wake may start the radio. It reads nothing and nothing calls it yet.
+// whether the silent sync at a timer wake may start the radio. It reads nothing; ClockSleep.h collects the inputs.
 namespace sleepPolicy {
 
 enum class Board : uint8_t { Unsure, X4, Other };  // Unsure: detection fell back to a default. Other: the X3 included.

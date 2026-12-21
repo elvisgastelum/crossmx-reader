@@ -322,7 +322,7 @@ uint8_t interpolatePercent(const int32_t mv) {
 }
 }  // namespace
 
-bool HalPowerManager::readBatteryLevel(uint8_t& percent) const {
+bool HalPowerManager::readBatteryLevel(uint8_t& percent, uint16_t* const millivolts) const {
   const BatteryMonitor battery;
   std::array<uint16_t, 5> samples{};
   for (auto& sample : samples) sample = battery.readMillivolts();
@@ -330,6 +330,7 @@ bool HalPowerManager::readBatteryLevel(uint8_t& percent) const {
   const uint16_t median = samples[samples.size() / 2];
   if (median == 0) return false;
   percent = interpolatePercent(median);
+  if (millivolts != nullptr) *millivolts = median;
   return true;
 }
 

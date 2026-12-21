@@ -227,6 +227,11 @@ hook.
 | `HalClock::setUtc()` added | `lib/hal/HalClock.h`, `lib/hal/HalClock.cpp` | Writes the RTC chip with no blocking NTP wait. |
 | `trustedtime::init()` option | `lib/TrustedTime/TrustedTime.h`, `lib/TrustedTime/TrustedTime.cpp` | Off by default. With it, the floor is restored into the clock only when the clock was lost, and `init()` returns true then. |
 | `HalPowerManager::readBatteryLevel()` added | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | Reads the battery level in 1% steps; the level shown on screen is unchanged. |
+| Shared Wi-Fi join | `src/network/WifiJoin.h`, `src/network/WifiJoin.cpp`, used by `src/main.cpp` and `src/activities/network/WifiSelectionActivity.cpp` | One stoppable join of a saved network replaces the copies in the callers. |
+| No random SNTP delay | `platformio.ini` | `CONFIG_LWIP_SNTP_STARTUP_DELAY=n` in the C3 envs: the first time request goes out at once. |
+| Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `startDeepSleep()` takes a `ClockSleep`. Its default is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. |
+| Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`. No timer is armed unless `src/` asks, and `begin()` works as upstream. |
+| One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
 
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
 The pinned framework returns `COMPLETED` once and then sets the status back to
@@ -248,8 +253,8 @@ Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
 floor into the clock only when the clock was lost (`time()` is before 2025), and
 returns true then, so the caller can start a new time span. A running clock below
 the floor is left alone: it ran fast and a sync set it back. Without a valid
-saved floor it returns false. `init()` works as upstream. `main.cpp` does not pass
-the option yet.
+saved floor it returns false. `init()` works as upstream. `main.cpp` passes
+the option only when the clock policy is on.
 
 Test: `test/reading_stats/trustedtime_sync/` and `test/reading_stats/time_step/`.
 
@@ -282,3 +287,13 @@ the standard cell, such as the X4. An SDK bump that changes the curve fails the 
 check the 3740 mV starting point then.
 
 Test: `test/reading_stats/battery_level/`.
+
+### Sleep that keeps the clock
+
+`lib/hal` cannot see the reading statistics flag, so this code is always
+compiled. `src/` asks for it only with the clock policy on, and the HAL honors it
+only on a confirmed X4. The pins, the wake and the reasons are in
+[hooks/sleep.md](../src/readingstats/hooks/sleep.md#sleep-with-the-clock-running-apc-10).
+
+Test: `test/reading_stats/wake_route/`, which also pins the calls of the upstream
+battery cut, and `test/test_sleep_paths.py`.

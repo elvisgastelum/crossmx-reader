@@ -109,10 +109,11 @@ own RTC blocks with their own magic words, so the span record and its magic stay
 
 **Test build flag.** `CROSSMX_KEEP_CLOCK_TEST` turns the policy on. It is off in every build of the repository.
 To try it, add `-DCROSSMX_KEEP_CLOCK_TEST=1` to `build_src_flags` of an env in your personal
-`platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). For now it
-only changes the trust rule, the clock texts and the dating of held sessions: `main.cpp` does not yet pass the policy to
-`trustedtime::init()`, and the battery is still cut in sleep on an X4. The flag will be removed when the setting
-exists.
+`platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). With it an X4
+above 20% keeps its clock through sleep and checks the battery every 3 hours (see
+[hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10)), and the clock log is written
+([power/drift-log.md](power/drift-log.md)). It also changes the trust rule, the clock texts and the dating of held
+sessions. The flag will be removed when the setting exists.
 
 ## Manual clock (IRS-18)
 
@@ -187,7 +188,7 @@ the generator drops a key used only under a disabled `#if`, but it reads
 `build_flags` only, and the fork sets `CROSSMX_READING_STATS` in
 `build_src_flags`, so a `#if` on the flag counts as unknown and keeps the key. This cost is accepted. The flag-off size check
 allows it: the flag-off `firmware.bin` may be larger than upstream by the
-recorded string bytes plus 512 B, that is 14,194 + 512 = 14,706 B. The figures
+recorded string bytes plus 512 B. The figures
 are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 [docs/fork-upstream.md](../../docs/fork-upstream.md#size-check-rule).
 
@@ -383,10 +384,32 @@ one.
 
 ### Keep clock during sleep
 
-X4 only. The level, the policy (`power/SleepPolicy.h`) and the clock log (`power/drift-log.md`) exist,
-but no sleep path uses them yet, so the battery check starts to apply with the story that connects them.
-The Wi-Fi join check applies now.
+X4 only, in a build with `CROSSMX_KEEP_CLOCK_TEST` (see "Test build flag" above). How it works:
+[hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10). Lines of the clock log:
+[power/drift-log.md](power/drift-log.md). Flash used by strings: [hooks/i18n.md](hooks/i18n.md).
 
+Host tests prove the rules: when the battery is cut, the timer, which boards keep the clock, the order
+of the pin calls, that a timer wake skips the panel probe and starts no settings, activity, book, session
+or plugin event, which log lines are written, and that with the policy off the pin calls are those of
+before (`test/reading_stats/wake_route`, `sleep_policy`, `clock_log`, `test/test_sleep_paths.py`).
+
+Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
+and how much battery the sleep uses:
+
+- **GPIO13 latch.** On battery above 20%, sleep, wait past one timer wake (3 hours), then wake with
+  power. Repeat with USB plugged in and unplugged during the sleep. Expected: the device wakes with the
+  right time each time. Failure signs: a cold boot, "--:--", a reset at the wake.
+- **Panel on a timer wake.** Leave it asleep past a timer wake. Expected: the sleep picture does not change or
+  fade. Hold power around a timer wake (the serial log shows the wake), so the timer wake becomes a normal boot: the
+  first screen draws correctly. Do the same after a power press that was too short.
+- **SD write at wake.** After a night, open the clock log (its files are named in
+  [power/drift-log.md](power/drift-log.md)). Expected: one `wake` and one
+  `sleep` line about every 3 hours, and all books and settings intact. Failure signs: missing or broken
+  lines, an SD card error at the next boot.
+- **A night above 20%.** Expected: the clock shows "13:00" or "~13:00", not "--:--", and the log shows how
+  much battery the night used.
+- **20% or less.** Expected: on battery the power is cut and the next start shows "--:--". On USB, unplugging
+  cuts the power.
 - **Real battery level.** Measure the cell with a multimeter near full, near half and near 3.74 V.
   Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
   smaller than 10%, and USB plugged in and unplugged is each seen correctly. Failure signs: a level of

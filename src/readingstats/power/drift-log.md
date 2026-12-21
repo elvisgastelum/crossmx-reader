@@ -2,9 +2,10 @@
 
 The clock log records how far the X4 clock drifts and how fast the battery
 drains in sleep. It is the data for a later automatic drift correction, which
-does not exist yet. Nothing writes the log yet; the sleep path will.
+does not exist yet. It is written only on an X4 with the clock policy on.
 
-Code: `power/DriftLog.h` and `power/DriftLog.cpp`.
+Code: `power/DriftLog.h` (the format and the file) and `power/ClockLog.h` (which
+lines a sleep and a wake add).
 
 ## Files
 
@@ -31,7 +32,7 @@ valid JSON. A power cut can leave one unfinished line at the end.
 ```json
 {"v":1,"ev":"sleep","dev":1797512400,"since_h":0,"bat":67,"mv":3850,"temp":31.4,"cal":3600000,"fw":"1.2.3"}
 {"v":1,"ev":"wake","dev":1797516000,"since_h":1,"bat":66,"mv":3846,"temp":24.1,"cal":3590000,"bat_used":1,"bat_h":1,"fw":"1.2.3"}
-{"v":1,"ev":"sync","dev":1797516000,"since_h":1,"real":1797516180,"drift_s":180,"drift_min_h":3,"bat":66,"mv":3846,"temp":24.3,"cal":3590000,"fw":"1.2.3"}
+{"v":1,"ev":"sync","dev":1797516000,"since_h":1,"real":1797516180,"drift_s":180,"drift_min_h":3,"fw":"1.2.3"}
 ```
 
 These lines say: the last sync and sleep were at 13:00 with 67%, the wake was
@@ -47,10 +48,10 @@ per hour, and the sleep used 1% per hour.
 | `real` | sync | Real time from the network. |
 | `drift_s` | sync | Real minus device time, in seconds. Positive means the device clock is slow. Missing at the first sync, because there was no right time to drift from. |
 | `drift_min_h` | sync | Drift in minutes per hour since the last sync. |
-| `bat` | all | Battery level, %. |
-| `mv` | all | Battery voltage, millivolts. |
-| `temp` | all | Chip temperature, °C. |
-| `cal` | all | Slow-clock calibration value of the chip. The `sleep` line has it at sleep, the `wake` line at wake. |
+| `bat` | sleep, wake | Battery level, %. |
+| `mv` | sleep, wake | Battery voltage, millivolts. |
+| `temp` | sleep, wake | Chip temperature, °C. |
+| `cal` | sleep, wake | Slow-clock calibration value of the chip. The `sleep` line has it at sleep, the `wake` line at wake. |
 | `bat_used` | wake | % used in the sleep that just ended. Negative when the battery charged. |
 | `bat_h` | wake | `bat_used` per hour of sleep. |
 | `fw` | all | Firmware version, at most 95 characters. |
@@ -60,9 +61,18 @@ because the battery moves in whole percents.
 
 ## How it is written
 
-The lines of one wake are collected and written in one SD write. The write
-happens only while Wi-Fi is off. Lines that are not written yet must survive a
-restart of the device, because a Wi-Fi screen can restart it with Wi-Fi still on.
+The lines of one wake are written together when the next sleep starts, before
+the battery can be cut: the wake, every sync made while awake, and the sleep. It
+is one SD write, or more when there are over 4 lines. A timer wake every 3 hours
+adds one `wake` and one `sleep` line.
+
+The write happens only while Wi-Fi and Bluetooth are off. Lines not written yet
+stay in RTC memory, which survives a restart: a Wi-Fi screen can restart the
+device. A power loss drops them. When 4 lines wait and cannot be written, new
+ones are lost.
+
+The syncs come from the corrections that `time/StepLog.h` keeps, so every
+successful sync gets its line, whatever screen started it.
 
 ## Copy the log
 

@@ -31,7 +31,7 @@ calls = [
 assert calls == ["main.cpp"], calls
 in_order(
     function("static void sleepNow("),
-    "clock = clockSleep::plan();",
+    "clock = clockSleep::plan(!bluetooth.running && !bluetooth.starting && !bluetooth.stopping);",
     "display.deepSleep();",
     "Storage.prepareForDeepSleep();",
     "powerManager.startDeepSleep(gpio, wakeOnHeldButton, clock);",
@@ -62,5 +62,6 @@ in_order(
     "trustedtime::adopt(",
     "if (!clockPolicy::keepsClock()) trustedtime::init();",
     "timeSource::begin(clockLost);",
+    "if (clockPolicy::keepsClock()) clockLog::wake();",
 )
 print("sleep paths OK")

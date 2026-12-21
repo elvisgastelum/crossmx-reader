@@ -8,6 +8,7 @@
 #include <TrustedTime.h>
 #include <esp_attr.h>
 
+#include "ClockLog.h"
 #include "SleepPolicy.h"
 #include "WakeRoute.h"
 #include "readingstats/time/ClockPolicy.h"
@@ -25,27 +26,29 @@ sleepPolicy::Board board() {
   return gpio.isXteinkDevice() && gpio.deviceIsX4() ? sleepPolicy::Board::Unsure : sleepPolicy::Board::Other;
 }
 
-sleepPolicy::Battery readBattery() {
+// Keeps the voltage of the last good reading for the clock log.
+sleepPolicy::Battery readBattery(uint16_t& millivolts) {
   sleepPolicy::Battery battery;
-  battery.known = powerManager.readBatteryLevel(battery.percent);
+  battery.known = powerManager.readBatteryLevel(battery.percent, &millivolts);
   return battery;
 }
 }  // namespace
 
-HalPowerManager::ClockSleep clockSleep::plan() {
+HalPowerManager::ClockSleep clockSleep::plan(const bool bluetoothOff) {
   if (!clockPolicy::keepsClock()) return {};
 
   // No silent sync exists yet, so savedWifi and secondsSinceSyncAttempt keep their defaults: a check every 3 hours.
   sleepPolicy::Inputs in;
+  uint16_t millivolts = 0;
   in.keepClockSetting = true;
   in.board = board();
   if (in.board == sleepPolicy::Board::X4) {
     in.usbPower = gpio.isUsbConnected();
     in.wasLow = lastBattery == BATTERY_LOW;
-    in.battery = readBattery();
+    in.battery = readBattery(millivolts);
     if (sleepPolicy::needsSecondReading(in.battery)) {
       delay(SECOND_READING_DELAY_MS);
-      in.radioOff = readBattery();
+      in.radioOff = readBattery(millivolts);
     }
   }
   const sleepPolicy::Decision decision = sleepPolicy::decide(in);
@@ -54,6 +57,14 @@ HalPowerManager::ClockSleep clockSleep::plan() {
           in.battery.known ? in.battery.percent : -1, in.usbPower, decision.keepClock, decision.holdLatch,
           static_cast<unsigned long>(decision.timerSeconds));
 
+  if (in.board == sleepPolicy::Board::X4) {
+    const sleepPolicy::Battery& last = in.radioOff.known ? in.radioOff : in.battery;
+    driftLog::Reading reading;
+    reading.batteryKnown = last.known;
+    reading.percent = last.percent;
+    reading.millivolts = millivolts;
+    clockLog::sleep(reading, bluetoothOff);
+  }
   // Without the latch the power goes now, or when USB is unplugged.
   if (!decision.holdLatch) trustedtime::note();
   return {decision.keepClock, decision.holdLatch, decision.timerSeconds};
