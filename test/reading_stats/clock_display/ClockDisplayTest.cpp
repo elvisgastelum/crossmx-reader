@@ -65,6 +65,11 @@ TEST(ClockDisplayPredicateTest, NoChipShowsTheDateWhileTrustedOrEstimated) {
   EXPECT_FALSE(clockDisplay::shouldShowDate(false, State::NeverSynced));
 }
 
+TEST(ClockDisplayPredicateTest, NoChipShowsTheHourAndTheDateWhileDrifting) {
+  EXPECT_TRUE(clockDisplay::shouldShowTime(false, timeState::Info{State::Drifting, 1}));
+  EXPECT_TRUE(clockDisplay::shouldShowDate(false, State::Drifting));
+}
+
 TEST(ClockDisplayPredicateTest, ChipBoardIsShownInEveryState) {
   for (const State state : {State::Trusted, State::Estimated, State::NeverSynced}) {
     EXPECT_TRUE(clockDisplay::shouldShowTime(true, timeState::Info{state, 0}));

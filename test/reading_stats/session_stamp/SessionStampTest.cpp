@@ -16,8 +16,11 @@
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/held/HeldSessions.h"
 #include "readingstats/session/SessionStamp.h"
+#include "readingstats/time/ClockPolicy.h"
+#include "readingstats/time/DeviceTime.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
+#include "readingstats/time/TimeState.h"
 #include "sync/ReadingSessionLog.h"
 
 namespace {
@@ -40,6 +43,7 @@ class SessionStampTest : public ::testing::Test {
     fake::chipNow = 0;
     fake_nvs::clearKeyed();
     manualClock::detail::reset();
+    fake::keepsClock = false;
     fake::now = FLOOR;
     fake::rawTime = FLOOR;
     timeSource::detail::rtc = timeSource::Record{};
@@ -78,6 +82,30 @@ class SessionStampTest : public ::testing::Test {
     facts.title = &TITLE;
     facts.path = &PATH;
     return facts;
+  }
+
+  void TearDown() override { fake::keepsClock = false; }
+
+  // What a new session, the stamp and the upload device time say `afterSync` seconds after a sync at TRUE0.
+  struct Seen {
+    timeState::State state;
+    bool stampTrusted;
+    sessionStamp::Disposition disposition;
+    int64_t deviceTime;
+    int64_t raw;
+  };
+  static Seen seenAfterSync(const int64_t afterSync) {
+    const int64_t raw = TRUE0 + afterSync;
+    fake::now = raw;
+    fake::rawTime = raw;
+    Seen seen{};
+    seen.state = timeState::now().state;
+    seen.stampTrusted = sessionStamp::take().tag.trusted;
+    const ReaderSession session = readFor(raw);
+    seen.disposition = sessionStamp::flushSession(factsOf(session));
+    deviceTime::forSystemClockBatch(seen.deviceTime);
+    seen.raw = fake::rawTime;  // the clock at the flush
+    return seen;
   }
 
   uint32_t span = 0;
@@ -125,7 +153,7 @@ TEST_F(SessionStampTest, WithoutAChipTheRawClockIsStampedAndNeverZero) {
   EXPECT_EQ(sessionStamp::stampFrom(in).epoch, 1);
 
   in.rawNow = TRUE0 + 10;
-  in.hasStep = true;
+  in.syncTrusted = true;
   in.generation = 1;
   stamp = sessionStamp::stampFrom(in);
   EXPECT_EQ(stamp.epoch, TRUE0 + 10);
@@ -437,4 +465,34 @@ TEST_F(SessionStampTest, AHeldSessionWithoutAnOffsetHasNoManualStart) {
         return true;
       },
       nullptr);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOnTheStateTheStampTheRouteAndTheDeviceTimeAllTurnAtSixHours) {
+  fake::keepsClock = true;
+  timeSource::recordStep(FLOOR + 1, TRUE0);
+
+  const Seen inside = seenAfterSync(5 * 3600 + 59 * 60);
+  EXPECT_EQ(inside.state, timeState::State::Trusted);
+  EXPECT_TRUE(inside.stampTrusted);
+  EXPECT_EQ(inside.disposition, sessionStamp::Disposition::APPEND);
+  EXPECT_EQ(inside.deviceTime, inside.raw);
+  EXPECT_EQ(heldSessions::count(), 0u);
+
+  const Seen outside = seenAfterSync(6 * 3600 + 60);
+  EXPECT_EQ(outside.state, timeState::State::Drifting);
+  EXPECT_FALSE(outside.stampTrusted);
+  EXPECT_EQ(outside.disposition, sessionStamp::Disposition::HELD);
+  EXPECT_EQ(outside.deviceTime, 0);
+  EXPECT_EQ(heldSessions::count(), 1u);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOffEverythingStaysAsInsideTheSixHours) {
+  timeSource::recordStep(FLOOR + 1, TRUE0);
+
+  const Seen later = seenAfterSync(6 * 3600 + 60);
+  EXPECT_EQ(later.state, timeState::State::Trusted);
+  EXPECT_TRUE(later.stampTrusted);
+  EXPECT_EQ(later.disposition, sessionStamp::Disposition::APPEND);
+  EXPECT_EQ(later.deviceTime, later.raw);
+  EXPECT_EQ(heldSessions::count(), 0u);
 }

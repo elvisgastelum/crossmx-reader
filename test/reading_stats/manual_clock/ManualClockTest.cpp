@@ -13,6 +13,7 @@
 #include "LocalStats.h"
 #include "StatsMath.h"
 #include "readingstats/ClockDisplay.h"
+#include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "readingstats/time/TimeState.h"
@@ -46,6 +47,7 @@ class ManualClockTest : public ::testing::Test {
     setenv("TZ", "UTC0", 1);
     tzset();
     timeSource::recordStep(0, 0);  // ends a step an earlier test left under way; the power loss clears the rest
+    fake::keepsClock = false;
     powerLoss();
     manualClock::detail::reset();
   }
@@ -71,6 +73,8 @@ class ManualClockTest : public ::testing::Test {
     fake::rawTime = after;
     timeSource::recordStep(before, after);
   }
+
+  void TearDown() override { fake::keepsClock = false; }
 
   static manualClock::CheckResult lastCheck() {
     manualClock::CheckResult result{};
@@ -590,4 +594,85 @@ TEST_F(ManualClockTest, TheChipIsOffLimitsFromTheSetUntilChipWrittenAndNeverWrit
 
   manualClock::chipWritten();
   EXPECT_TRUE(manualClock::chipSyncAllowed());
+}
+
+// The clock keeps running in sleep (clockPolicy::keepsClock): a sync is trusted for clockPolicy::TRUST_S only.
+TEST_F(ManualClockTest, WithThePolicyOnASetIsRefusedUnderSixHoursAfterASyncAndAcceptedOverIt) {
+  fake::keepsClock = true;
+  step(500, JAN_15_2027_0800_UTC);
+  fake::rawTime = JAN_15_2027_0800_UTC + 5 * HOUR + 59 * 60;
+  EXPECT_EQ(store(JAN_15_2027_0800_UTC), Set::REJECTED);
+  int64_t now;
+  EXPECT_FALSE(manualClock::now(now));
+
+  const int64_t later = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  fake::rawTime = later;
+  fake::now = later;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(later + 1200, generation), Set::SET);
+
+  const timeState::Info info = timeState::now();
+  EXPECT_EQ(info.state, State::Estimated);
+  EXPECT_TRUE(info.manual);
+  EXPECT_EQ(info.knownNow, later + 1200);
+  timeSource::Manual manual;
+  ASSERT_TRUE(timeSource::manualOfSpan(manual));
+  EXPECT_EQ(manual.stepGeneration, timeSource::snapshot().generation);
+}
+
+TEST_F(ManualClockTest, WithThePolicyOnASetAfterASyncIsCheckedOnlyAgainstANewStep) {
+  fake::keepsClock = true;
+  step(500, JAN_15_2027_0800_UTC);
+  const int64_t later = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  fake::rawTime = later;
+  fake::now = later;
+  ASSERT_EQ(store(later + 1200), Set::SET);
+
+  manualClock::Due due{};
+  EXPECT_TRUE(manualClock::checkPending());
+  EXPECT_FALSE(manualClock::checkDue(due));  // the only step so far came before the set
+
+  step(later, later + 30);
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::UNCHECKED);
+  EXPECT_EQ(due.diff, 0);
+  EXPECT_EQ(due.networkNow, later + 30);
+
+  manualClock::finishCheck(due);
+  int64_t now;
+  EXPECT_FALSE(manualClock::now(now));
+  EXPECT_FALSE(manualClock::checkPending());
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::UNCHECKED);
+  EXPECT_EQ(timeState::now().state, State::Trusted);
+}
+
+TEST_F(ManualClockTest, WithThePolicyOnAChipBoardAcceptsASetOnceTheSyncIsStaleAndChecksItAfterANewStep) {
+  fake::keepsClock = true;
+  chipBoard(JAN_15_2027_0800_UTC);
+  step(JAN_15_2027_0800_UTC - 100, JAN_15_2027_0800_UTC);
+  const int64_t later = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  fake::rawTime = later;
+  fake::now = later;
+  fake::chipNow = static_cast<time_t>(later);
+  ASSERT_FALSE(timeSource::snapshot().trustedAt(later));  // the chip makes the state Trusted; the sync is stale
+  ASSERT_EQ(store(later + 3 * HOUR), Set::SET);
+
+  const timeState::Info info = timeState::now();
+  EXPECT_EQ(info.state, State::Estimated);  // a manual time over a chip is not trusted while the policy is on
+  EXPECT_TRUE(info.manual);
+  manualClock::Due due{};
+  EXPECT_TRUE(manualClock::checkPending());
+  EXPECT_FALSE(manualClock::checkDue(due));  // no step since the set
+
+  fake::chipNow = static_cast<time_t>(later + 100);
+  step(later, later + 3 * HOUR + 20);
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(due.diff, -80);  // against the chip after the step: network time minus (chip + offset)
+}
+
+TEST_F(ManualClockTest, WithThePolicyOffASetIsStillRefusedLongAfterASync) {
+  step(500, JAN_15_2027_0800_UTC);
+  fake::rawTime = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  EXPECT_EQ(store(JAN_15_2027_0800_UTC), Set::REJECTED);
 }
