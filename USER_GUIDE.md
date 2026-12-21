@@ -594,7 +594,7 @@ The Xteink X4 has no clock chip. Without this setting, the clock stops when the 
 - **Low battery:** with 20% battery or less, the device switches the clock off during sleep to save power, as it does with the setting off.
 - **Silent sync:** about every 3 hours of sleep, the reader wakes for a moment. The screen does not change. It checks the battery and, when a saved Wi-Fi network is in range, corrects the clock from the network. No books or reading stats are sent.
 
-The clock text tells you how much to trust the hour:
+With the setting on, the clock text tells you how much to trust the hour:
 
 - **13:00**: the hour is known.
 - **~13:00**: the hour is an estimate. The last sync is 6 hours old or more, or the clock was set by hand.
@@ -610,9 +610,9 @@ Under the list on the Clock screen, two small lines show the last sync and the l
 
 A line is left out when there is no data for it. With the setting off, both lines are hidden. "Last sleep" is the sleep since the last wake, so a long night with a wake every 3 hours is shown in parts.
 
-The clock log is in `/.crosspoint/clock_drift.jsonl` and `/.crosspoint/clock_drift_old.jsonl` on the SD card (up to 64 KB each). It holds clock drift and battery use only. It is never uploaded. It is safe to delete.
+The clock log is in `/.crosspoint/clock_drift.jsonl` and `/.crosspoint/clock_drift_old.jsonl` on the SD card (up to 64 KB each). It holds the times of sleeps, wakes and syncs, the clock drift, the battery level and voltage, the chip temperature, a clock calibration value and the firmware version. It holds no book titles, account or Wi-Fi details. It is never uploaded. It is safe to delete.
 
-Turning **Keep clock during sleep** off returns to the old behavior: sleep on battery cuts the power, the hour is hidden after waking until the next Wi-Fi sync or until you set the time by hand, and there is no silent sync.
+Turning **Keep clock during sleep** off returns to the old behavior: sleep on battery cuts the power, the hour is hidden after waking until the next Wi-Fi sync or until you set the time by hand, there is no silent sync, and the `~` and `--:--` marks are not used.
 
 ### 3.7 Sleep Screen
 

@@ -71,6 +71,7 @@ void forEachNewSync(const uint32_t span, uint32_t& nextGeneration, driftLog::Sta
     if (step.span != span || step.generation < nextGeneration || step.generation >= generation) continue;
     driftLog::Reading reading;
     reading.deviceTime = step.before;
+    state.lastSync = step.previousSync;  // it may have no line: with the setting off a sync leaves no correction
     visit(driftLog::sync(reading, step.after, state));
     nextGeneration = step.generation + 1;
   }
@@ -112,6 +113,14 @@ bool clockLog::summary(driftLog::Summary& out) {
   driftLog::State state = rec.state;
   uint32_t nextGeneration = rec.nextGeneration;
   forEachNewSync(rec.span, nextGeneration, state, [&](const driftLog::Entry& entry) { out.feed(entry); });
+  // A sync made while the setting was off has no line, so nobody knows how far the clock was off.
+  const timeSource::Snapshot now = timeSource::snapshot();
+  if (now.synced && now.lastSync > out.lastSync) {
+    driftLog::Entry entry;
+    entry.event = driftLog::Event::Sync;
+    entry.realTime = now.lastSync;
+    out.feed(entry);
+  }
   return true;
 }
 

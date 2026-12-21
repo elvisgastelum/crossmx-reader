@@ -199,16 +199,46 @@ TEST_F(ClockLogTest, SummaryShowsTheWakeJustNoted) {
   EXPECT_EQ(events(), "S") << "the wake is not written yet";
 }
 
-TEST_F(ClockLogTest, SummaryShowsTheLoggedLinesAfterTheNextSleep) {
+TEST_F(ClockLogTest, SummaryShowsTheLastSleepOnly) {
   sleepAt(60);
   powerManager.level = 58;
   clockLog::wake();
   sleepAt(55);
   ASSERT_EQ(events(), "SWS");
+  powerManager.level = 54;
+  clockLog::wake();
   driftLog::Summary summary;
   ASSERT_TRUE(clockLog::summary(summary));
   EXPECT_TRUE(summary.hasBatteryUsed);
-  EXPECT_EQ(summary.batteryUsed, 2);
+  EXPECT_EQ(summary.batteryUsed, 1);
+}
+
+TEST_F(ClockLogTest, SummaryHasNoBatteryAfterACut) {
+  sleepAt(60);
+  sleepAt(20);
+  powerOn();
+  clockLog::wake();
+  driftLog::Summary summary;
+  ASSERT_TRUE(clockLog::summary(summary));
+  EXPECT_FALSE(summary.hasBatteryUsed) << "the value of an earlier sleep";
+}
+
+TEST_F(ClockLogTest, ASyncWithTheSettingOffIsTheLastSyncAndStartsTheNextDrift) {
+  const int64_t now = time(nullptr);
+  timeSource::recordStep(100, now - 6 * 3600);
+  sleepAt(60);
+  fake::keepsClock = false;
+  timeSource::recordStep(now - 7300, now - 7200);
+  fake::keepsClock = true;
+  driftLog::Summary summary;
+  ASSERT_TRUE(clockLog::summary(summary));
+  EXPECT_EQ(summary.lastSync, now - 7200);
+  EXPECT_FALSE(summary.hasDrift);
+
+  timeSource::recordStep(now - 3600, now - 3540);
+  ASSERT_TRUE(clockLog::summary(summary));
+  EXPECT_EQ(summary.driftSeconds, 60);
+  EXPECT_FLOAT_EQ(summary.driftPerHour, 1.0f);
 }
 
 TEST_F(ClockLogTest, AskingForTheSummaryChangesNothingThatIsWrittenLater) {

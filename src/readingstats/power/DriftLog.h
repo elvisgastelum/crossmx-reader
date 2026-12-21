@@ -83,7 +83,8 @@ enum class WriteResult : uint8_t { Written, Empty, RadioOn, Failed };
 // the older one first.
 WriteResult write(Batch& batch);
 
-// The last sync and the last sleep, for the Clock screen.
+// The last sync and the last sleep, for the Clock screen. A sleep without its wake line (a battery cut) has no
+// battery values.
 struct Summary {
   bool hasSync = false;
   int64_t lastSync = 0;  // real time

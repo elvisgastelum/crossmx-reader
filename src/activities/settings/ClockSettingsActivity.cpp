@@ -232,7 +232,7 @@ void ClockSettingsActivity::refreshCheckNote() {
 #if FREEINK_DEVICE_X4
 void ClockSettingsActivity::loadUsage() {
   driftLog::Summary summary;
-  if (keepClockOffered_ && SETTINGS.keepClockInSleep) clockLog::summary(summary);
+  if (clockPolicy::keepsClock()) clockLog::summary(summary);
   RenderLock lock(*this);
   summary_ = summary;
 }

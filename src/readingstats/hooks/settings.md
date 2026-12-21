@@ -93,7 +93,8 @@ Usage lines: under the list, two small lines from `clockLog::summary()`:
 "Last sync: ..." (with "off by ..." when the sync has drift data) and "Last
 sleep: ...% battery (...% per hour)". The summary reads the two log files, then
 the lines waiting in RTC memory, then the syncs that have no line yet. A line
-without data is not drawn. With the setting off both are hidden. The log is
+without data is not drawn: after a battery cut there is no battery line, and a
+sync made while the setting was off has no "off by". With the setting off both are hidden. The log is
 read when the screen opens, after the toggle, and when a sync returns. "Last
 sleep" is the sleep since the last wake, so a wake every 3 hours splits a long
 night into parts.

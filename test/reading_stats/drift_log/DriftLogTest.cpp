@@ -612,8 +612,8 @@ TEST_F(DriftLogTest, LoadReadsBothFiles) {
             "{\"v\":1,\"ev\":\"sync\",\"dev\":10,\"real\":5000,\"since_h\":2,\"drift_s\":120,"
             "\"drift_min_h\":1,\"fw\":\"x\"}\n");
   fake::add(CURRENT,
-            "{\"v\":1,\"ev\":\"wake\",\"dev\":20,\"bat_used\":2,\"bat_h\":0.5,\"fw\":\"x\"}\n"
-            "{\"v\":1,\"ev\":\"sleep\",\"dev\":30,\"bat\":60,\"fw\":\"x\"}\n");
+            "{\"v\":1,\"ev\":\"sleep\",\"dev\":20,\"bat\":62,\"fw\":\"x\"}\n"
+            "{\"v\":1,\"ev\":\"wake\",\"dev\":30,\"bat_used\":2,\"bat_h\":0.5,\"fw\":\"x\"}\n");
   Summary summary;
   ASSERT_TRUE(load(summary));
   EXPECT_TRUE(summary.hasSync);
