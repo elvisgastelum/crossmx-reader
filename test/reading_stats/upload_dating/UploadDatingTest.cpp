@@ -48,10 +48,11 @@ std::vector<int64_t> loggedStarts() {
   return out;
 }
 
-Held make(const int64_t raw, const uint32_t span) {
+Held make(const int64_t raw, const uint32_t span, const uint32_t generation = 0) {
   Held held;
   held.rawStart = raw;
   held.span = span;
+  held.generation = generation;
   held.rawEnd = raw + 60;
   held.seconds = 60;
   held.pages = 5;
@@ -66,8 +67,8 @@ Held make(const int64_t raw, const uint32_t span) {
   return held;
 }
 
-void hold(const int64_t raw, const uint32_t span) {
-  ASSERT_EQ(heldSessions::append(make(raw, span)), heldSessions::Added::ADDED);
+void hold(const int64_t raw, const uint32_t span, const uint32_t generation = 0) {
+  ASSERT_EQ(heldSessions::append(make(raw, span, generation)), heldSessions::Added::ADDED);
 }
 
 // The SNTP task answers this many ms after the test arms it.
@@ -102,6 +103,7 @@ class UploadDatingTest : public ::testing::Test {
   void SetUp() override {
     fake::reset();
     fake::resetCut();
+    fake::keepsClock = false;
     fake_nvs::storedSpan = 0;
     timeSource::detail::rtc = timeSource::Record{};
     timeSource::begin();
@@ -117,6 +119,7 @@ class UploadDatingTest : public ::testing::Test {
     fake::startSyncCalls = 0;
   }
   void TearDown() override {
+    fake::keepsClock = false;
     fake_arduino::onDelay = nullptr;
     dating::setPublished(nullptr);  // a failed ASSERT must not leave a test's hook for the next one
   }
@@ -378,4 +381,153 @@ TEST_F(UploadDatingTest, TheSyncPathsStillDateTheWholeBacklogInOneCall) {
   timeSource::recordStep(FLOOR + 50, TRUE0 + 50);
   EXPECT_EQ(dating::dateBeforeUpload().result.published, total);
   EXPECT_EQ(heldSessions::count(), 0u);
+}
+
+// The clock keeps running in sleep (clockPolicy::keepsClock): a sync is trusted for 6 h, and a session after it waits
+// for the next sync to be dated.
+namespace {
+constexpr int64_t H = 3600;
+constexpr int64_t SYNC = TRUE0 + 500;  // network time of the first sync
+
+// The SNTP task answers once with this step, `policyDelayMs` after the test arms it.
+bool policyArmed = false;
+unsigned long policyBase = 0;
+unsigned long policyDelayMs = 0;
+int64_t policyBefore = 0;
+int64_t policyAfter = 0;
+void policyTask(const unsigned long ticks) {
+  if (!policyArmed || ticks - policyBase < policyDelayMs) return;
+  policyArmed = false;
+  timeSource::recordStep(policyBefore, policyAfter);
+  fake::rawTime = policyAfter;
+}
+void armStep(const unsigned long delayMs, const int64_t before, const int64_t after) {
+  policyArmed = true;
+  policyBase = fake_arduino::ticks;
+  policyDelayMs = delayMs;
+  policyBefore = before;
+  policyAfter = after;
+  fake_arduino::onDelay = policyTask;
+}
+
+size_t queuedCorrections() {
+  timeSource::Correction items[timeSource::MAX_PENDING];
+  return timeSource::pendingCorrections(items);
+}
+
+// Leaves a correction in the queue without a new step: a dating run would save it, one that does not run leaves it. Its
+// generation is one no real step uses.
+void queueMarker() {
+  const timeSource::Record saved = timeSource::detail::rtc;
+  timeSource::recordStep(1, 2);
+  timeSource::detail::rtc = saved;
+  timeSource::detail::pending.items[timeSource::detail::pending.count - 1].generation = 99;
+}
+
+class PolicyOnUploadDatingTest : public UploadDatingTest {
+ protected:
+  void SetUp() override {
+    UploadDatingTest::SetUp();
+    fake::keepsClock = true;
+    policyArmed = false;
+  }
+  // The first sync, then `elapsed` seconds on the raw clock.
+  static void syncedThenWait(const int64_t elapsed) {
+    timeSource::recordStep(FLOOR + 500, SYNC);
+    fake::rawTime = SYNC + elapsed;
+  }
+};
+}  // namespace
+
+TEST_F(PolicyOnUploadDatingTest, AStaleSyncWaitsForANewStepAndDatesWithTheSharedCorrection) {
+  syncedThenWait(7 * H);
+  hold(SYNC + H, span, 1);
+  // The step lands 2 s into the wait: the clock was 35 min slow after 7 h, 300 s for each hour.
+  armStep(2000, SYNC + 7 * H, SYNC + 7 * H + 2100);
+
+  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
+  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
+  EXPECT_TRUE(up.waited);
+  EXPECT_EQ(fake_sntp::restarts, 1);
+  EXPECT_EQ(notices, (std::vector<dating::Notice>{dating::Notice::GETTING_TIME, dating::Notice::READY}));
+  EXPECT_EQ(up.result.published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{SYNC + H + 300}));
+  EXPECT_EQ(heldSessions::count(), 0u);
+}
+
+TEST_F(PolicyOnUploadDatingTest, AStaleSyncWithNoStepInTimeLeavesTheSessionHeldAndNothingLogged) {
+  syncedThenWait(7 * H);
+  hold(SYNC + H, span, 1);
+
+  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
+  EXPECT_EQ(up.prepared, dating::Prepared::TIMED_OUT);
+  EXPECT_TRUE(up.result.waiting);
+  EXPECT_EQ(up.result.held, 1u);
+  EXPECT_EQ(notices, (std::vector<dating::Notice>{dating::Notice::GETTING_TIME, dating::Notice::TIMED_OUT}));
+  EXPECT_EQ(loggedCount(), 0u);
+  EXPECT_EQ(heldSessions::count(), 1u);
+}
+
+TEST_F(PolicyOnUploadDatingTest, AFreshSyncDoesNotWaitAndTheSessionAfterItStaysHeld) {
+  syncedThenWait(5 * H);
+  hold(SYNC + H, span, 1);
+  const unsigned long before = fake_arduino::ticks;
+
+  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
+  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
+  EXPECT_FALSE(up.waited);
+  EXPECT_EQ(fake_arduino::ticks, before);
+  EXPECT_EQ(fake_sntp::restarts, 0);
+  EXPECT_EQ(fake::startSyncCalls, 0);
+  EXPECT_TRUE(notices.empty());
+  EXPECT_EQ(up.result.published, 0u);  // no sync after it yet
+  EXPECT_EQ(heldSessions::count(), 1u);
+}
+
+TEST_F(PolicyOnUploadDatingTest, TheBackgroundPassIsDoneOnceADriftingSessionWaitsAndANewStepDatesIt) {
+  syncedThenWait(7 * H);
+  hold(SYNC + H, span, 1);
+  dating::pollBackground(1000);  // the pass finishes: only a new step can date the session
+  EXPECT_EQ(heldSessions::count(), 1u);
+
+  // A session a pass would date, held with no request: no later poll reads the held file again.
+  hold(FLOOR + 100, span, 0);
+  dating::pollBackground(1000 + 31000);
+  dating::pollBackground(1000 + 600000);
+  EXPECT_EQ(heldSessions::count(), 2u);
+  EXPECT_EQ(loggedCount(), 0u);
+
+  timeSource::recordStep(SYNC + 7 * H, SYNC + 7 * H + 2100);
+  fake::rawTime = SYNC + 7 * H + 2100;
+  dating::pollBackground(1000 + 600001);
+  EXPECT_EQ(heldSessions::count(), 0u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, SYNC + H + 300}));
+}
+
+TEST_F(PolicyOnUploadDatingTest, APendingManualSettingIsNotRetriedEvery30SecondsAndIsCheckedAfterANewStep) {
+  syncedThenWait(6 * H);  // the sync is no longer trusted: a manual set is accepted
+  hold(SYNC + H, span, 1);
+  const int64_t rawNow = SYNC + 6 * H;
+  ASSERT_EQ(manualClock::set(rawNow + 1200), manualClock::Set::SET);
+
+  dating::pollBackground(1000);  // the check waits for a step: nothing to retry before one
+  EXPECT_EQ(heldSessions::count(), 1u);
+  queueMarker();
+  ASSERT_EQ(queuedCorrections(), 1u);
+  dating::pollBackground(1000 + 31000);
+  dating::pollBackground(1000 + 600000);
+  EXPECT_EQ(queuedCorrections(), 1u);  // a pass that ran would have saved it
+  EXPECT_EQ(heldSessions::count(), 1u);
+
+  // The first step after the set, 300 s off the manual clock, runs the check and dates the session.
+  timeSource::recordStep(rawNow, rawNow + 1500);
+  fake::rawTime = rawNow + 1500;
+  dating::pollBackground(1000 + 600001);
+  EXPECT_EQ(queuedCorrections(), 0u);
+  EXPECT_EQ(heldSessions::count(), 0u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{SYNC + H + 250}));
+  manualClock::CheckResult last{};
+  ASSERT_TRUE(manualClock::lastCheck(last));
+  EXPECT_EQ(last.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(last.diff, 300);
 }

@@ -16,6 +16,7 @@
 #include "SessionLogReader.h"
 #include "readingstats/held/HeldSessions.h"
 #include "readingstats/time/ManualClock.h"
+#include "readingstats/time/StepLog.h"
 #include "readingstats/time/TimeSource.h"
 
 using heldSessions::Held;
@@ -92,11 +93,13 @@ class DatingTest : public ::testing::Test {
     fake_nvs::storedSpan = 0;
     fake_nvs::clearKeyed();
     fake::chipNow = 0;
+    fake::keepsClock = false;
     fake::rawTime = FLOOR + 1000;
     span = powerOn();
     manualClock::detail::reset();
     dating::setPublished(nullptr);
   }
+  void TearDown() override { fake::keepsClock = false; }
   uint32_t span = 0;
 };
 
@@ -748,4 +751,201 @@ TEST_F(ManualCheckDatingTest, ChipBoardAcrossAPowerLossMovesBothSpansByTheSameDi
     EXPECT_TRUE(manualClock::chipWriteDue()) << drift;
     EXPECT_FALSE(manualClock::checkPending()) << drift;
   }
+}
+
+// The clock keeps running in sleep (clockPolicy::keepsClock): a session is dated by the sync that followed it, from
+// the saved corrections. Two syncs 12 h apart, the second with a 36 minute correction: 180 s for each hour.
+namespace {
+constexpr int64_t H = 3600;
+constexpr int64_t DRIFT = 2160;  // the correction of the second sync
+constexpr int64_t SECOND_BEFORE = TRUE0 + 500 + 12 * H;
+constexpr int64_t LATE = TRUE0 + 500 + H;  // a session 1 h after the first sync
+constexpr int64_t SHARE = 180;             // its part of DRIFT
+
+std::vector<Held> heldNow() {
+  std::vector<Held> out;
+  heldSessions::forEach(
+      [](void* context, const Held& held) {
+        static_cast<std::vector<Held>*>(context)->push_back(held);
+        return true;
+      },
+      &out);
+  return out;
+}
+}  // namespace
+
+class PolicyOnDatingTest : public DatingTest {
+ protected:
+  void SetUp() override {
+    DatingTest::SetUp();
+    fake::keepsClock = true;
+  }
+  static void firstSync() { sntpStep(FLOOR + 500, TRUE0 + 500); }
+  static void secondSync() { sntpStep(SECOND_BEFORE, SECOND_BEFORE + DRIFT); }
+};
+
+TEST_F(PolicyOnDatingTest, EachSessionIsDatedByTheSyncThatFollowedIt) {
+  hold(make(FLOOR + 100, span, 0));
+  firstSync();
+  hold(make(LATE, span, 1));
+  secondSync();
+
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_FALSE(result.waiting);
+  EXPECT_EQ(result.published, 2u);
+  EXPECT_EQ(result.held, 0u);
+  // The first session gets the whole first correction, the other its part of the second one.
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, LATE + SHARE}));
+}
+
+TEST_F(PolicyOnDatingTest, ASessionWithNoLaterSyncStaysHeldAndTheNextSyncDatesItNeverAtItsRawStart) {
+  firstSync();
+  hold(make(LATE, span, 1));
+
+  auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_FALSE(result.waiting);
+  EXPECT_EQ(result.published, 0u);
+  EXPECT_EQ(result.held, 1u);
+  EXPECT_TRUE(fake::contents(SessionLogReader::LOG_PATH).empty());
+
+  secondSync();
+  result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 1u);
+  EXPECT_EQ(result.held, 0u);
+  const auto starts = loggedStarts();
+  ASSERT_EQ(starts.size(), 1u);
+  EXPECT_EQ(starts[0], LATE + SHARE);
+  EXPECT_NE(starts[0], LATE);
+}
+
+TEST_F(PolicyOnDatingTest, ADeepSleepAndASaveBetweenEachStepAndTheDatingChangeNothing) {
+  hold(make(FLOOR + 100, span, 0));
+  firstSync();
+  timeSource::begin();  // a deep-sleep wake keeps the span
+  ASSERT_TRUE(stepLog::save());
+  hold(make(LATE, span, 1));
+  secondSync();
+  timeSource::begin();
+  ASSERT_TRUE(stepLog::save());
+
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 2u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, LATE + SHARE}));
+}
+
+TEST_F(PolicyOnDatingTest, ABatteryCutBeforeTheNextSyncPublishesTheSessionAtItsOwnRawStart) {
+  const uint32_t earlier = span;
+  firstSync();
+  const int64_t raw = SECOND_BEFORE;  // 12 h after the sync, held in generation 1
+  hold(make(raw, earlier, 1));
+
+  span = powerOn();  // the battery was cut
+  ASSERT_NE(span, earlier);
+  // Two days later the raw clock restarts from the floor; the first sync of the new span finds it 2 days slow.
+  sntpStep(raw + 100, raw + 100 + 2 * 24 * H);
+
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{raw}));
+}
+
+TEST_F(PolicyOnDatingTest, ACutAfterTheSecondCorrectionWasSavedStillDatesBothSessionsOfTheEarlierSpan) {
+  hold(make(FLOOR + 100, span, 0));
+  firstSync();
+  hold(make(LATE, span, 1));
+  secondSync();
+  ASSERT_TRUE(stepLog::save());
+
+  span = powerOn();  // the battery was cut before the dating
+  sntpStep(SECOND_BEFORE + DRIFT + 100, SECOND_BEFORE + DRIFT + 100 + 3 * 24 * H);
+
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 2u);
+  // The generation 1 session shares the saved correction; the generation 0 one gets its whole first correction,
+  // not a place counted back from the new span.
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, LATE + SHARE}));
+}
+
+TEST_F(PolicyOnDatingTest, ADamagedCorrectionFileWithTheStepAlreadyInPublishesTheSessionAtItsRawStart) {
+  firstSync();
+  hold(make(LATE, span, 1));
+  secondSync();
+  ASSERT_TRUE(stepLog::save());
+  std::string bytes = fake::contents(stepLog::PATH);
+  ASSERT_FALSE(bytes.empty());
+  bytes[10] = static_cast<char>(bytes[10] ^ 0xFF);
+  fake::add(stepLog::PATH, bytes);
+
+  // The documented fallback: the correction is lost although its step came.
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 1u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{LATE}));
+}
+
+TEST_F(DatingTest, WithThePolicyOffASessionAfterASyncKeepsItsRawStartAndNoCorrectionFileIsMade) {
+  hold(make(FLOOR + 100, span, 0));
+  sntpStep(FLOOR + 500, TRUE0 + 500);
+  hold(make(LATE, span, 1));
+  sntpStep(SECOND_BEFORE, SECOND_BEFORE + DRIFT);
+
+  const auto result = dating::dateAndPublish();
+  EXPECT_TRUE(result.ok);
+  EXPECT_EQ(result.published, 2u);
+  EXPECT_EQ(result.held, 0u);
+  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, LATE}));
+  EXPECT_FALSE(Storage.exists(stepLog::PATH));
+  EXPECT_FALSE(Storage.exists(stepLog::TEMP_PATH));
+  EXPECT_FALSE(Storage.exists(stepLog::BACKUP_PATH));
+}
+
+TEST_F(PolicyOnDatingTest, AnyCutLeavesEachSessionLoggedOnceAtItsCorrectedStart) {
+  auto setup = [&] {
+    fake::reset();
+    fake::resetCut();
+    fake_nvs::storedSpan = 0;
+    span = powerOn();
+    hold(make(FLOOR + 100, span, 0));
+    firstSync();
+    hold(make(LATE, span, 1));
+    secondSync();
+    fake::resetCut();
+  };
+  expectEveryCutToMatchACleanRun(setup, {FLOOR + 100 + DELTA, LATE + SHARE});
+}
+
+TEST_F(PolicyOnDatingTest, AManualSetGivesNoManualStartToASessionThatASyncAlreadyCorrected) {
+  const uint32_t earlier = span;
+  hold(make(FLOOR + 100, earlier, 0));
+  firstSync();
+  ASSERT_TRUE(stepLog::save());  // the earlier span's first correction is saved
+
+  span = powerOn();  // the battery was cut
+  hold(make(FLOOR + 50, span, 0));
+  sntpStep(FLOOR + 200, TRUE0 + 3 * 24 * H + 200);  // generation 1 now in the current span
+
+  const int64_t rawNow = FLOOR + 400;
+  ASSERT_TRUE(dating::applyManual(dating::Inputs{true, span, rawNow, rawNow + 1200, 1}, 7));
+  const auto records = heldNow();
+  ASSERT_EQ(records.size(), 2u);
+  for (const Held& held : records) {
+    EXPECT_EQ(held.manualStart, 0) << "span " << held.span;
+    EXPECT_EQ(held.manualGeneration, 0u) << "span " << held.span;
+  }
+}
+
+TEST_F(PolicyOnDatingTest, AManualSetStillGivesAManualStartToASessionBeforeAnySync) {
+  hold(make(FLOOR + 100, span, 0));
+  const int64_t rawNow = FLOOR + 400;
+  ASSERT_TRUE(dating::applyManual(dating::Inputs{true, span, rawNow, rawNow + 1200, 0}, 7));
+  const auto records = heldNow();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records[0].manualStart, FLOOR + 100 + 1200);
+  EXPECT_EQ(records[0].manualGeneration, 7u);
 }

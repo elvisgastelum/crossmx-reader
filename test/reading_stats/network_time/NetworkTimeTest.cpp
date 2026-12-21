@@ -39,8 +39,11 @@ class NetworkTimeTest : public ::testing::Test {
     fake::startSyncCalls = 0;
     fake_sntp::onRestart = nullptr;
     stepArmed = false;
+    fake::keepsClock = false;
+    fake::rawTime = 400;
   }
   void TearDown() override {
+    fake::keepsClock = false;
     fake_arduino::onDelay = nullptr;
     fake_sntp::onRestart = nullptr;
   }
@@ -48,16 +51,37 @@ class NetworkTimeTest : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(NetworkTimeTest, ATrustedPowerOnDoesNotWaitOrTouchSntp) {
+TEST_F(NetworkTimeTest, AStepEndsTheNeedWithThePolicyOff) {
+  EXPECT_TRUE(networkTime::needed());
   timeSource::recordStep(1760000000, TRUE_TIME);
-  fake_sntp::enabled = true;
-  const unsigned long before = fake_arduino::ticks;
-
   EXPECT_FALSE(networkTime::needed());
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::TRUSTED);
-  EXPECT_EQ(fake_arduino::ticks, before);
-  EXPECT_EQ(fake_sntp::restarts, 0);
-  EXPECT_EQ(fake::startSyncCalls, 0);
+  fake::rawTime = TRUE_TIME + 7 * 24 * 60 * 60;  // a week later
+  EXPECT_FALSE(networkTime::needed());
+}
+
+TEST_F(NetworkTimeTest, AStepIsTrustedForSixHoursWithThePolicyOn) {
+  fake::keepsClock = true;
+  timeSource::recordStep(1760000000, TRUE_TIME);
+  fake::rawTime = TRUE_TIME + 6 * 60 * 60 - 60;
+  EXPECT_FALSE(networkTime::needed());  // 5 h 59 min
+  fake::rawTime = TRUE_TIME + 6 * 60 * 60;
+  EXPECT_TRUE(networkTime::needed());
+}
+
+TEST_F(NetworkTimeTest, ARawTimeBeforeTheStepIsNotTrusted) {
+  fake::keepsClock = true;
+  timeSource::recordStep(1760000000, TRUE_TIME);
+  fake::rawTime = TRUE_TIME - 1;
+  EXPECT_TRUE(networkTime::needed());
+}
+
+TEST_F(NetworkTimeTest, ANewStepEndsTheNeedAgain) {
+  fake::keepsClock = true;
+  timeSource::recordStep(1760000000, TRUE_TIME);
+  fake::rawTime = TRUE_TIME + 6 * 60 * 60;
+  EXPECT_TRUE(networkTime::needed());
+  timeSource::recordStep(1760000000, TRUE_TIME + 6 * 60 * 60);
+  EXPECT_FALSE(networkTime::needed());
 }
 
 TEST_F(NetworkTimeTest, AStepThatArrivesInTimeEndsTheWait) {
@@ -66,7 +90,7 @@ TEST_F(NetworkTimeTest, AStepThatArrivesInTimeEndsTheWait) {
   stepIn(3000);
 
   EXPECT_TRUE(networkTime::needed());
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
   EXPECT_GE(fake_arduino::ticks, began + 3000);
   EXPECT_LT(fake_arduino::ticks, began + 3200);
   EXPECT_TRUE(timeSource::snapshot().hasStep);
@@ -76,24 +100,16 @@ TEST_F(NetworkTimeTest, SntpIsRestartedBeforeTheWaitBegins) {
   fake_sntp::enabled = true;
   const unsigned long began = fake_arduino::ticks;
   stepIn(1000);
-  networkTime::waitForStep();
+  networkTime::waitForNewStep();
   EXPECT_EQ(fake_sntp::restarts, 1);
   EXPECT_EQ(fake_sntp::restartTick, began);  // before the first delay
   EXPECT_EQ(fake::startSyncCalls, 0);
 }
 
-TEST_F(NetworkTimeTest, SntpThatIsOffIsStartedInsteadOfRestarted) {
-  fake_sntp::enabled = false;
-  stepIn(1000);
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
-  EXPECT_EQ(fake::startSyncCalls, 1);
-  EXPECT_EQ(fake_sntp::restarts, 0);
-}
-
 TEST_F(NetworkTimeTest, NoStepGivesUpAfterTenSeconds) {
   fake_sntp::enabled = true;
   const unsigned long began = fake_arduino::ticks;
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
   EXPECT_GE(fake_arduino::ticks, began + networkTime::WAIT_MS);
   EXPECT_LT(fake_arduino::ticks, began + networkTime::WAIT_MS + 200);
   EXPECT_FALSE(timeSource::snapshot().hasStep);
@@ -102,19 +118,13 @@ TEST_F(NetworkTimeTest, NoStepGivesUpAfterTenSeconds) {
 TEST_F(NetworkTimeTest, AStepRightAtTheLimitStillCountsIfItIsSeenBeforeTheDeadline) {
   fake_sntp::enabled = true;
   stepIn(networkTime::WAIT_MS - 100);
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
-}
-
-TEST_F(NetworkTimeTest, ADeepSleepWakeInATrustedSpanDoesNotWait) {
-  timeSource::recordStep(1760000000, TRUE_TIME);
-  timeSource::begin();  // a wake: the RTC record is kept
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::TRUSTED);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
 }
 
 TEST_F(NetworkTimeTest, ThePollingNeverReadsTheOneShotSntpStatus) {
   fake_sntp::enabled = true;
   fake_sntp::reads = 0;
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
   EXPECT_EQ(fake_sntp::reads, 0);  // sntp_get_sync_status() resets after one read: lib/TrustedTime owns it
 }
 
@@ -122,7 +132,7 @@ TEST_F(NetworkTimeTest, AStepThatLandsInsideTheRestartIsNotLost) {
   fake_sntp::enabled = true;
   fake_sntp::onRestart = [] { timeSource::recordStep(1760000000, TRUE_TIME); };
   const unsigned long began = fake_arduino::ticks;
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
   EXPECT_LT(fake_arduino::ticks, began + 200);
 }
 
@@ -130,7 +140,7 @@ TEST_F(NetworkTimeTest, TheDeadlineHoldsAcrossAMillisWraparound) {
   fake_sntp::enabled = true;
   fake_arduino::ticks = ~0UL - 2000;
   const unsigned long began = fake_arduino::ticks;
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
   EXPECT_EQ(fake_arduino::ticks - began >= networkTime::WAIT_MS, true);  // unsigned: the clock wrapped
   EXPECT_LT(fake_arduino::ticks - began, networkTime::WAIT_MS + 200);
 }
@@ -139,7 +149,7 @@ TEST_F(NetworkTimeTest, AStepAfterAMillisWraparoundStillEndsTheWait) {
   fake_sntp::enabled = true;
   fake_arduino::ticks = ~0UL - 2000;
   stepIn(5000);  // lands after the clock has wrapped
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
 }
 
 TEST_F(NetworkTimeTest, ANewStepIsAskedForEvenInATrustedSpan) {
@@ -219,21 +229,4 @@ TEST_F(NetworkTimeTest, ANewStepThatNeverComesIsAskedTwiceAndStillEndsAtTheLimit
   EXPECT_EQ(fake_sntp::restartTick, began + networkTime::RETRY_MS);
   EXPECT_GE(fake_arduino::ticks, began + networkTime::WAIT_MS);
   EXPECT_LT(fake_arduino::ticks, began + networkTime::WAIT_MS + 200);
-}
-
-// The join has just asked: the restart drops that answer, and a server that limits its rate may skip the next one.
-TEST_F(NetworkTimeTest, WaitForStepAlsoAsksAgainWhenItsFirstRequestIsLost) {
-  fake_sntp::enabled = true;
-  fake_sntp::onRestart = answerTheSecondRequest;
-  const unsigned long began = fake_arduino::ticks;
-
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
-  EXPECT_EQ(fake_sntp::restarts, 2);
-  EXPECT_LT(fake_arduino::ticks, began + 5000);
-}
-
-TEST_F(NetworkTimeTest, WaitForStepAsksTwiceAtMost) {
-  fake_sntp::enabled = true;
-  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::TIMED_OUT);
-  EXPECT_EQ(fake_sntp::restarts, 2);
 }

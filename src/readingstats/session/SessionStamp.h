@@ -17,9 +17,9 @@
 // At the flush a session goes straight to the sidecar and the session log only when its start was a
 // date: from the chip, or from a trusted span that has not seen another step since the start. Any other
 // session is held (heldSessions) with its start span and generation, and dating shifts it by the
-// step of that span. While a manual time check is pending (manualClock::checkPending) every session is
-// held, whatever its start: it is appended only after the check. Sessions under 10 s are dropped before
-// this, as always.
+// step of that span (by the next step, when the clock keeps running in sleep). While a manual time check is pending
+// (manualClock::checkPending) every session is held, whatever its start: it is appended only after the check. Sessions
+// under 10 s are dropped before this, as always.
 namespace sessionStamp {
 
 // What the session start must remember besides its time: the span and step generation it was read in.

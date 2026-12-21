@@ -6,6 +6,7 @@
 
 #include "StatsCache.h"
 #include "held/HeldSessions.h"
+#include "time/StepLog.h"
 #include "time/TimeState.h"
 
 // This device's stats as the screens show them: the cache (the session log) plus the held sessions,
@@ -25,6 +26,7 @@ Clock clockNow();
 
 // The start a held session shows at until it is dated, or 0 when none can be estimated (it then
 // counts in the totals as undated):
+//  - followed by a step in `corrections` (clock policy on): corrected by it, as dating will give it;
 //  - stamped after a step (generation above 0): its raw start, already network time;
 //  - stamped before the first step of this power-on, which has one: raw + (after - before), as
 //    dating will give it;
@@ -33,14 +35,15 @@ Clock clockNow();
 //    synced) is no date.
 // A record that already has its dated start gives that start; one with a manual start (a manual clock setting)
 // gives that, ahead of the rules above.
-int64_t estimatedStart(const heldSessions::Held& held, const Clock& clock);
+int64_t estimatedStart(const heldSessions::Held& held, const Clock& clock,
+                       const stepLog::Corrections* corrections = nullptr);
 
 // Adds the held sessions to a loaded Summary in RAM, with their pages. Skips records that already have
 // their dated start: heldSessions::commit stores it before it writes the log line, so after a cut such
 // a record may or may not be in the log. It is left out until the next dating run publishes or clears
 // it, rather than counted twice. False when the held file could not be read; summary then holds the
-// records read before the failure. Heap: heldSessions::forEach's walk buffer, about 2 KB, freed on
-// return; nothing when there is no held file.
+// records read before the failure. Heap: heldSessions::forEach's walk buffer, about 2 KB, and with
+// the clock policy on the corrections, about 2 KB more, freed on return; nothing when there is no held file.
 bool addHeld(StatsCache::Summary& summary, const Clock& clock);
 
 // StatsCache::load, then addHeld. False when the cache could not be loaded; a held file that cannot

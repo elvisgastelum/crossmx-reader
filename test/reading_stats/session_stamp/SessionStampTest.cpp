@@ -121,6 +121,17 @@ std::vector<int64_t> loggedStarts() {
   return out;
 }
 
+std::vector<heldSessions::Held> heldNow() {
+  std::vector<heldSessions::Held> out;
+  heldSessions::forEach(
+      [](void* context, const heldSessions::Held& held) {
+        static_cast<std::vector<heldSessions::Held>*>(context)->push_back(held);
+        return true;
+      },
+      &out);
+  return out;
+}
+
 }  // namespace
 
 TEST_F(SessionStampTest, AChipWithADateStampsFromTheChip) {
@@ -495,4 +506,36 @@ TEST_F(SessionStampTest, WithThePolicyOffEverythingStaysAsInsideTheSixHours) {
   EXPECT_EQ(later.disposition, sessionStamp::Disposition::APPEND);
   EXPECT_EQ(later.deviceTime, later.raw);
   EXPECT_EQ(heldSessions::count(), 0u);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOnASessionStampedBeforeASyncGetsNoManualStartFromASetMadeAfterIt) {
+  fake::keepsClock = true;
+  const ReaderSession session = readFor(FLOOR + 100);  // stamped in generation 0
+  timeSource::recordStep(FLOOR + 500, TRUE0);          // the sync
+  const int64_t later = TRUE0 + 6 * 3600 + 60;         // the sync is no longer trusted
+  fake::now = later;
+  fake::rawTime = later;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(later + 1200, generation), manualClock::Set::SET);
+
+  ASSERT_EQ(sessionStamp::flushSession(factsOf(session)), sessionStamp::Disposition::HELD);
+  const auto records = heldNow();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records[0].rawStart, FLOOR + 100);
+  EXPECT_EQ(records[0].generation, 0u);
+  EXPECT_EQ(records[0].manualStart, 0);  // the offset is over the clock after the sync, not the one it was stamped on
+  EXPECT_EQ(records[0].manualGeneration, 0u);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOnASessionStartedWhileDriftingIsHeldInGenerationOne) {
+  fake::keepsClock = true;
+  timeSource::recordStep(FLOOR + 1, TRUE0);
+
+  const Seen outside = seenAfterSync(6 * 3600 + 60);
+  EXPECT_EQ(outside.disposition, sessionStamp::Disposition::HELD);
+  const auto records = heldNow();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records[0].generation, 1u);
+  EXPECT_EQ(records[0].rawStart, TRUE0 + 6 * 3600 + 60);
+  EXPECT_EQ(records[0].span, span);
 }

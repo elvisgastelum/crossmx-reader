@@ -16,7 +16,8 @@
 // Dating follows the power-on span a session was stamped in. A held session carries its raw system-clock
 // start, the span id and the SNTP step generation at that start (timeSource):
 //
-//  - Generation above 0: stamped after a step, so the raw stamp is network time already. Dated as it is.
+//  - Generation above 0: stamped after a step, so the raw stamp is network time already. Dated as it is. When the
+//    clock keeps running in sleep (clockPolicy) see "Clock policy on" below.
 //  - Generation 0 in the current span: stamped before the first step of this power-on. Dated by the step,
 //    raw + (after - before). A session that began before the step and ended after it is still in this
 //    group: its generation was read at its start. A second step in the same span changes nothing: only the
@@ -31,6 +32,17 @@
 //
 // Span ids are read as growing. When NVS fails the id is random (timeSource), and then two spans may swap
 // places or share an id: the dates of those sessions are approximate.
+//
+// Clock policy on: the clock drifts for days in one span, so a session is dated by the step that followed it, from
+// the saved corrections (stepLog):
+//
+//  - Generation above 0 with a following step: the correction of that step, shared by the time passed since the step
+//    before it (stepLog::correctedStart).
+//  - Generation above 0 in the current span with no step since: it stays held until the next one.
+//  - Generation above 0 in an earlier span with no step since (the battery was cut first): its raw start, minutes off
+//    at most. The step of the later power-on is never used for it.
+//  - Generation 0 in an earlier span whose first step was saved: that whole correction, not counted back.
+//  - A correction that is lost although its step came (the file damaged or full): the raw start.
 //
 // Every start is forced unique, +1 s while it matches a start dated in the same batch or already in the
 // page sidecar.
@@ -61,10 +73,11 @@ constexpr size_t MAX_SLOTS = 32;
 constexpr size_t MAX_PASSES = 128;
 
 struct Inputs {
-  bool hasStep;        // this power-on has a first SNTP step
-  uint32_t span;       // the current power-on span
-  int64_t stepBefore;  // system time just before the first step
-  int64_t stepAfter;   // network time the first step set
+  bool hasStep;             // this power-on has a first SNTP step
+  uint32_t span;            // the current power-on span
+  int64_t stepBefore;       // system time just before the first step
+  int64_t stepAfter;        // network time the first step set
+  uint32_t generation = 0;  // step generation now: a session stamped in it has seen no later step
 };
 
 struct Result {
@@ -72,7 +85,8 @@ struct Result {
   uint16_t announced = 0;  // sessions whose plugin event was queued (at most MAX_ANNOUNCED_PER_CALL)
   size_t held = 0;         // sessions still held afterwards
   bool ok = true;          // false when a step failed; what is left is safe to retry
-  bool waiting = false;    // no step yet: nothing could be dated
+  bool waiting = false;    // no step yet, or a manual time check is pending: nothing could be dated
+  bool needsStep = false;  // with waiting: only a new step can change that, so there is nothing to retry before it
   bool more = false;       // the pass limit was reached with sessions left to date
 };
 
@@ -95,12 +109,13 @@ Result dateAndPublish(const Inputs& inputs, size_t maxPasses = MAX_PASSES,
                       uint16_t announceBudget = MAX_ANNOUNCED_PER_CALL);
 
 // Gives every held record that is not dated its provisional manual start, counted like a step at `manualAsStep`
-// (hasStep true, stepBefore the raw time now, stepAfter the manual time now), and the offset generation. Records
-// of an earlier span that already have a manual start keep it; current-span records are dated again. Nothing is
-// published. Heap: one Plan, freed on return. False when it could not.
+// (hasStep true, stepBefore the raw time now, stepAfter the manual time now, generation the current one), and the
+// offset generation. Records of an earlier span that already have a manual start keep it; current-span records are
+// dated again. Nothing is published. Heap: one Plan, freed on return. False when it could not.
 bool applyManual(const Inputs& manualAsStep, uint32_t offsetGeneration);
 
-// The entry sync paths call: reads the span, generation and first step from timeSource.
+// The entry sync paths call: saves the queued corrections (stepLog::save), then reads the span, generation and first
+// step from timeSource. Sessions that wait for the next sync are not an error: they are counted in `held`.
 Result dateAndPublish(size_t maxPasses = MAX_PASSES, uint16_t announceBudget = MAX_ANNOUNCED_PER_CALL);
 
 }  // namespace dating

@@ -9,6 +9,8 @@ rs_add_test(WifiJoinTest
           ${REPO_ROOT}/src/network/WifiJoin.cpp
           ${REPO_ROOT}/src/readingstats/time/NetworkTime.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
+          ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
+          ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp
   INCLUDES ${RS_JOIN_INCLUDES})
 
 # Flag off: requestNetworkTime() falls back to trustedtime::startSync().

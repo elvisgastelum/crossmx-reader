@@ -120,7 +120,9 @@ Disposition flushSession(const Facts& facts) {
   }
   int64_t offset = 0;
   uint32_t offsetGeneration = 0;
-  if (held.generation == 0 && held.span == now.span && manualClock::rawOffset(offset, offsetGeneration)) {
+  // The offset is over the clock of the current step generation; a session stamped before a step does not share it.
+  if (held.generation == 0 && now.generation == 0 && held.span == now.span &&
+      manualClock::rawOffset(offset, offsetGeneration)) {
     // A chip start is a date, not a raw stamp: the offset is taken against the chip.
     int64_t chip = 0;
     if (facts.fromChip && timeState::chipEpoch(chip)) offset += timeState::rawTime() - chip;
