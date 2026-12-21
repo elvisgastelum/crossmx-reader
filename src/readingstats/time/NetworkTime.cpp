@@ -13,24 +13,34 @@ namespace networkTime {
 namespace {
 constexpr unsigned long POLL_MS = 50;
 
-// Restarts SNTP, then waits for the generation to move past `start`.
+// Restarts SNTP, then waits for the generation to move past `start`. It asks once more after RETRY_MS.
 Wait restartAndWait(const timeSource::Snapshot& start, const uint32_t timeoutMs) {
+  request();
+
+  const unsigned long began = millis();
+  bool retried = false;
+  while (true) {
+    delay(POLL_MS);
+    const timeSource::Snapshot now = timeSource::snapshot();
+    if (now.generation != start.generation || (now.hasStep && !start.hasStep)) return Wait::ARRIVED;
+    const unsigned long elapsed = millis() - began;
+    if (elapsed >= timeoutMs) return Wait::TIMED_OUT;
+    if (!retried && elapsed >= RETRY_MS) {
+      retried = true;
+      request();
+    }
+  }
+}
+}  // namespace
+
+void request() {
   // sntp_restart() does nothing while SNTP is off, and startSync() does nothing while it is on.
   if (esp_sntp_enabled()) {
     esp_sntp_restart();
   } else {
     trustedtime::startSync();
   }
-
-  const unsigned long began = millis();
-  while (true) {
-    delay(POLL_MS);
-    const timeSource::Snapshot now = timeSource::snapshot();
-    if (now.generation != start.generation || (now.hasStep && !start.hasStep)) return Wait::ARRIVED;
-    if (millis() - began >= timeoutMs) return Wait::TIMED_OUT;
-  }
 }
-}  // namespace
 
 bool needed() { return !timeSource::snapshot().hasStep; }
 

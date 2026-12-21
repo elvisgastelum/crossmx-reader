@@ -32,15 +32,12 @@
 #include <esp_wifi.h>
 #include <time.h>
 
-#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
-#include <utility>
-#include <vector>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -51,13 +48,13 @@
 #include "OpdsTokenStore.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
-#include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/CrossPointWebServer.h"
+#include "network/WifiJoin.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "activities/boot_sleep/SleepActivity.h"
@@ -389,42 +386,6 @@ static bool loadSleepFrameBuffer() {
 // Set while a sleep is in progress once its WiFi join has failed.
 static bool sleepJoinFailed = false;
 
-// The saved networks to try at sleep, best first, at most two. One saved
-// network is tried directly. With several, a scan finds which are in range:
-// the last-used one comes first, then the strongest. The scan costs a few
-// seconds but avoids waiting out the join deadline on a network that is not there.
-static std::vector<WifiCredential> pickSleepNetworks() {
-  std::vector<WifiCredential> picked;
-  if (WIFI_STORE.getCredentialCount() <= 1) {
-    if (auto only = WIFI_STORE.getCredentialAt(0)) picked.push_back(std::move(*only));
-    return picked;
-  }
-  const std::string last = WIFI_STORE.getLastConnectedSsid();
-  std::vector<std::pair<int32_t, WifiCredential>> inRange;
-  const int16_t found = WiFi.scanNetworks();
-  for (int16_t i = 0; i < found; i++) {
-    auto cred = WIFI_STORE.findCredential(WiFi.SSID(i).c_str());
-    if (!cred) continue;
-    // A network can be listed once per access point; keep its strongest entry.
-    const int32_t rssi = cred->ssid == last ? INT32_MAX : WiFi.RSSI(i);
-    const auto same = std::find_if(inRange.begin(), inRange.end(),
-                                   [&](const auto& entry) { return entry.second.ssid == cred->ssid; });
-    if (same == inRange.end()) {
-      inRange.emplace_back(rssi, std::move(*cred));
-    } else if (rssi > same->first) {
-      same->first = rssi;
-    }
-  }
-  WiFi.scanDelete();
-  for (size_t i = 0; i < inRange.size() && i < 2; i++) {
-    const auto best = std::max_element(inRange.begin(), inRange.end(),
-                                       [](const auto& a, const auto& b) { return a.first < b.first; });
-    picked.push_back(std::move(best->second));
-    best->first = INT32_MIN;  // taken
-  }
-  return picked;
-}
-
 // Joins a saved network for work done on the way into sleep.
 // Bounded by a 10-second deadline per network, two networks at most, and
 // skipped below 20% battery; every reason
@@ -436,45 +397,19 @@ static bool joinWifiForSleep(const bool showPopup) {
   sleepJoinFailed = true;
   // A failed reading is not a low battery: only a known low level skips the join.
   uint16_t battery = 0;
-  if (!powerManager.readBatteryPercentage(battery)) {
-    LOG_INF("SLP", "Battery level unreadable; joining WiFi anyway");
-  } else if (battery < 20) {
+  const bool batteryKnown = powerManager.readBatteryPercentage(battery);
+  if (!batteryKnown) LOG_INF("SLP", "Battery level unreadable; joining WiFi anyway");
+  if (!wifiJoin::sleepBatteryAllows(batteryKnown, battery)) {
     LOG_INF("SLP", "Sleep WiFi join skipped: battery %u%% is below 20%%", battery);
     return false;
   }
-  // Sleep can be the first WiFi use since boot or deep-sleep wake.
-  WIFI_STORE.loadFromFile();
   if (showPopup) GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
-  WiFi.mode(WIFI_STA);
-  const std::vector<WifiCredential> networks = pickSleepNetworks();
-  if (networks.empty()) {
-    LOG_INF("SLP", "Sleep WiFi join skipped: no saved network in range");
-    return false;
-  }
-  // A network can be in range and still refuse the join (changed password, weak
-  // signal), so a second saved network gets one attempt.
-  // Same preparation as the WiFi screen's connect: no SDK-stored network, a
-  // clean station state after the scan, and the strongest access point of a
-  // network that has several.
-  WiFi.persistent(false);
-  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  for (const WifiCredential& network : networks) {
-    LOG_INF("SLP", "Joining %s", network.ssid.c_str());
-    WiFi.disconnect(true, true);
-    delay(100);
-    WiFi.begin(network.ssid.c_str(), network.password.c_str());
-    const unsigned long joinDeadline = millis() + 10000;
-    while (WiFi.status() != WL_CONNECTED && millis() < joinDeadline) {
-      delay(100);
-    }
-    if (WiFi.status() == WL_CONNECTED) break;
-    LOG_INF("SLP", "Join of %s timed out (status %d)", network.ssid.c_str(), static_cast<int>(WiFi.status()));
-  }
-  if (WiFi.status() != WL_CONNECTED) return false;
+  // Sleep can be the first WiFi use since boot or deep-sleep wake.
+  const wifiJoin::Result joined = wifiJoin::join({.pick = wifiJoin::Pick::SCAN_IF_SEVERAL, .logTag = "SLP"});
+  if (joined == wifiJoin::Result::NO_NETWORK) LOG_INF("SLP", "Sleep WiFi join skipped: no saved network in range");
+  if (joined != wifiJoin::Result::JOINED) return false;
   // Modem sleep can stall requests for seconds; the radio is torn down right after this work.
   WiFi.setSleep(false);
-  trustedtime::startSync();  // snap the clock floor while the network is up
   sleepJoinFailed = false;
   return true;
 }

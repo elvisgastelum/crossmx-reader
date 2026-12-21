@@ -169,3 +169,71 @@ TEST_F(NetworkTimeTest, ANewStepStartsSntpThatIsOff) {
   EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
   EXPECT_EQ(fake::startSyncCalls, 1);
 }
+
+TEST_F(NetworkTimeTest, RequestRestartsSntpThatIsAlreadyRunning) {
+  fake_sntp::enabled = true;
+  networkTime::request();
+  EXPECT_EQ(fake_sntp::restarts, 1);
+  EXPECT_EQ(fake::startSyncCalls, 0);
+}
+
+TEST_F(NetworkTimeTest, RequestStartsSntpThatIsOff) {
+  fake_sntp::enabled = false;
+  networkTime::request();
+  EXPECT_EQ(fake::startSyncCalls, 1);
+  EXPECT_EQ(fake_sntp::restarts, 0);
+}
+
+namespace {
+// The first request is lost; the answer comes 300 ms after the second one.
+void answerTheSecondRequest() {
+  if (fake_sntp::restarts == 2) stepIn(300);
+}
+}  // namespace
+
+TEST_F(NetworkTimeTest, ALostFirstRequestIsAskedAgainWithinTheWait) {
+  fake_sntp::enabled = true;
+  fake_sntp::onRestart = answerTheSecondRequest;
+  const unsigned long began = fake_arduino::ticks;
+
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(fake_sntp::restarts, 2);
+  EXPECT_GE(fake_arduino::ticks, began + networkTime::RETRY_MS + 300);
+  EXPECT_LT(fake_arduino::ticks, began + 5000);
+}
+
+TEST_F(NetworkTimeTest, AStepBeforeTheRetryMakesNoSecondRequest) {
+  fake_sntp::enabled = true;
+  stepIn(networkTime::RETRY_MS - 500);
+
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(fake_sntp::restarts, 1);
+}
+
+TEST_F(NetworkTimeTest, ANewStepThatNeverComesIsAskedTwiceAndStillEndsAtTheLimit) {
+  fake_sntp::enabled = true;
+  const unsigned long began = fake_arduino::ticks;
+
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_EQ(fake_sntp::restarts, 2);
+  EXPECT_EQ(fake_sntp::restartTick, began + networkTime::RETRY_MS);
+  EXPECT_GE(fake_arduino::ticks, began + networkTime::WAIT_MS);
+  EXPECT_LT(fake_arduino::ticks, began + networkTime::WAIT_MS + 200);
+}
+
+// The join has just asked: the restart drops that answer, and a server that limits its rate may skip the next one.
+TEST_F(NetworkTimeTest, WaitForStepAlsoAsksAgainWhenItsFirstRequestIsLost) {
+  fake_sntp::enabled = true;
+  fake_sntp::onRestart = answerTheSecondRequest;
+  const unsigned long began = fake_arduino::ticks;
+
+  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::ARRIVED);
+  EXPECT_EQ(fake_sntp::restarts, 2);
+  EXPECT_LT(fake_arduino::ticks, began + 5000);
+}
+
+TEST_F(NetworkTimeTest, WaitForStepAsksTwiceAtMost) {
+  fake_sntp::enabled = true;
+  EXPECT_EQ(networkTime::waitForStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_EQ(fake_sntp::restarts, 2);
+}
