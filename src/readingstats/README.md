@@ -403,6 +403,9 @@ one.
 
 ### Keep clock during sleep
 
+The owner runs this list. It must pass on an X4 with a dev build (a `crossmx-dev-<hash>` prerelease) before any
+stable release.
+
 X4 only, with the setting on (see "The setting" above). How it works:
 [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10). Lines of the clock log:
 [power/drift-log.md](power/drift-log.md). Flash used by strings: [hooks/i18n.md](hooks/i18n.md).
@@ -427,60 +430,103 @@ and the "Syncing device" page. Its expected values are the output of the firmwar
 `test/test_crossmx_strings.py` proves that this is the only setting added since that commit.
 
 Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
-and how much battery the sleep uses:
+and how much battery the sleep uses. Run the lines in this order.
 
-- **GPIO13 latch.** On battery above 20%, sleep, wait past one timer wake (3 hours), then wake with
-  power. Repeat with USB plugged in and unplugged during the sleep. Expected: the device wakes with the
-  right time each time. Failure signs: a cold boot, "--:--", a reset at the wake.
-- **Panel on a timer wake.** Leave it asleep past a timer wake. Expected: the sleep picture does not change or
-  fade. Hold power around a timer wake (the serial log shows the wake), so the timer wake becomes a normal boot: the
-  first screen draws correctly. Do the same after a power press that was too short.
-- **SD write at wake.** After a night, open the clock log (its files are named in
-  [power/drift-log.md](power/drift-log.md)). Expected: one `wake` and one
-  `sleep` line about every 3 hours, and all books and settings intact. Failure signs: missing or broken
-  lines, an SD card error at the next boot.
-- **Setting off.** Turn "Keep clock during sleep" off, then sleep on battery. Expected: the next sleep cuts the
-  battery, and after the wake the hour is hidden. With the row on, the clock keeps running.
-- **Row on an X3.** Expected: the row is missing on an X3, in Settings > System > Clock and on the web settings page.
-- **Usage lines.** Expected: the two small lines under the Clock list ("Last sync", "Last sleep") match the clock log.
-  With the setting off both are hidden.
-- **A night above 20%.** Expected: the clock shows "13:00" or "~13:00", not "--:--", and the log shows how
-  much battery the night used.
-- **20% or less.** Expected: on battery the power is cut and the next start shows "--:--". On USB, unplugging
-  cuts the power.
-- **Real battery level.** Measure the cell with a multimeter near full, near half and near 3.74 V.
-  Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
-  smaller than 10%, and USB plugged in and unplugged is each seen correctly. Failure signs: a level of
-  0% or 100% at mid charge, jumps between reads, USB seen as present after unplugging.
-- **Wi-Fi join.** Join a saved network from the Wi-Fi screen, run "Sync Clock Now", refresh All Devices
-  with Wi-Fi off, then sleep with Sync On Sleep on. Expected: each path joins and gets the time, normally
-  within 5 s. Failure signs: a hang, a network in range not joined, a time that arrives only after 5 s or
-  more.
-- **Panel in a silent sync.** With a saved network in range and the serial log open, leave it asleep past a
-  silent sync (first one 15 minutes after the sleep when the last sync is 3 hours old or more). Expected:
-  the panel does not change, the log shows the sync result, the clock log gets a wake, a sync and a sleep
-  line, and after a night there is no new session. Failure signs: a flash, a new picture, a session made at
-  night.
-- **Power press in a silent sync.** Hold power while the log shows the join. Expected: the sync stops and
-  the book opens, drawn correctly, with the SD card readable; a press that is too short sleeps again.
-  Failure signs: a blank panel, an SD card error, a press that is ignored while held.
-- **Battery cut before Wi-Fi.** At 20% or less, off USB, wait for the timer wake. Expected: the power is cut
-  and the log shows no join. On USB at the same level the sync runs.
-- **"Syncing device" shows only when needed.** Wake with a time that is not trusted ("~13:00" or "--:--") and a saved
-  network in range. Expected: the page shows once and the clock becomes "13:00". Sleep and wake again: no page. Failure
-  signs: the page with "13:00", at every wake, on an X3, with the setting off or with no saved network.
-- **"Syncing device" ends by itself.** Do it again with the network out of range, then with a network that has no
-  internet. Expected: "Sync failed" within about 20 s, then the book opens on the same page; no new page for 3 hours.
-- **Restart after "Syncing device".** Expected: the page changes to the book or Home with no loading popup and no white
-  page in between. Buttons, free memory and the Bluetooth page turner then work as usual.
-- **Crash or battery pull during "Syncing device".** Reset the device, and in another run pull the battery, while the
-  page shows, then start it. Expected: the book opens without the page and without Wi-Fi, and the device does not go
-  back to sleep. Failure signs: the page again at that start, a crash screen, a loop.
-- **Power during "Syncing device".** Hold power. Expected: the device sleeps, and the next wake opens the book.
-- **Book sync on a slow network.** On a slow or throttled network, with a sync account and an EPUB open, wake with an
-  untrusted time. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
-  uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
-  bookmark is missing or doubled on the server, the server's progress moved back.
-- **Smart Sync at wake.** With Smart Sync, sync the book on the X4 first, read further on another device and sync it there, then wake with an untrusted time. Expected: "Moved from ... to ...", and the book opens on that page.
-- **Ask Every Time at wake.** The same with Ask Every Time. Expected: a question with both positions; "Continue from there" opens that page, "Stay here" keeps yours, and with no answer until auto-sleep the next wake opens the book on your page.
-- **No repeat.** After a move or "Stay here", cause the "Syncing device" page again with no new reading elsewhere. Expected: no move and no question, also after Go to % back.
+Awake, with a saved network in range:
+
+1. **Usage lines.** Expected: the two small lines under the Clock list ("Last sync", "Last sleep") match the clock log.
+   With the setting off both are hidden.
+2. **Real battery level.** Measure the cell with a multimeter near full, near half and near 3.74 V.
+   Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
+   smaller than 10%, and USB plugged in and unplugged is each seen correctly. Failure signs: a level of
+   0% or 100% at mid charge, jumps between reads, USB seen as present after unplugging.
+3. **Wi-Fi join.** Join a saved network from the Wi-Fi screen, run "Sync Clock Now", refresh All Devices
+   with Wi-Fi off, then sleep with Sync On Sleep on. Expected: each path joins and gets the time, normally
+   within 5 s. Failure signs: a hang, a network in range not joined, a time that arrives only after 5 s or
+   more.
+4. **Sync Progress screen.** Open a book and use Sync Progress with the server record ahead, behind and equal, each
+   with Smart Sync and with Ask Every Time. Expected: the same prompts as before this feature. Failure signs: a wrong
+   page or device name, the wrong option selected, a damaged screen, `Framebuffer restore failed` in the serial log.
+
+Asleep above 20% battery:
+
+5. **GPIO13 latch.** On battery above 20%, sleep, wait past one timer wake (3 hours), then wake with
+   power. Repeat after several silent syncs, and with USB plugged in and unplugged during the sleep. Expected: the
+   device wakes with the right time each time. Failure signs: a cold boot, "--:--", a reset at the wake.
+6. **Panel on a timer wake.** Leave it asleep past a timer wake. Expected: the sleep picture does not change or
+   fade. Hold power around a timer wake (the serial log shows the wake), so the timer wake becomes a normal boot: the
+   first screen draws correctly. Do the same after a power press that was too short.
+7. **Panel in a silent sync.** With a saved network in range and the serial log open, leave it asleep past a
+   silent sync (first one 15 minutes after the sleep when the last sync is 3 hours old or more). Expected:
+   the panel does not change, the log shows the sync result, the clock log gets a wake, a sync and a sleep
+   line, and after a night there is no new session. Failure signs: a flash, a new picture, a session made at
+   night.
+8. **Power press in a silent sync.** Hold power while the log shows the join. Expected: the sync stops and
+   the book opens, drawn correctly, with the SD card readable; a press that is too short sleeps again.
+   Failure signs: a blank panel, an SD card error, a press that is ignored while held.
+9. **A night above 20%.** Expected: the clock shows "13:00" or "~13:00", not "--:--", and the log shows how
+   much battery the night used.
+10. **SD write at wake.** After a night, open the clock log (its files are named in
+    [power/drift-log.md](power/drift-log.md)). Expected: one `wake` and one
+    `sleep` line about every 3 hours, and all books and settings intact. Failure signs: missing or broken
+    lines, an SD card error at the next boot.
+
+Low battery:
+
+11. **20% or less.** Expected: on battery the power is cut and the next start shows "--:--". On USB, unplugging
+    cuts the power.
+12. **Battery cut before Wi-Fi.** At 20% or less, off USB, wait for the timer wake. Expected: the power is cut
+    and the log shows no join. On USB at the same level the sync runs.
+13. **Clock texts.** Look at "13:00", "~13:00" and "--:--" in the header and in the reader status bar, with the 12-hour
+    and the 24-hour clock. Expected: every text is complete. "--:--" may sit slightly higher in the header than digits
+    do. Failure signs: cut text, or text over the battery, the title or the page progress.
+
+The "Syncing device" page. It needs a time that is not trusted ("~13:00" or "--:--") and a saved network, and shows
+at most once in 3 hours unless the battery was cut. A good sync makes the time trusted again, so before each run cut
+the power (sleep at 20% or less off USB, or pull the battery), then wake:
+
+14. **"Syncing device" shows only when needed.** Wake with a time that is not trusted and a saved
+    network in range. Expected: the page shows once and the clock becomes "13:00". Sleep and wake again: no page. Failure
+    signs: the page with "13:00", at every wake, on an X3, with the setting off or with no saved network.
+15. **Restart after "Syncing device".** Expected: the page changes to the book or Home with no loading popup and no white
+    page in between. Buttons, free memory and the Bluetooth page turner then work as usual.
+16. **"Syncing device" ends by itself.** Do it again with the network out of range, then with a network that has no
+    internet. Expected: "Sync failed" within about 20 s, then the book opens on the same page; no new page for 3 hours.
+17. **Power during "Syncing device".** Hold power, once at the start and once while "Syncing…" shows. Expected: the
+    device sleeps, in the second case when that phase ends, and the next wake opens the book.
+18. **Crash or battery pull during "Syncing device".** Reset the device, and in another run pull the battery, while the
+    page shows, then start it. Expected: the book opens without the page and without Wi-Fi, and the device does not go
+    back to sleep. Failure signs: the page again at that start, a crash screen, a loop.
+
+Book sync on that page, with a sync account and, unless the line says otherwise, an EPUB open:
+
+19. **Book sync at wake.** Turn Sync On Sleep off, read a few pages, then wake with an untrusted time. Expected: the
+    book opens on the same page, and the server has the position, the session with the right date and the statistics.
+20. **Home or another format.** Wake to Home, and in another run into a book that is not an EPUB. Expected: the page only
+    fixes the clock.
+21. **Book sync on a slow network.** On a slow or throttled network, wake with an
+    untrusted time. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
+    uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
+    bookmark is missing or doubled on the server, the server's progress moved back.
+22. **Smart Sync at wake.** With Smart Sync, sync the book on the X4 first, read further on another device and sync it
+    there, then wake with an untrusted time. Expected: "Moved from ... to ...", and the book opens on that page.
+23. **Ask Every Time at wake.** The same with Ask Every Time. Expected: a question with both positions; "Continue from
+    there" opens that page, "Stay here" keeps yours, and with no answer until auto-sleep the next wake opens the book on
+    your page.
+24. **No repeat.** After a move or "Stay here", cause the "Syncing device" page again with no new reading elsewhere.
+    Expected: no move and no question, also after Go to % back.
+25. **Button held into the question.** Hold Confirm during the sync until the question shows, then release. Expected:
+    the question stays open.
+26. **Power click late in the sync.** With the short power press set to sleep, click power late in a sync that moves the
+    page, then try a long hold. Expected: the long hold sleeps.
+27. **Memory in the book sync.** Keep the serial log open in a book sync with a long chapter and Sync Clippings on, and
+    note the free stack, the lowest free heap and the largest block. Failure signs: an "insufficient heap" line, a
+    crash, a restart loop.
+28. **Spanish.** Repeat a move and a question in Spanish. Expected: the sync line and the question fit. Failure signs: cut
+    text, ghost text from the line before.
+
+The setting itself:
+
+29. **Setting off.** Turn "Keep clock during sleep" off, then sleep on battery. Expected: the next sleep cuts the
+    battery, and after the wake the hour is hidden. With the row on, the clock keeps running.
+30. **Row on an X3.** Expected: the row is missing on an X3, in Settings > System > Clock and on the web settings page.
