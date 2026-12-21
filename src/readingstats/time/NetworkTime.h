@@ -19,8 +19,13 @@ constexpr uint32_t RETRY_MS = 2500;
 
 enum class Wait : uint8_t {
   ARRIVED,    // a step came in during the wait
-  TIMED_OUT,  // none came in WAIT_MS
+  TIMED_OUT,  // none came in the time given
+  STOPPED,    // the stop function asked to end the wait
 };
+
+// Polled before the first wait and then every POLL_MS; returns true to end the wait with STOPPED. A step that
+// arrived by then wins over the stop.
+using StopFn = bool (*)(void* context);
 
 // True while the system clock is not trusted network time (timeSource::Snapshot::trustedAt): no sync in this
 // power-on or, when the clock keeps running in sleep, the last one is clockPolicy::TRUST_S old or more.
@@ -33,7 +38,7 @@ void request();
 // Always asks the network again. It restarts SNTP (an earlier failed attempt in the same wake slows its retries, and
 // trustedtime::startSync() returns early while SNTP is already on), then waits for the generation to change, even
 // when this power-on already has a step: the clock drifts across weeks of deep sleep.
-Wait waitForNewStep(uint32_t timeoutMs = WAIT_MS);
+Wait waitForNewStep(uint32_t timeoutMs = WAIT_MS, StopFn stop = nullptr, void* stopContext = nullptr);
 
 }  // namespace networkTime
 

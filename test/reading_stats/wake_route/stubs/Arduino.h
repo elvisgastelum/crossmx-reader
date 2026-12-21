@@ -39,8 +39,8 @@ inline void pinMode(uint8_t pin, uint8_t mode) {
 }
 inline void digitalWrite(uint8_t pin, uint8_t level) { fake_hw::op(level ? "high" : "low", pin); }
 inline int digitalRead(uint8_t pin) { return pin == 20 && fake_hw::usb ? 1 : 0; }
-inline void delay(uint32_t) {}
-inline unsigned long millis() { return 0; }
+inline void delay(uint32_t ms) { fake_hw::nowMs += ms; }
+inline unsigned long millis() { return fake_hw::nowMs; }
 inline int getCpuFrequencyMhz() { return 160; }
 inline bool setCpuFrequencyMhz(int) { return true; }
 inline void delayMicroseconds(uint32_t) {}

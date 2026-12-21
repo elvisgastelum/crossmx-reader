@@ -12,7 +12,9 @@ class InputManager {
   void update() {}
   bool isDebouncePending() const { return false; }
   bool isPowerButtonPressed() const { return fake_hw::powerPressed; }
-  bool isPowerButtonPhysicallyPressed() const { return fake_hw::powerPressed; }
+  bool isPowerButtonPhysicallyPressed() const {
+    return fake_hw::powerPressed && fake_hw::nowMs < fake_hw::powerReleasedAtMs;
+  }
 
   uint8_t capacitivePageButtonMask() const { return 0; }
   bool prepareForDeepSleep() { return true; }

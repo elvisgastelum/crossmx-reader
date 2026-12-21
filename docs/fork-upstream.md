@@ -230,7 +230,7 @@ hook.
 | Shared Wi-Fi join | `src/network/WifiJoin.h`, `src/network/WifiJoin.cpp`, used by `src/main.cpp` and `src/activities/network/WifiSelectionActivity.cpp` | One stoppable join of a saved network replaces the copies in the callers. |
 | No random SNTP delay | `platformio.ini` | `CONFIG_LWIP_SNTP_STARTUP_DELAY=n` in the C3 envs: the first time request goes out at once. |
 | Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `prepareClockSleep()` holds the pins and arms the timer; without it `startDeepSleep()` is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. A flag-off build calls none of them, so the linker drops them. |
-| Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`. No timer is armed unless `src/` asks, and `begin()` works as upstream. |
+| Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isCrashRestart()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`, which takes the time of the press: `verifyPowerButtonWakeup()` then counts the hold from there. No timer is armed unless `src/` asks, and `begin()` and the hold check of any other wake work as upstream. |
 | One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
 
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.

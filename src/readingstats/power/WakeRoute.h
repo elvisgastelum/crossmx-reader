@@ -9,12 +9,17 @@ namespace wakeRoute {
 
 enum class Route : uint8_t {
   Boot,
-  TimerCheck,  // check the battery and sleep again
+  TimerCheck,  // check the battery, maybe correct the clock, and sleep again
 };
 
-// A power press during a timer wake turns it into a normal boot.
-constexpr Route route(const bool timerWake, const bool powerPressed) {
-  return timerWake && !powerPressed ? Route::TimerCheck : Route::Boot;
+// A start nobody asked for: the sleep timer, or the restart after a crash in a silent wake (it must sleep again).
+constexpr bool silentStart(const bool timerWake, const bool silentWakeRan, const bool crashRestart) {
+  return timerWake || (silentWakeRan && crashRestart);
+}
+
+// A power press during a silent start turns it into a normal boot.
+constexpr Route route(const bool silent, const bool powerPressed) {
+  return silent && !powerPressed ? Route::TimerCheck : Route::Boot;
 }
 
 // The one rule for the panel probe. The probe resets the panel, which ends the panel's own sleep, so only a start

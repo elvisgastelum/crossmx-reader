@@ -11,7 +11,7 @@
 namespace clockLog {
 
 // On a normal boot, after timeSource::begin(): notes the wake when a sleep of this power-on just ended. It reads
-// the battery, so before any radio starts, and touches no SD card.
+// the battery, so before any radio starts, and touches no SD card. A silent wake calls it too, before its sync.
 void wake();
 
 // Last before the sleep, with Wi-Fi off. `reading` holds the battery values; the rest is filled in here. When

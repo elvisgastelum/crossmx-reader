@@ -126,8 +126,13 @@ void HalGPIO::beginDisplayBus() {
 #endif
 }
 
-void HalGPIO::continueAsPowerButtonWake() {
+void HalGPIO::continueAsPowerButtonWake(const unsigned long pressedAtMs) {
   _timerWakeBoots = true;
+  _pressedAtMs = pressedAtMs;
+#if FREEINK_MCU_C3
+  // A silent wake may have mounted the SD card. SPI.begin() does not attach its pins again while the bus runs.
+  SPI.end();
+#endif
   beginDisplayBus();
 }
 
@@ -358,7 +363,8 @@ bool HalGPIO::verifyPowerButtonWakeup(const unsigned long minimumHoldMs) {
   }
   if (!heldAtFirstSample || !inputMgr.isPowerButtonPhysicallyPressed()) return false;
 
-  while (millis() < minimumHoldMs && inputMgr.isPowerButtonPhysicallyPressed()) delay(5);
+  const unsigned long pressedAt = _pressedAtMs;
+  while (millis() - pressedAt < minimumHoldMs && inputMgr.isPowerButtonPhysicallyPressed()) delay(5);
   return inputMgr.isPowerButtonPhysicallyPressed();
 }
 
@@ -398,8 +404,24 @@ bool HalGPIO::isTimerWake() const {
   return esp_reset_reason() == ESP_RST_DEEPSLEEP && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
 }
 
+bool HalGPIO::isCrashRestart() const {
+  switch (esp_reset_reason()) {
+    case ESP_RST_PANIC:
+    case ESP_RST_CPU_LOCKUP:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+    case ESP_RST_BROWNOUT:
+    case ESP_RST_PWR_GLITCH:
+      return true;
+    default:
+      return false;
+  }
+}
+
 HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
-  if (isTimerWake()) return _timerWakeBoots ? WakeupReason::PowerButton : WakeupReason::Timer;
+  if (_timerWakeBoots) return WakeupReason::PowerButton;  // a silent start that became a normal boot
+  if (isTimerWake()) return WakeupReason::Timer;
 
   const auto wakeupCause = esp_sleep_get_wakeup_cause();
   const auto resetReason = esp_reset_reason();
