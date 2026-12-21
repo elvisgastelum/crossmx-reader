@@ -2,12 +2,13 @@
 
 #include <ArduinoJson.h>
 #include <HalMemory.h>
+#include <KOReaderCredentialStore.h>
 #include <Logging.h>
 #include <SecureHttpClient.h>
+#include <SyncDeadline.h>
 
 #include <string>
 
-#include "KOReaderCredentialStore.h"
 #include "KOReaderXPath.h"
 
 int KOReaderSyncClient::lastHttpCode = 0;
@@ -51,6 +52,16 @@ bool insufficientHeap() {
     return true;
   }
   return false;
+}
+
+// Sends through the active SyncDeadline and collects the answer in response.
+int sendForSync(freeink::SecureHttpClient& http, const char* method, const std::string& payload,
+                std::string& response) {
+  return SyncDeadline::send(http, method, payload.empty() ? nullptr : reinterpret_cast<const uint8_t*>(payload.data()),
+                            payload.size(), [&response](const uint8_t* data, const size_t length) {
+                              response.append(reinterpret_cast<const char*>(data), length);
+                              return true;
+                            });
 }
 }  // namespace
 
@@ -147,7 +158,8 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   }
   applyCustomHeaders(http);
   applyAuthHeaders(http);
-  const int httpCode = http.GET();
+  std::string response;
+  const int httpCode = sendForSync(http, "GET", "", response);
   lastHttpCode = httpCode;
 
   LOG_DBG("KOSync", "Get progress response: %d", httpCode);
@@ -167,8 +179,13 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   }
 
   if (httpCode >= 200 && httpCode < 300) {
+    if (http.aborted()) {
+      LOG_ERR("KOSync", "Sync time limit reached while reading progress");
+      http.end();
+      return NETWORK_ERROR;
+    }
     JsonDocument doc;
-    const DeserializationError error = deserializeJson(doc, http.getString().c_str());
+    const DeserializationError error = deserializeJson(doc, response.c_str());
     http.end();
 
     if (error) {
@@ -284,7 +301,8 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   applyCustomHeaders(http);
   applyAuthHeaders(http);
   http.addHeader("Content-Type", "application/json");
-  const int httpCode = http.sendRequest("PUT", body);
+  std::string response;
+  const int httpCode = sendForSync(http, "PUT", body, response);
   http.end();
   lastHttpCode = httpCode;
 
