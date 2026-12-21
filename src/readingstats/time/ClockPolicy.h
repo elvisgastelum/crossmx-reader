@@ -4,6 +4,8 @@
 
 #include <cstdint>
 
+#include "readingstats/power/SleepPolicy.h"
+
 #if defined(CROSSMX_HOST_TEST)
 namespace fake {
 inline bool keepsClock = false;  // what clockPolicy::keepsClock() answers in a host test
@@ -17,13 +19,24 @@ namespace clockPolicy {
 
 constexpr int64_t TRUST_S = 6 * 60 * 60;
 
-// Does the clock keep running in sleep? Device: the build flag CROSSMX_KEEP_CLOCK_TEST (off when undefined).
-// Host test: fake::keepsClock.
+// Is the setting offered on this board? Only a confirmed X4.
+constexpr bool offered(const sleepPolicy::Board board) { return board == sleepPolicy::Board::X4; }
+
+// The clock keeps running only when the setting is on and the board is offered it.
+constexpr bool keepsClock(const bool setting, const sleepPolicy::Board board) { return setting && offered(board); }
+
+// The board as HalGPIO detected it. After gpio.begin().
+sleepPolicy::Board board();
+
+// The device answer: the saved setting on a confirmed X4.
+bool fromSettings();
+
+// Does the clock keep running in sleep? Host test: fake::keepsClock. X4: the saved setting. Other boards: never.
 inline bool keepsClock() {
 #if defined(CROSSMX_HOST_TEST)
   return fake::keepsClock;
-#elif CROSSMX_KEEP_CLOCK_TEST
-  return true;
+#elif FREEINK_DEVICE_X4
+  return fromSettings();
 #else
   return false;
 #endif

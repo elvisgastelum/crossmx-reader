@@ -56,21 +56,30 @@ void add(driftLog::Batch& batch, const driftLog::Entry& entry, const bool mayWri
   }
 }
 
-// The syncs of this power-on are kept by stepLog, also across a silent restart. They hold no battery values.
-void addSyncs(Record& rec, const bool mayWrite) {
+// Calls visit(entry) for each sync of this power-on that has no line yet, oldest first, and moves `nextGeneration`
+// and `state` on as a line would. They hold no battery values. stepLog keeps them also across a silent restart.
+// When stepLog cannot be read yet, nothing is visited and they stay for the next time.
+template <typename Visit>
+void forEachNewSync(const uint32_t span, uint32_t& nextGeneration, driftLog::State& state, Visit visit) {
   const uint32_t generation = timeSource::snapshot().generation;
-  if (generation == rec.nextGeneration) return;
+  if (generation == nextGeneration) return;
   auto steps = makeUniqueNoThrow<stepLog::Corrections>();
-  if (!steps || !stepLog::load(*steps)) return;  // they stay for the next sleep
-  // Oldest first. Over the list, not the generations: without timeSource::begin() those can be any number.
+  if (!steps || !stepLog::load(*steps)) return;
+  // Over the list, not the generations: without timeSource::begin() those can be any number.
   for (size_t i = 0; i < steps->count; ++i) {
     const timeSource::Correction& step = steps->items[i];
-    if (step.span != rec.span || step.generation < rec.nextGeneration || step.generation >= generation) continue;
+    if (step.span != span || step.generation < nextGeneration || step.generation >= generation) continue;
     driftLog::Reading reading;
     reading.deviceTime = step.before;
-    add(rec.batch, driftLog::sync(reading, step.after, rec.state), mayWrite);
-    rec.nextGeneration = step.generation + 1;
+    state.lastSync = step.previousSync;  // it may have no line: with the setting off a sync leaves no correction
+    visit(driftLog::sync(reading, step.after, state));
+    nextGeneration = step.generation + 1;
   }
+}
+
+void addSyncs(Record& rec, const bool mayWrite) {
+  forEachNewSync(rec.span, rec.nextGeneration, rec.state,
+                 [&](const driftLog::Entry& entry) { add(rec.batch, entry, mayWrite); });
 }
 }  // namespace
 
@@ -88,8 +97,34 @@ void clockLog::sleep(driftLog::Reading reading, const bool bluetoothOff) {
   Record& rec = record();
   if (rec.state.sleepAt != 0) add(rec.batch, driftLog::wake(reading, rec.state), bluetoothOff);
   addSyncs(rec, bluetoothOff);
+  // A sync made while the setting was off has no line, but the clock was right then too.
+  const timeSource::Snapshot now = timeSource::snapshot();
+  if (now.synced) rec.state.lastSync = now.lastSync;
   add(rec.batch, driftLog::sleepStart(reading, rec.state), bluetoothOff);
   if (bluetoothOff) driftLog::write(rec.batch);
+}
+
+bool clockLog::summary(driftLog::Summary& out) {
+  out = driftLog::Summary{};
+  if (!driftLog::load(out)) {
+    out = driftLog::Summary{};
+    return false;
+  }
+  Record& rec = record();
+  for (uint8_t i = 0; i < rec.batch.count; ++i) out.feed(rec.batch.entries[i]);
+  // On copies: the record keeps what the next sleep has to write.
+  driftLog::State state = rec.state;
+  uint32_t nextGeneration = rec.nextGeneration;
+  forEachNewSync(rec.span, nextGeneration, state, [&](const driftLog::Entry& entry) { out.feed(entry); });
+  // A sync made while the setting was off has no line, so nobody knows how far the clock was off.
+  const timeSource::Snapshot now = timeSource::snapshot();
+  if (now.synced && now.lastSync > out.lastSync) {
+    driftLog::Entry entry;
+    entry.event = driftLog::Event::Sync;
+    entry.realTime = now.lastSync;
+    out.feed(entry);
+  }
+  return true;
 }
 
 #endif

@@ -20,6 +20,12 @@
 #include "readingstats/ClockDisplay.h"
 #include "readingstats/ui/ClockSetActivity.h"
 #include "readingstats/ui/ClockSetModel.h"
+#if FREEINK_DEVICE_X4
+#include <algorithm>
+
+#include "readingstats/power/ClockLog.h"
+#include "readingstats/time/ClockPolicy.h"
+#endif
 #endif
 
 namespace fui = freeink::ui;
@@ -34,6 +40,9 @@ enum MenuItem {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   ITEM_SET_TIME,
   ITEM_SET_DATE,
+#if FREEINK_DEVICE_X4
+  ITEM_KEEP_CLOCK,
+#endif
 #endif
 };
 
@@ -43,6 +52,9 @@ const StrId menuNames[ClockSettingsActivity::ITEM_COUNT] = {
     StrId::STR_CLOCK_IN_HEADER, StrId::STR_CLOCK_SYNC_NOW,
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
     StrId::STR_RS_CLOCK_SET_TIME, StrId::STR_RS_CLOCK_SET_DATE,
+#if FREEINK_DEVICE_X4
+    StrId::STR_RS_KEEP_CLOCK,
+#endif
 #endif
 };
 // clang-format on
@@ -62,6 +74,10 @@ void ClockSettingsActivity::onEnter() {
   }
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   refreshCheckNote();
+#if FREEINK_DEVICE_X4
+  keepClockOffered_ = clockPolicy::offered(clockPolicy::board());
+  loadUsage();
+#endif
 #endif
 }
 
@@ -95,6 +111,9 @@ void ClockSettingsActivity::activateIndex(const int index) {
         applied_ = {};
         startActivityForResult(std::move(activity), [this](const ActivityResult&) {
           refreshCheckNote();
+#if FREEINK_DEVICE_X4
+          loadUsage();
+#endif
           requestUpdate();
         });
 #else
@@ -119,6 +138,12 @@ void ClockSettingsActivity::activateIndex(const int index) {
       }
       return;
     }
+#if FREEINK_DEVICE_X4
+    case ITEM_KEEP_CLOCK:
+      SETTINGS.keepClockInSleep = SETTINGS.keepClockInSleep ? 0 : 1;
+      loadUsage();
+      break;
+#endif
 #endif
     default:
       return;
@@ -147,6 +172,9 @@ void ClockSettingsActivity::buildScreen(UiScreen& screen) {
   const bool timeShown =
       clockSet::syncRowTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1, SETTINGS.clockHasBeenSynced);
   rowItems_[ITEM_SYNC].value = timeShown ? syncTime_ : tr(STR_NOT_SET);
+#if FREEINK_DEVICE_X4
+  GUI.setCheckboxRow(rowItems_[ITEM_KEEP_CLOCK], SETTINGS.keepClockInSleep);
+#endif
 #else
   rowItems_[ITEM_SYNC].value =
       SETTINGS.clockHasBeenSynced && halClock.formatTime(syncTime_, sizeof(syncTime_), SETTINGS.clockFormat == 1)
@@ -164,11 +192,27 @@ void ClockSettingsActivity::buildScreen(UiScreen& screen) {
     screen.textArea(note, static_cast<int16_t>(screen.target().lineHeight(note.style.font) * 2),
                     fui::LayoutAnchor::Bottom);
   }
+#if FREEINK_DEVICE_X4
+  // Formatted here, so a change of zone or format shows at once. Empty without data and with the setting off.
+  clockSet::formatUsage(usage_, sizeof(usage_), summary_, SETTINGS.clockFormat == 1);
+  if (usage_[0] != '\0') {
+    // Above the note: the last sync and the last sleep, wrapped to at most four lines.
+    fui::TextAreaProps usage;
+    usage.text = usage_;
+    usage.showCaret = false;
+    usage.style = screen.theme().smallText;
+    const uint32_t measured =
+        fui::textAreaMeasure(screen.target(), screen.contentRect().width, usage_, usage.style, 0).lineCount;
+    const int16_t lines = static_cast<int16_t>(std::min<uint32_t>(measured, 4));
+    screen.textArea(usage, static_cast<int16_t>(screen.target().lineHeight(usage.style.font) * lines),
+                    fui::LayoutAnchor::Bottom);
+  }
+#endif
 #endif
 
   fui::ListProps props;
   props.items = rowItems_;
-  props.count = ITEM_COUNT;
+  props.count = listCount();
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
   props.valueInset = 8;
@@ -184,4 +228,13 @@ void ClockSettingsActivity::refreshCheckNote() {
   const bool hasResult = manualClock::lastCheck(result);
   clockSet::formatNote(note_, sizeof(note_), applied_, hasResult, result);
 }
+
+#if FREEINK_DEVICE_X4
+void ClockSettingsActivity::loadUsage() {
+  driftLog::Summary summary;
+  if (clockPolicy::keepsClock()) clockLog::summary(summary);
+  RenderLock lock(*this);
+  summary_ = summary;
+}
+#endif
 #endif

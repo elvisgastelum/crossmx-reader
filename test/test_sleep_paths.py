@@ -65,4 +65,22 @@ in_order(
     "timeSource::begin(clockLost);",
     "if (clockPolicy::keepsClock()) clockLog::wake();",
 )
+# A card that cannot be read cuts the power in sleep, before anything else starts and before the file is read.
+in_order(
+    SETUP,
+    "if (!Storage.begin()) {",
+    "SETTINGS.keepClockInSleep = 0;",
+    "setupDisplayAndFonts(",
+    "return;",
+    "SETTINGS.loadFromFile()",
+)
+
+# The test build flag is gone from code.
+leftovers = [
+    str(path.relative_to(ROOT))
+    for pattern in ("src/**/*.h", "src/**/*.cpp", "platformio*.ini")
+    for path in ROOT.glob(pattern)
+    if "CROSSMX_KEEP_CLOCK_TEST" in path.read_text()
+]
+assert not leftovers, leftovers
 print("sleep paths OK")

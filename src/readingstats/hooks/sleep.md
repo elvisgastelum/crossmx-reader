@@ -23,13 +23,16 @@ keeps its values 0..8.
 | src/main.cpp | 693 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
 | src/main.cpp | 727 | A timer wake starts without the panel probe; any other start first releases the pins the sleep held (APC-10). |
 | src/main.cpp | 747 | A timer wake checks the battery and sleeps again, or boots when power is pressed (APC-10). |
+| src/main.cpp | 781 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
 ## Sleep with the clock running (APC-10)
 
-Only with the clock policy on (`time/ClockPolicy.h`). With it off every path
-below sleeps and starts as before.
+Only with the clock policy on (`time/ClockPolicy.h`): the Keep clock during
+sleep setting is on and the board is a confirmed X4 (see "Keep clock during
+sleep" in [settings.md](settings.md)). With it off every path below sleeps and
+starts as before.
 
 `sleepNow` in `src/main.cpp` is the one way into deep sleep: normal sleep, a
 power press that was too short, a start by USB power, and a timer wake. It

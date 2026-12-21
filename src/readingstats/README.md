@@ -107,13 +107,28 @@ new span; on a board with no chip date the time is estimated until the next sync
 the clock was lost. The queue of up to 8 unsaved corrections and the step that checks a hand-set clock are in their
 own RTC blocks with their own magic words, so the span record and its magic stay the same.
 
-**Test build flag.** `CROSSMX_KEEP_CLOCK_TEST` turns the policy on. It is off in every build of the repository.
-To try it, add `-DCROSSMX_KEEP_CLOCK_TEST=1` to `build_src_flags` of an env in your personal
-`platformio.local.ini` (repeat the fork flags, since `build_src_flags` is replaced, not extended). With it an X4
-above 20% keeps its clock through sleep and checks the battery every 3 hours (see
+**The setting.** "Keep clock during sleep" (`CrossPointSettings::keepClockInSleep`, JSON key `keepClockInSleep`)
+turns the policy on. The policy, `clockPolicy::keepsClock()`, is the saved setting AND a confirmed X4
+(`HalGPIO::isConfirmedX4()`). The setting is on by default, also when an older settings file has no key. An X3, an X4
+whose detection was unclear, and every other board never get the policy, and their row is hidden on the device and on the
+web settings page. The value is still saved on an X3, because one image serves both boards; it does nothing there. Images
+without the X4 do not contain the setting.
+
+- A timer wake asks the policy before the settings file is read. This is correct: only a sleep with the setting on arms
+  the timer, the setting can only change while awake, and the default in memory is on.
+- When the SD card fails at boot, the saved value is unknown. `src/main.cpp` turns the policy off for this power-on and
+  saves nothing, so the sleep cuts the power.
+- Setting off is the behavior from before the feature: the battery is cut at sleep, no timer wake, no silent sync, no log
+  line, the hour is hidden after a sleep, no "~" and no "--:--".
+- Turning it off while sessions wait for a date: they are dated with the first sync of this power-on. When a sync has
+  already set the clock, they are published with their own start, which can be some minutes off per hour since that sync.
+  Until the next sleep cuts the power, a clock that ran through earlier sleeps still counts as trusted, so its hour shows
+  without "~". On USB the power is not cut, as before the feature.
+
+With the policy on an X4 above 20% keeps its clock through sleep and checks the battery every 3 hours (see
 [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10)), and the clock log is written
 ([power/drift-log.md](power/drift-log.md)). It also changes the trust rule, the clock texts and the dating of held
-sessions. The flag will be removed when the setting exists.
+sessions. Details of the setting: [hooks/settings.md](hooks/settings.md#keep-clock-during-sleep-apc-12).
 
 ## Manual clock (IRS-18)
 
@@ -384,14 +399,15 @@ one.
 
 ### Keep clock during sleep
 
-X4 only, in a build with `CROSSMX_KEEP_CLOCK_TEST` (see "Test build flag" above). How it works:
+X4 only, with the setting on (see "The setting" above). How it works:
 [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10). Lines of the clock log:
 [power/drift-log.md](power/drift-log.md). Flash used by strings: [hooks/i18n.md](hooks/i18n.md).
 
 Host tests prove the rules: when the battery is cut, the timer, which boards keep the clock, the order
 of the pin calls, that a timer wake skips the panel probe and starts no settings, activity, book, session
 or plugin event, which log lines are written, and that with the policy off the pin calls are those of
-before (`test/reading_stats/wake_route`, `sleep_policy`, `clock_log`, `test/test_sleep_paths.py`).
+before (`test/reading_stats/wake_route`, `sleep_policy`, `clock_log`, `clock_policy`, `test/test_sleep_paths.py`,
+`test/test_keep_clock_setting.py`).
 
 Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
 and how much battery the sleep uses:
@@ -406,6 +422,11 @@ and how much battery the sleep uses:
   [power/drift-log.md](power/drift-log.md)). Expected: one `wake` and one
   `sleep` line about every 3 hours, and all books and settings intact. Failure signs: missing or broken
   lines, an SD card error at the next boot.
+- **Setting off.** Turn "Keep clock during sleep" off, then sleep on battery. Expected: the next sleep cuts the
+  battery, and after the wake the hour is hidden. With the row on, the clock keeps running.
+- **Row on an X3.** Expected: the row is missing on an X3, in Settings > System > Clock and on the web settings page.
+- **Usage lines.** Expected: the two small lines under the Clock list ("Last sync", "Last sleep") match the clock log.
+  With the setting off both are hidden.
 - **A night above 20%.** Expected: the clock shows "13:00" or "~13:00", not "--:--", and the log shows how
   much battery the night used.
 - **20% or less.** Expected: on battery the power is cut and the next start shows "--:--". On USB, unplugging
