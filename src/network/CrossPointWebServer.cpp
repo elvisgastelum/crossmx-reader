@@ -125,6 +125,11 @@ void releaseRequestArguments(WebServer* server) {
 
 constexpr uint16_t LOCAL_UDP_PORT = 8134;
 
+// Exact route paths that never send Access-Control-* headers, whatever the
+// method or status, so pages on other origins cannot read a reply or pass a
+// preflight. This does not block the request: the route must check Origin itself.
+constexpr std::array<const char*, 0> NO_CORS_PATHS{};
+
 // Static pointer for WebSocket callback (WebSocketsServer requires C-style callback)
 CrossPointWebServer* wsInstance = nullptr;
 
@@ -419,10 +424,20 @@ void CrossPointWebServer::begin(GfxRenderer& renderer) {
     return;
   }
 
-  // Add Access-Control-Allow-* headers to every response so web-based clients
-  // and PWAs on other origins can use the HTTP API. Preflight OPTIONS requests
-  // are answered in handleNotFound().
+  // Add Access-Control-Allow-* headers to every response outside NO_CORS_PATHS
+  // so web-based clients and PWAs on other origins can use the HTTP API.
+  // WebDAVHandler answers their preflight OPTIONS requests.
   server->enableCORS(true);
+  // Decided per request and before any other middleware can reply. By path, not
+  // in the route's handler, as WebDAV answers OPTIONS and unmatched GETs.
+  if constexpr (!NO_CORS_PATHS.empty()) {
+    server->addMiddleware([](WebServer& s, Middleware::Callback next) {
+      const String uri = s.uri();
+      s.enableCORS(
+          std::none_of(NO_CORS_PATHS.begin(), NO_CORS_PATHS.end(), [&uri](const char* path) { return uri == path; }));
+      return next();
+    });
+  }
 
   // Redirect captive-portal checks to the home page so the OS opens it (see
   // https://en.wikipedia.org/wiki/Captive_portal#Detection). This runs before
@@ -708,8 +723,8 @@ void CrossPointWebServer::handleJszip() const {
 }
 
 void CrossPointWebServer::handleNotFound() const {
-  // CORS preflight: routes are registered per-method, so OPTIONS requests land
-  // here. The Access-Control-Allow-* headers are added by enableCORS().
+  // Fallback for a CORS preflight, as WebDAVHandler normally claims OPTIONS
+  // first. The Access-Control-Allow-* headers are added by enableCORS().
   if (server->method() == HTTP_OPTIONS) {
     server->send(204, "text/plain", "");
     return;
