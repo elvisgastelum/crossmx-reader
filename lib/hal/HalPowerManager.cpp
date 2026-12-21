@@ -181,6 +181,9 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool wakeOnHeldButton,
     drivePin(BoardConfig::ACTIVE.display.rst, 1);
     if (clockSleep.timerSeconds != 0) esp_sleep_enable_timer_wakeup(clockSleep.timerSeconds * 1000000ULL);
   }
+  // USB or a pressed power button can keep the power on through a cut, so it must not leave pins of the last sleep
+  // held.
+  if (!keepClock) releaseParkedPins();
   parkedPins = holdLatch ? PARKED_WITH_LATCH : keepClock ? PARKED : 0;
 #endif
 

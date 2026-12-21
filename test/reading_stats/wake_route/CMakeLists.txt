@@ -1,5 +1,5 @@
 # The real sleep and wake code, from the policy down to the pin calls. The source list is part of the test: it
-# links no storage, settings, activity, session or plugin code, so a timer wake cannot reach any.
+# links no settings, activity, session or plugin code, so a timer wake cannot reach any.
 # stubs/ comes before the stubs of the battery level test.
 set(SDK ${REPO_ROOT}/freeink-sdk/libs/hardware)
 rs_add_test(WakeRouteTest
@@ -11,6 +11,7 @@ rs_add_test(WakeRouteTest
           ${SDK}/BatteryMonitor/src/BatteryMonitor.cpp
   INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../battery_level/stubs
+           ${CMAKE_CURRENT_SOURCE_DIR}/../held/stubs
            ${REPO_ROOT}/lib/hal
            ${SDK}/BatteryMonitor/include
            ${SDK}/BoardConfig/include

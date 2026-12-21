@@ -13,9 +13,9 @@ namespace clockLog {
 // the battery, so before any radio starts, and touches no SD card.
 void wake();
 
-// Last before the sleep, with Wi-Fi off. `reading` holds the battery values; the rest is filled in here. On a timer
-// wake it notes the wake too and mounts the SD card, with the panel left asleep. With Bluetooth still on nothing is
-// written: the lines wait for the next sleep.
+// Last before the sleep, with Wi-Fi off. `reading` holds the battery values; the rest is filled in here. When
+// wake() did not run (a timer wake) it notes the wake too. The SD card must be mounted. With Bluetooth still on
+// nothing is written: the lines wait for the next sleep.
 void sleep(driftLog::Reading reading, bool bluetoothOff);
 
 }  // namespace clockLog

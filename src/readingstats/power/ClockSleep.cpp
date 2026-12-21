@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <HalGPIO.h>
+#include <HalStorage.h>
 #include <Logging.h>
 #include <TrustedTime.h>
 #include <esp_attr.h>
@@ -32,12 +33,17 @@ sleepPolicy::Battery readBattery(uint16_t& millivolts) {
   battery.known = powerManager.readBatteryLevel(battery.percent, &millivolts);
   return battery;
 }
+// A timer wake has no SD card yet. The panel stays deselected and asleep.
+void mountCard() {
+  HalPowerManager::releaseParkedPins(/*withPanel=*/false);
+  if (!Storage.begin()) LOG_ERR("CLK", "No SD card, the clock log waits");
+}
 }  // namespace
 
 HalPowerManager::ClockSleep clockSleep::plan(const bool bluetoothOff) {
   if (!clockPolicy::keepsClock()) return {};
 
-  // No silent sync exists yet, so savedWifi and secondsSinceSyncAttempt keep their defaults: a check every 3 hours.
+  // A timer wake starts no Wi-Fi, so savedWifi and secondsSinceSyncAttempt keep their defaults: a check every 3 hours.
   sleepPolicy::Inputs in;
   uint16_t millivolts = 0;
   in.keepClockSetting = true;
@@ -63,6 +69,7 @@ HalPowerManager::ClockSleep clockSleep::plan(const bool bluetoothOff) {
     reading.batteryKnown = last.known;
     reading.percent = last.percent;
     reading.millivolts = millivolts;
+    if (gpio.getWakeupReason() == HalGPIO::WakeupReason::Timer) mountCard();
     clockLog::sleep(reading, bluetoothOff);
   }
   // Without the latch the power goes now, or when USB is unplugged.

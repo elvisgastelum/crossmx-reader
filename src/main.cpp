@@ -722,7 +722,7 @@ void setup() {
   silentRebootPayload = 0;
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  const bool timerWake = clockPolicy::keepsClock() && gpio.isTimerWake();
+  const bool timerWake = gpio.isTimerWake();
   if (!timerWake) HalPowerManager::releaseParkedPins();
   gpio.begin(wakeRoute::probesPanel(wakeRoute::route(timerWake, /*powerPressed=*/false)));
 #else
@@ -742,7 +742,7 @@ void setup() {
   }
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // A timer wake checks the battery and sleeps again: no SD card, settings, activity or panel.
+  // A timer wake checks the battery, writes the clock log and sleeps again: no settings, activity or panel.
   if (timerWake && !clockSleep::timerWakeBoots()) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
 #endif
   const auto wakeupReason = gpio.getWakeupReason();

@@ -4,6 +4,7 @@
 #include <BoardConfig.h>
 #include <HalGPIO.h>
 #include <HalPowerManager.h>
+#include <HalStorage.h>
 #include <PowerManager.h>
 #include <TrustedTime.h>
 #include <XteinkDetect.h>
@@ -58,6 +59,7 @@ class WakeRouteTest : public ::testing::Test {
   void SetUp() override {
     fake::keepsClock = true;
     fake::noteCalls = 0;
+    fake::mounts = 0;
     fake_hw::usb = false;
     fake_hw::powerPressed = false;
     fake_hw::deviceOverride = 1;
@@ -79,6 +81,7 @@ class WakeRouteTest : public ::testing::Test {
   static void deviceIs(const uint8_t deviceOverride, const freeink::XteinkVerdict verdict) {
     fake_hw::deviceOverride = deviceOverride;
     fake_hw::verdict = static_cast<int>(verdict);
+    HalPowerManager::releaseParkedPins();  // as every normal start does
     gpio = HalGPIO();
     gpio.begin();
     fake_hw::ops.clear();
@@ -259,13 +262,29 @@ TEST_F(WakeRouteTest, TimerWakeChecksTheBatteryAndSleepsAgain) {
                         "release 13", "output 13", "high 13"};    // and again once the board is known
   EXPECT_EQ(fake_hw::ops, expected);
 
-  EXPECT_TRUE(clockSleep::plan(/*bluetoothOff=*/true).holdLatch);
+  // The clock log gets the SD card and its bus. The panel stays deselected.
   fake_hw::ops.clear();
+  EXPECT_TRUE(clockSleep::plan(/*bluetoothOff=*/true).holdLatch);
+  EXPECT_EQ(fake::mounts, 1);
+  EXPECT_LT(indexOf(fake_hw::ops, "release 12"), indexOf(fake_hw::ops, "log 50"));
+  EXPECT_FALSE(has("release 21"));
+  EXPECT_FALSE(has("release 4"));
+
   battery(MV_20);
   const auto cut = clockSleep::plan(/*bluetoothOff=*/true);
   expectCut(cut);
   EXPECT_EQ(fake::noteCalls, 1);
-  EXPECT_EQ(sleepOps(cut), CUT_AS_TODAY);
+  // A press or USB can keep the power on through this cut, so no pin may stay held for the next start.
+  const Ops ops = sleepOps(cut);
+  for (const int pin : {21, 4, 12, 8, 10}) {
+    EXPECT_TRUE(has("release " + std::to_string(pin))) << pin;
+    EXPECT_FALSE(has("hold " + std::to_string(pin))) << pin;
+  }
+  EXPECT_LT(indexOf(ops, "low 13"), indexOf(ops, "hold 13"));
+  fake_hw::ops.clear();
+  HalPowerManager::restoreLatch();
+  HalPowerManager::releaseParkedPins();
+  EXPECT_TRUE(fake_hw::ops.empty());
 }
 
 TEST_F(WakeRouteTest, PowerPressDuringATimerWakeBootsWithThePanel) {

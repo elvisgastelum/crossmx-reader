@@ -1,6 +1,5 @@
 // Which lines the clock log gets, when they are written, and what a restart or a power loss leaves.
 #include <Arduino.h>
-#include <HalGPIO.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <WiFi.h>
@@ -63,11 +62,8 @@ class ClockLogTest : public ::testing::Test {
     fake::keepsClock = true;
     fake::reset();
     fake::resetCut();
-    fake::mounts = 0;
     fake::wifiMode = WIFI_MODE_NULL;
-    gpio.reason = HalGPIO::WakeupReason::PowerButton;
     powerManager.level = 50;
-    HalPowerManager::busReleases = HalPowerManager::panelReleases = 0;
     powerOn();
   }
 };
@@ -92,18 +88,13 @@ TEST_F(ClockLogTest, ANormalWakeIsWrittenWithTheNextSleep) {
   EXPECT_EQ(log[2].reading.percent, 55);
   EXPECT_EQ(log[2].reading.slowClockCal, 3600000u);
   EXPECT_NEAR(static_cast<double>(log[2].reading.deviceTime), static_cast<double>(time(nullptr)), 5);
-  EXPECT_EQ(fake::mounts, 0);
 }
 
-TEST_F(ClockLogTest, ATimerWakeMountsTheCardAndLeavesThePanelAlone) {
+TEST_F(ClockLogTest, ATimerWakeGetsItsWakeLineFromTheNextSleep) {
   sleepAt(60);
-  gpio.reason = HalGPIO::WakeupReason::Timer;
   sleepAt(59);
   EXPECT_EQ(events(), "SWS");
   EXPECT_EQ(lines()[1].batteryUsed, 1);
-  EXPECT_EQ(fake::mounts, 1);
-  EXPECT_EQ(HalPowerManager::busReleases, 1);
-  EXPECT_EQ(HalPowerManager::panelReleases, 0);
 }
 
 TEST_F(ClockLogTest, EverySyncGetsOneLineAlsoAfterASave) {
@@ -128,6 +119,18 @@ TEST_F(ClockLogTest, EverySyncGetsOneLineAlsoAfterASave) {
   EXPECT_EQ(events(), "NNSWS") << "a sync is logged once";
 }
 
+TEST_F(ClockLogTest, ASyncWhoseFileCannotBeReadYetIsLoggedLater) {
+  const int64_t now = time(nullptr);
+  timeSource::recordStep(100, now);
+  ASSERT_TRUE(stepLog::save());
+  ASSERT_TRUE(Storage.rename(stepLog::PATH, "/away"));  // a card that did not mount reads as no file
+  sleepAt(50);
+  EXPECT_EQ(events(), "S");
+  ASSERT_TRUE(Storage.rename("/away", stepLog::PATH));
+  sleepAt(50);
+  EXPECT_EQ(events(), "SWNS");
+}
+
 TEST_F(ClockLogTest, MoreLinesThanOneWriteHoldsAreAllKept) {
   const int64_t now = time(nullptr);
   for (int i = 0; i < 7; ++i) timeSource::recordStep(now + i, now + i);
@@ -150,6 +153,17 @@ TEST_F(ClockLogTest, LinesWaitWhileARadioIsOn) {
   clockLog::wake();
   sleepAt(56);
   EXPECT_EQ(events(), "SWSWS");
+}
+
+// A start without a readable SD card ends before timeSource::begin(), so RTC memory still holds power-on garbage.
+TEST_F(ClockLogTest, GarbageInRtcMemoryDoesNotHoldUpTheSleep) {
+  timeSource::detail::rtc.magic = 0x5A5A5A5A;
+  timeSource::detail::rtc.span = 0xDEADBEEF;
+  timeSource::detail::rtc.generation = 0xFFFFFFF0;
+  const std::clock_t start = std::clock();
+  sleepAt(50);
+  EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 1.0);
+  EXPECT_EQ(events(), "S");
 }
 
 TEST_F(ClockLogTest, APowerLossStartsOver) {

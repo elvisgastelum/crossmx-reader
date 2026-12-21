@@ -3,9 +3,7 @@
 #include "ClockLog.h"
 
 #include <Arduino.h>
-#include <HalGPIO.h>
 #include <HalPowerManager.h>
-#include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <esp_attr.h>
@@ -64,14 +62,15 @@ void addSyncs(Record& rec, const bool mayWrite) {
   if (generation == rec.nextGeneration) return;
   auto steps = makeUniqueNoThrow<stepLog::Corrections>();
   if (!steps || !stepLog::load(*steps)) return;  // they stay for the next sleep
-  for (uint32_t i = rec.nextGeneration; i < generation; ++i) {
-    const timeSource::Correction* step = steps->find(rec.span, i);
-    if (step == nullptr) continue;
+  // Oldest first. Over the list, not the generations: without timeSource::begin() those can be any number.
+  for (size_t i = 0; i < steps->count; ++i) {
+    const timeSource::Correction& step = steps->items[i];
+    if (step.span != rec.span || step.generation < rec.nextGeneration || step.generation >= generation) continue;
     driftLog::Reading reading;
-    reading.deviceTime = step->before;
-    add(rec.batch, driftLog::sync(reading, step->after, rec.state), mayWrite);
+    reading.deviceTime = step.before;
+    add(rec.batch, driftLog::sync(reading, step.after, rec.state), mayWrite);
+    rec.nextGeneration = step.generation + 1;
   }
-  rec.nextGeneration = generation;
 }
 }  // namespace
 
@@ -85,10 +84,6 @@ void clockLog::wake() {
 }
 
 void clockLog::sleep(driftLog::Reading reading, const bool bluetoothOff) {
-  if (gpio.getWakeupReason() == HalGPIO::WakeupReason::Timer) {
-    HalPowerManager::releaseParkedPins(/*withPanel=*/false);
-    if (!Storage.begin()) LOG_ERR("CLK", "No SD card, the clock log waits");
-  }
   complete(reading);
   Record& rec = record();
   if (rec.state.sleepAt != 0) add(rec.batch, driftLog::wake(reading, rec.state), bluetoothOff);
