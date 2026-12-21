@@ -225,6 +225,7 @@ hook.
 | --- | --- | --- |
 | `trustedtime::syncNow()` false failure | `lib/TrustedTime/TrustedTime.cpp` | Returns true after a good SNTP sync. |
 | `HalClock::setUtc()` added | `lib/hal/HalClock.h`, `lib/hal/HalClock.cpp` | Writes the RTC chip with no blocking NTP wait. |
+| `trustedtime::init()` option | `lib/TrustedTime/TrustedTime.h`, `lib/TrustedTime/TrustedTime.cpp` | Off by default. With it, the floor is restored into the clock only when the clock was lost, and `init()` returns true then. |
 
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
 The pinned framework returns `COMPLETED` once and then sets the status back to
@@ -239,6 +240,17 @@ line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
 
 Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
 `COMPLETED` once and then `RESET`.
+
+### `trustedtime::init()` option
+
+`init(true)` is for a clock that keeps running in sleep. It restores the saved
+floor into the clock only when the clock was lost (`time()` is before 2025), and
+returns true then, so the caller can start a new time span. A running clock below
+the floor is left alone: it ran fast and a sync set it back. Without a valid
+saved floor it returns false. `init()` works as upstream. `main.cpp` does not pass
+the option yet.
+
+Test: `test/reading_stats/trustedtime_sync/` and `test/reading_stats/time_step/`.
 
 ### `HalClock::setUtc()`
 
