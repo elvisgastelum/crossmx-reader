@@ -40,6 +40,9 @@ void begin();
 // A manual setting waits for its check: the RTC record of this span, or the NVS record in phase ACTIVE. Any task.
 bool checkPending();
 
+// The pending check can only run after a new step: nothing to retry until one lands. Any task.
+bool checkAwaitsStep();
+
 // What the check found. diff = network time minus manual-based time, in seconds.
 struct Due {
   uint32_t offsetGeneration;
@@ -50,8 +53,7 @@ struct Due {
 
 // Main task. True with the result when network time has arrived and a check is pending; false while a step is under
 // way or the clock changed under the read (retry later). A setting is checked only against a step that came after
-// it: false while no step has landed since the set. A setting made after an earlier sync (policy on) has no
-// recorded step to compare with, so its check ends UNCHECKED with diff 0.
+// it: false while no step has landed since the set.
 bool checkDue(Due& out);
 
 // Main task. Stores the result, then ends the check: the offset is never applied after this returns. On a chip board

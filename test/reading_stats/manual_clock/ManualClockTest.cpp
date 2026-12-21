@@ -632,18 +632,92 @@ TEST_F(ManualClockTest, WithThePolicyOnASetAfterASyncIsCheckedOnlyAgainstANewSte
   EXPECT_TRUE(manualClock::checkPending());
   EXPECT_FALSE(manualClock::checkDue(due));  // the only step so far came before the set
 
+  // The step 30 s after the set finds the manual clock 1200 s ahead: network time minus (before + offset) = -1170.
   step(later, later + 30);
   ASSERT_TRUE(manualClock::checkDue(due));
-  EXPECT_EQ(due.outcome, manualClock::Outcome::UNCHECKED);
-  EXPECT_EQ(due.diff, 0);
+  EXPECT_EQ(due.outcome, manualClock::Outcome::CORRECTED);
+  EXPECT_EQ(due.diff, -1170);
   EXPECT_EQ(due.networkNow, later + 30);
 
   manualClock::finishCheck(due);
   int64_t now;
   EXPECT_FALSE(manualClock::now(now));
   EXPECT_FALSE(manualClock::checkPending());
-  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::UNCHECKED);
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::CORRECTED);
   EXPECT_EQ(timeState::now().state, State::Trusted);
+}
+
+TEST_F(ManualClockTest, WithThePolicyOnASetThatIsCloseToTheNextStepIsAccepted) {
+  fake::keepsClock = true;
+  step(500, JAN_15_2027_0800_UTC);
+  const int64_t later = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  fake::rawTime = later;
+  fake::now = later;
+  ASSERT_EQ(store(later + 1200), Set::SET);
+
+  step(later, later + 1200 + 300);  // 300 s off the manual clock
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(due.diff, 300);
+
+  manualClock::finishCheck(due);
+  EXPECT_FALSE(manualClock::checkPending());
+  EXPECT_EQ(lastCheck().outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(lastCheck().diff, 300);
+}
+
+TEST_F(ManualClockTest, WithThePolicyOnTheCheckUsesTheStepRightAfterTheSetEvenAfterADeepSleepAndAnotherStep) {
+  fake::keepsClock = true;
+  step(500, JAN_15_2027_0800_UTC);
+  const int64_t later = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  fake::rawTime = later;
+  fake::now = later;
+  ASSERT_EQ(store(later + 1200), Set::SET);
+
+  step(later, later + 1200 + 300);                // the step that follows the set
+  timeSource::begin();                            // a deep-sleep wake keeps the records
+  step(later + 5 * HOUR, later + 5 * HOUR + 40);  // a later step must not replace it
+  ASSERT_EQ(timeSource::snapshot().generation, 3u);
+
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::ACCEPTED);
+  EXPECT_EQ(due.diff, 300);
+}
+
+TEST_F(ManualClockTest, WithThePolicyOnTheCheckAwaitsAStepUntilOneLandsAfterTheSet) {
+  fake::keepsClock = true;
+  EXPECT_FALSE(manualClock::checkAwaitsStep());  // nothing is pending
+  EXPECT_FALSE(manualClock::checkPending());
+
+  step(500, JAN_15_2027_0800_UTC);
+  const int64_t later = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  fake::rawTime = later;
+  fake::now = later;
+  ASSERT_EQ(store(later + 1200), Set::SET);
+  EXPECT_TRUE(manualClock::checkPending());
+  EXPECT_TRUE(manualClock::checkAwaitsStep());
+
+  step(later, later + 1500);
+  EXPECT_TRUE(manualClock::checkPending());  // the check has not run yet
+  EXPECT_FALSE(manualClock::checkAwaitsStep());
+}
+
+TEST_F(ManualClockTest, WithThePolicyOnALostManualStepRecordLeavesTheCheckUnchecked) {
+  fake::keepsClock = true;
+  step(500, JAN_15_2027_0800_UTC);
+  const int64_t later = JAN_15_2027_0800_UTC + 6 * HOUR + 60;
+  fake::rawTime = later;
+  fake::now = later;
+  ASSERT_EQ(store(later + 1200), Set::SET);
+  step(later, later + 1500);
+  timeSource::detail::manualStep = timeSource::ManualStepRecord{};  // the record of that step is gone
+
+  manualClock::Due due{};
+  ASSERT_TRUE(manualClock::checkDue(due));
+  EXPECT_EQ(due.outcome, manualClock::Outcome::UNCHECKED);
+  EXPECT_EQ(due.diff, 0);
 }
 
 TEST_F(ManualClockTest, WithThePolicyOnAChipBoardAcceptsASetOnceTheSyncIsStaleAndChecksItAfterANewStep) {
