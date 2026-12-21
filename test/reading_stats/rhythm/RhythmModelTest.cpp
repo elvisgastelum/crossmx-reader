@@ -139,6 +139,12 @@ TEST(RhythmModelTest, NeverSyncedHasNoDayAndOnlyTheNeverSyncedNote) {
   EXPECT_EQ(std::string(tr(STR_RS_NEVER_SYNCED_NOTE)), dateNote(timeState::State::NeverSynced));
 }
 
+TEST(RhythmModelTest, ADriftingClockAddsTheEstimateNoteToo) {
+  I18N.setLanguage(Language::EN);
+  EXPECT_STREQ("Estimated until Wi-Fi sync", dateNote(timeState::State::Drifting));
+  EXPECT_TRUE(datesKnown(timeState::State::Drifting));
+}
+
 TEST(RhythmModelTest, OnlyAnEstimateAddsTheEstimateNote) {
   I18N.setLanguage(Language::EN);
   EXPECT_EQ(nullptr, dateNote(timeState::State::Trusted));

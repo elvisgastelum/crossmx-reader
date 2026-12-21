@@ -19,3 +19,8 @@ void silentRestartToJoinNetwork();
 // Reboots immediately after an activity releases exclusive raw storage. The
 // RTC target ensures setup() lands on Home instead of resuming a reader.
 void restartToHomeAfterStorageHandoff();
+
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+// As silentRestart() or silentRestartToReader(), but without the loading popup: the panel keeps the picture it shows.
+void silentRestartKeepingScreen(bool toReader);
+#endif

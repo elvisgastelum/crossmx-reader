@@ -34,7 +34,7 @@ Stamp stampFrom(const Inputs& in) {
   }
   // Never 0 or negative: the held store takes a start above 0, and a session needs one to count.
   stamp.epoch = std::max<int64_t>(in.rawNow, 1);
-  stamp.tag.trusted = in.hasStep;
+  stamp.tag.trusted = in.syncTrusted;
   return stamp;
 }
 
@@ -54,7 +54,7 @@ Stamp take() {
     in.chipPlausible = timeState::chipDate(in.chipEpoch);
     in.rawNow = timeState::rawTime();
     const timeSource::Snapshot after = timeSource::snapshot();
-    in.hasStep = before.hasStep;
+    in.syncTrusted = before.trustedAt(in.rawNow);
     in.span = before.span;
     in.generation = before.generation;
     consistent = !after.stepping && before.generation == after.generation;
@@ -120,7 +120,9 @@ Disposition flushSession(const Facts& facts) {
   }
   int64_t offset = 0;
   uint32_t offsetGeneration = 0;
-  if (held.generation == 0 && held.span == now.span && manualClock::rawOffset(offset, offsetGeneration)) {
+  // The offset is over the clock of the current step generation; a session stamped before a step does not share it.
+  if (held.generation == 0 && now.generation == 0 && held.span == now.span &&
+      manualClock::rawOffset(offset, offsetGeneration)) {
     // A chip start is a date, not a raw stamp: the offset is taken against the chip.
     int64_t chip = 0;
     if (facts.fromChip && timeState::chipEpoch(chip)) offset += timeState::rawTime() - chip;

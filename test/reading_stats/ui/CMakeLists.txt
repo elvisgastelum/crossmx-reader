@@ -16,6 +16,7 @@ rs_add_test(ClockSetModelTest
   SOURCES ClockSetModelTest.cpp
           ${REPO_ROOT}/src/readingstats/ui/ClockSetModel.cpp
           ${REPO_ROOT}/src/readingstats/ClockDisplay.cpp
+          ${REPO_ROOT}/src/readingstats/DateFormat.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp
           ${REPO_ROOT}/src/readingstats/time/ManualClock.cpp

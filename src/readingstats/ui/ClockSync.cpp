@@ -19,7 +19,7 @@ bool runWithoutChip(GfxRenderer& renderer, char* timeBuf, const size_t timeBufSi
   // board with a manual record, chipRepair::poll writes the chip after CHECKED is stored.
   if (networkTime::waitForNewStep() == networkTime::Wait::TIMED_OUT) return false;
   if (dating::dateAndPublish().announced > 0) pluginevents::drain(&renderer);
-  char buf[9];
+  char buf[clockDisplay::TEXT_SIZE];
   if (clockDisplay::formatTime(buf, sizeof(buf), SETTINGS.clockFormat == 1)) {
     snprintf(timeBuf, timeBufSize, "%s", buf);
   }

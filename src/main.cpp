@@ -32,15 +32,12 @@
 #include <esp_wifi.h>
 #include <time.h>
 
-#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
-#include <utility>
-#include <vector>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -51,24 +48,33 @@
 #include "OpdsTokenStore.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
-#include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/CrossPointWebServer.h"
+#include "network/WifiJoin.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "activities/boot_sleep/SleepActivity.h"
 #include "readingstats/SleepStats.h"
 #include "readingstats/dating/UploadDating.h"
+#include "readingstats/power/ClockLog.h"
+#include "readingstats/power/ClockSleep.h"
+#include "readingstats/power/SilentSync.h"
+#include "readingstats/power/WakeRoute.h"
 #include "readingstats/session/SessionEvent.h"
 #include "readingstats/time/ChipRepair.h"
+#include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/DeviceTime.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
 #include "sync/ReadingSessionLog.h"
+#if FREEINK_DEVICE_X4
+#include "readingstats/power/SplashRun.h"
+#include "readingstats/ui/SyncSplashActivity.h"
+#endif
 #endif
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
@@ -223,6 +229,16 @@ void silentRestart() { silentRestartTo(SILENT_REBOOT_TARGET_HOME, "home"); }
 void silentRestartToReader() { silentRestartTo(SILENT_REBOOT_TARGET_READER, "reader"); }
 
 void silentRestartToSettings() { silentRestartTo(SILENT_REBOOT_TARGET_SETTINGS, "settings"); }
+
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+void silentRestartKeepingScreen(const bool toReader) {
+  if (deepSleepInProgress) return;
+  armSilentReboot(toReader ? SILENT_REBOOT_TARGET_READER : SILENT_REBOOT_TARGET_HOME);
+  LOG_DBG("MAIN", "Silent restart without popup (target=%s)", toReader ? "reader" : "home");
+  delay(50);
+  ESP.restart();
+}
+#endif
 
 void silentRestartToJoinNetwork() {
   if (deepSleepInProgress) return;
@@ -389,42 +405,6 @@ static bool loadSleepFrameBuffer() {
 // Set while a sleep is in progress once its WiFi join has failed.
 static bool sleepJoinFailed = false;
 
-// The saved networks to try at sleep, best first, at most two. One saved
-// network is tried directly. With several, a scan finds which are in range:
-// the last-used one comes first, then the strongest. The scan costs a few
-// seconds but avoids waiting out the join deadline on a network that is not there.
-static std::vector<WifiCredential> pickSleepNetworks() {
-  std::vector<WifiCredential> picked;
-  if (WIFI_STORE.getCredentialCount() <= 1) {
-    if (auto only = WIFI_STORE.getCredentialAt(0)) picked.push_back(std::move(*only));
-    return picked;
-  }
-  const std::string last = WIFI_STORE.getLastConnectedSsid();
-  std::vector<std::pair<int32_t, WifiCredential>> inRange;
-  const int16_t found = WiFi.scanNetworks();
-  for (int16_t i = 0; i < found; i++) {
-    auto cred = WIFI_STORE.findCredential(WiFi.SSID(i).c_str());
-    if (!cred) continue;
-    // A network can be listed once per access point; keep its strongest entry.
-    const int32_t rssi = cred->ssid == last ? INT32_MAX : WiFi.RSSI(i);
-    const auto same = std::find_if(inRange.begin(), inRange.end(),
-                                   [&](const auto& entry) { return entry.second.ssid == cred->ssid; });
-    if (same == inRange.end()) {
-      inRange.emplace_back(rssi, std::move(*cred));
-    } else if (rssi > same->first) {
-      same->first = rssi;
-    }
-  }
-  WiFi.scanDelete();
-  for (size_t i = 0; i < inRange.size() && i < 2; i++) {
-    const auto best = std::max_element(inRange.begin(), inRange.end(),
-                                       [](const auto& a, const auto& b) { return a.first < b.first; });
-    picked.push_back(std::move(best->second));
-    best->first = INT32_MIN;  // taken
-  }
-  return picked;
-}
-
 // Joins a saved network for work done on the way into sleep.
 // Bounded by a 10-second deadline per network, two networks at most, and
 // skipped below 20% battery; every reason
@@ -436,45 +416,19 @@ static bool joinWifiForSleep(const bool showPopup) {
   sleepJoinFailed = true;
   // A failed reading is not a low battery: only a known low level skips the join.
   uint16_t battery = 0;
-  if (!powerManager.readBatteryPercentage(battery)) {
-    LOG_INF("SLP", "Battery level unreadable; joining WiFi anyway");
-  } else if (battery < 20) {
+  const bool batteryKnown = powerManager.readBatteryPercentage(battery);
+  if (!batteryKnown) LOG_INF("SLP", "Battery level unreadable; joining WiFi anyway");
+  if (!wifiJoin::sleepBatteryAllows(batteryKnown, battery)) {
     LOG_INF("SLP", "Sleep WiFi join skipped: battery %u%% is below 20%%", battery);
     return false;
   }
-  // Sleep can be the first WiFi use since boot or deep-sleep wake.
-  WIFI_STORE.loadFromFile();
   if (showPopup) GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
-  WiFi.mode(WIFI_STA);
-  const std::vector<WifiCredential> networks = pickSleepNetworks();
-  if (networks.empty()) {
-    LOG_INF("SLP", "Sleep WiFi join skipped: no saved network in range");
-    return false;
-  }
-  // A network can be in range and still refuse the join (changed password, weak
-  // signal), so a second saved network gets one attempt.
-  // Same preparation as the WiFi screen's connect: no SDK-stored network, a
-  // clean station state after the scan, and the strongest access point of a
-  // network that has several.
-  WiFi.persistent(false);
-  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  for (const WifiCredential& network : networks) {
-    LOG_INF("SLP", "Joining %s", network.ssid.c_str());
-    WiFi.disconnect(true, true);
-    delay(100);
-    WiFi.begin(network.ssid.c_str(), network.password.c_str());
-    const unsigned long joinDeadline = millis() + 10000;
-    while (WiFi.status() != WL_CONNECTED && millis() < joinDeadline) {
-      delay(100);
-    }
-    if (WiFi.status() == WL_CONNECTED) break;
-    LOG_INF("SLP", "Join of %s timed out (status %d)", network.ssid.c_str(), static_cast<int>(WiFi.status()));
-  }
-  if (WiFi.status() != WL_CONNECTED) return false;
+  // Sleep can be the first WiFi use since boot or deep-sleep wake.
+  const wifiJoin::Result joined = wifiJoin::join({.pick = wifiJoin::Pick::SCAN_IF_SEVERAL, .logTag = "SLP"});
+  if (joined == wifiJoin::Result::NO_NETWORK) LOG_INF("SLP", "Sleep WiFi join skipped: no saved network in range");
+  if (joined != wifiJoin::Result::JOINED) return false;
   // Modem sleep can stall requests for seconds; the radio is torn down right after this work.
   WiFi.setSleep(false);
-  trustedtime::startSync();  // snap the clock floor while the network is up
   sleepJoinFailed = false;
   return true;
 }
@@ -613,6 +567,25 @@ static bool holdSleepWhileUsbPowered() {
 }
 #endif
 
+// Every path into deep sleep ends here. panelAwake: the boot probe reset the panel, and no display call followed.
+static void sleepNow(const bool wakeOnHeldButton, [[maybe_unused]] const bool panelAwake) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  const bleturner::Status bluetooth = bleturner::status();
+  const HalPowerManager::ClockSleep clock =
+      clockSleep::plan(!bluetooth.running && !bluetooth.starting && !bluetooth.stopping);
+  if (clock.keepClock && panelAwake) {
+    // The panel keeps its power, so it needs its own sleep command. No refresh: the picture stays.
+    display.begin(true);
+    display.deepSleep();
+  }
+#endif
+  Storage.prepareForDeepSleep();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  HalPowerManager::prepareClockSleep(gpio, clock);
+#endif
+  powerManager.startDeepSleep(gpio, wakeOnHeldButton);
+}
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
@@ -682,10 +655,8 @@ void enterDeepSleep(bool fromTimeout = false) {
 
   halTiltSensor.deepSleep();
   display.deepSleep();
-  Storage.prepareForDeepSleep();
   LOG_DBG("MAIN", "Entering deep sleep");
-
-  powerManager.startDeepSleep(gpio, wakeOnHeldButton);
+  sleepNow(wakeOnHeldButton, /*panelAwake=*/false);
 }
 
 void setupDisplayAndFonts(bool seamless = false) {
@@ -734,6 +705,10 @@ void setupDisplayAndFonts(bool seamless = false) {
 }
 
 void setup() {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // GPIO13 must be driven before holdPowerRails() releases its hold, or the battery latch dips.
+  HalPowerManager::restoreLatch();
+#endif
   BoardConfig::holdPowerRails();
 
 #ifdef ENABLE_SERIAL_LOG
@@ -764,7 +739,14 @@ void setup() {
   silentRebootTarget = 0;
   silentRebootPayload = 0;
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // First: a silent start (the sleep timer, or the restart after a crash in a silent wake) must sleep again.
+  const bool silentStart = silentSync::begin(gpio.isTimerWake(), gpio.isCrashRestart());
+  if (!silentStart) HalPowerManager::releaseParkedPins();
+  gpio.begin(wakeRoute::probesPanel(wakeRoute::route(silentStart, /*powerPressed=*/false)));
+#else
   gpio.begin();
+#endif
   powerManager.begin();
 
   // Board TX-power ceiling. It can only be set once WiFi has started, so it is
@@ -778,6 +760,11 @@ void setup() {
     WiFi.onEvent(applyTxCap, ARDUINO_EVENT_WIFI_AP_START);
   }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // A silent start checks the battery, may correct the clock, writes the clock log and sleeps again: no settings,
+  // activity or panel.
+  if (silentStart && !clockSleep::timerWakeBoots()) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
+#endif
   const auto wakeupReason = gpio.getWakeupReason();
   // Sample the wake hold now — a click wake is released within milliseconds of
   // boot — but defer the sleep-or-boot decision until SETTINGS is loaded below:
@@ -808,6 +795,10 @@ void setup() {
   // We need 6 open files concurrently when parsing a new chapter
   if (!Storage.begin()) {
     LOG_ERR("MAIN", "SD card initialization failed");
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+    // The saved setting cannot be read: cut the power in sleep, as with the setting off.
+    SETTINGS.keepClockInSleep = 0;
+#endif
     setupDisplayAndFonts(isSilentReboot);
     activityManager.goToFullScreenMessage("SD card error", EpdFontFamily::BOLD);
     return;
@@ -844,6 +835,10 @@ void setup() {
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);
   pluginevents::refreshSubscriptions();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Before adopt(), which would hide that the clock was lost.
+  const bool clockLost = clockPolicy::keepsClock() && trustedtime::init(true);
+#endif
   // Seed the system clock from the battery-backed RTC: on RTC boards it is the
   // only real clock across power-off, and time() is what plugin event
   // timestamps, TLS and file dates read. Placed before trustedtime::init(),
@@ -858,13 +853,17 @@ void setup() {
   }
   // Restore the monotonic clock floor before anything reads time() (event
   // timestamps, loan-expiry checks).
-  trustedtime::init();
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // A clock that kept running is not raised to the floor: a sync may have set it back.
+  if (!clockPolicy::keepsClock()) trustedtime::init();
   // After the floor restore, before SNTP can run: a power-on starts a new span and clears the SNTP step record.
-  timeSource::begin();
+  timeSource::begin(clockLost);
+  if (clockPolicy::keepsClock()) clockLog::wake();
   manualClock::begin();                           // load the NVS record here so the render task never opens NVS
   dating::setPublished(sessionEvent::emitDated);  // a dated session queues its reader.session event
   readingSessionLog::setRawDeviceTime(deviceTime::forSystemClockBatch);  // upload device_time from raw time()
+#else
+  trustedtime::init();
 #endif
   bleturner::begin(pageturner::host, SETTINGS.ble);
 
@@ -876,8 +875,7 @@ void setup() {
       if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
           !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
         LOG_DBG("MAIN", "Power-button wake not held for %lu ms, sleeping", WAKE_HOLD_MS);
-        Storage.prepareForDeepSleep();
-        powerManager.startDeepSleep(gpio);
+        sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);
       }
       break;
     case HalGPIO::WakeupReason::AfterUSBPower:
@@ -896,8 +894,7 @@ void setup() {
       // loop (or sleep right after a flash).
       break;
 #else
-      Storage.prepareForDeepSleep();
-      powerManager.startDeepSleep(gpio);
+      sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);
       break;
 #endif
     case HalGPIO::WakeupReason::AfterFlash:
@@ -981,11 +978,23 @@ void setup() {
 
   const bool isSharedBackPower = (BoardConfig::ACTIVE.input.back == BoardConfig::ACTIVE.input.power &&
                                   BoardConfig::ACTIVE.input.back != BoardConfig::PIN_UNASSIGNED);
+  // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
+  // crashed (indicated by readerActivityLoadCount > 0)
+  const bool wakeToHome = APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
+                          (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
+                          APP_STATE.readerActivityLoadCount > 0;
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  // The last "Syncing device" page ended in a crash or a reset: open the wake target, without the page or the crash
+  // screen (crash_report.txt is written).
+  const bool splashDied = splashRun::takeMarker();
+#else
+  constexpr bool splashDied = false;
+#endif
   if (recoveryFirmwareMode) {
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
     activityManager.replaceActivity(
         std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInputManager, /*recoveryMode=*/true));
-  } else if (rebootedFromPanic) {
+  } else if (rebootedFromPanic && !splashDied) {
     // If we rebooted from a panic, go to crash report screen to show the panic info
     activityManager.goToCrashReport();
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_READER &&
@@ -1003,11 +1012,11 @@ void setup() {
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
-             (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
-             APP_STATE.readerActivityLoadCount > 0) {
-    // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
-    // crashed (indicated by readerActivityLoadCount > 0)
+#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+  } else if (!splashDied && readingstats::startSyncSplash(renderer, mappedInputManager, isSleepWake, !wakeToHome)) {
+    // The page opens the target chosen here after its sync, through a silent restart.
+#endif
+  } else if (wakeToHome) {
     activityManager.goHome(HomeMenuItem::NONE, cleanInitialHome);
   } else {
     // Clear app state to avoid getting into a boot loop if the epub doesn't load

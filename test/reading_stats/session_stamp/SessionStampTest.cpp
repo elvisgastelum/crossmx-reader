@@ -16,8 +16,11 @@
 #include "readingstats/dating/UploadDating.h"
 #include "readingstats/held/HeldSessions.h"
 #include "readingstats/session/SessionStamp.h"
+#include "readingstats/time/ClockPolicy.h"
+#include "readingstats/time/DeviceTime.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
+#include "readingstats/time/TimeState.h"
 #include "sync/ReadingSessionLog.h"
 
 namespace {
@@ -34,12 +37,14 @@ const std::string PATH = "/books/a.epub";
 class SessionStampTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     fake::reset();
     fake::resetCut();
     fake_nvs::storedSpan = 0;
     fake::chipNow = 0;
     fake_nvs::clearKeyed();
     manualClock::detail::reset();
+    fake::keepsClock = false;
     fake::now = FLOOR;
     fake::rawTime = FLOOR;
     timeSource::detail::rtc = timeSource::Record{};
@@ -80,6 +85,30 @@ class SessionStampTest : public ::testing::Test {
     return facts;
   }
 
+  void TearDown() override { fake::keepsClock = false; }
+
+  // What a new session, the stamp and the upload device time say `afterSync` seconds after a sync at TRUE0.
+  struct Seen {
+    timeState::State state;
+    bool stampTrusted;
+    sessionStamp::Disposition disposition;
+    int64_t deviceTime;
+    int64_t raw;
+  };
+  static Seen seenAfterSync(const int64_t afterSync) {
+    const int64_t raw = TRUE0 + afterSync;
+    fake::now = raw;
+    fake::rawTime = raw;
+    Seen seen{};
+    seen.state = timeState::now().state;
+    seen.stampTrusted = sessionStamp::take().tag.trusted;
+    const ReaderSession session = readFor(raw);
+    seen.disposition = sessionStamp::flushSession(factsOf(session));
+    deviceTime::forSystemClockBatch(seen.deviceTime);
+    seen.raw = fake::rawTime;  // the clock at the flush
+    return seen;
+  }
+
   uint32_t span = 0;
 };
 
@@ -90,6 +119,17 @@ std::vector<int64_t> loggedStarts() {
   SessionLogReader::Session session;
   while (reader.next(session)) out.push_back(session.start);
   std::sort(out.begin(), out.end());
+  return out;
+}
+
+std::vector<heldSessions::Held> heldNow() {
+  std::vector<heldSessions::Held> out;
+  heldSessions::forEach(
+      [](void* context, const heldSessions::Held& held) {
+        static_cast<std::vector<heldSessions::Held>*>(context)->push_back(held);
+        return true;
+      },
+      &out);
   return out;
 }
 
@@ -125,7 +165,7 @@ TEST_F(SessionStampTest, WithoutAChipTheRawClockIsStampedAndNeverZero) {
   EXPECT_EQ(sessionStamp::stampFrom(in).epoch, 1);
 
   in.rawNow = TRUE0 + 10;
-  in.hasStep = true;
+  in.syncTrusted = true;
   in.generation = 1;
   stamp = sessionStamp::stampFrom(in);
   EXPECT_EQ(stamp.epoch, TRUE0 + 10);
@@ -437,4 +477,66 @@ TEST_F(SessionStampTest, AHeldSessionWithoutAnOffsetHasNoManualStart) {
         return true;
       },
       nullptr);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOnTheStateTheStampTheRouteAndTheDeviceTimeAllTurnAtSixHours) {
+  fake::keepsClock = true;
+  timeSource::recordStep(FLOOR + 1, TRUE0);
+
+  const Seen inside = seenAfterSync(5 * 3600 + 59 * 60);
+  EXPECT_EQ(inside.state, timeState::State::Trusted);
+  EXPECT_TRUE(inside.stampTrusted);
+  EXPECT_EQ(inside.disposition, sessionStamp::Disposition::APPEND);
+  EXPECT_EQ(inside.deviceTime, inside.raw);
+  EXPECT_EQ(heldSessions::count(), 0u);
+
+  const Seen outside = seenAfterSync(6 * 3600 + 60);
+  EXPECT_EQ(outside.state, timeState::State::Drifting);
+  EXPECT_FALSE(outside.stampTrusted);
+  EXPECT_EQ(outside.disposition, sessionStamp::Disposition::HELD);
+  EXPECT_EQ(outside.deviceTime, 0);
+  EXPECT_EQ(heldSessions::count(), 1u);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOffEverythingStaysAsInsideTheSixHours) {
+  timeSource::recordStep(FLOOR + 1, TRUE0);
+
+  const Seen later = seenAfterSync(6 * 3600 + 60);
+  EXPECT_EQ(later.state, timeState::State::Trusted);
+  EXPECT_TRUE(later.stampTrusted);
+  EXPECT_EQ(later.disposition, sessionStamp::Disposition::APPEND);
+  EXPECT_EQ(later.deviceTime, later.raw);
+  EXPECT_EQ(heldSessions::count(), 0u);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOnASessionStampedBeforeASyncGetsNoManualStartFromASetMadeAfterIt) {
+  fake::keepsClock = true;
+  const ReaderSession session = readFor(FLOOR + 100);  // stamped in generation 0
+  timeSource::recordStep(FLOOR + 500, TRUE0);          // the sync
+  const int64_t later = TRUE0 + 6 * 3600 + 60;         // the sync is no longer trusted
+  fake::now = later;
+  fake::rawTime = later;
+  uint32_t generation = 0;
+  ASSERT_EQ(manualClock::store(later + 1200, generation), manualClock::Set::SET);
+
+  ASSERT_EQ(sessionStamp::flushSession(factsOf(session)), sessionStamp::Disposition::HELD);
+  const auto records = heldNow();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records[0].rawStart, FLOOR + 100);
+  EXPECT_EQ(records[0].generation, 0u);
+  EXPECT_EQ(records[0].manualStart, 0);  // the offset is over the clock after the sync, not the one it was stamped on
+  EXPECT_EQ(records[0].manualGeneration, 0u);
+}
+
+TEST_F(SessionStampTest, WithThePolicyOnASessionStartedWhileDriftingIsHeldInGenerationOne) {
+  fake::keepsClock = true;
+  timeSource::recordStep(FLOOR + 1, TRUE0);
+
+  const Seen outside = seenAfterSync(6 * 3600 + 60);
+  EXPECT_EQ(outside.disposition, sessionStamp::Disposition::HELD);
+  const auto records = heldNow();
+  ASSERT_EQ(records.size(), 1u);
+  EXPECT_EQ(records[0].generation, 1u);
+  EXPECT_EQ(records[0].rawStart, TRUE0 + 6 * 3600 + 60);
+  EXPECT_EQ(records[0].span, span);
 }

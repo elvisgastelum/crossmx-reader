@@ -26,7 +26,8 @@ Upload dateBeforeUpload(const NoticeFn notice, void* const context) {
   if (networkTime::needed()) {
     tell(notice, context, Notice::GETTING_TIME);
     out.waited = true;
-    if (networkTime::waitForStep() == networkTime::Wait::TIMED_OUT) {
+    // needed() again: a step may have landed just before the wait began.
+    if (networkTime::waitForNewStep() == networkTime::Wait::TIMED_OUT && networkTime::needed()) {
       tell(notice, context, Notice::TIMED_OUT);
       out.prepared = Prepared::TIMED_OUT;
       out.result.waiting = true;
@@ -52,7 +53,7 @@ uint16_t pollBackground(const uint32_t nowMs) {
   const uint16_t budget = announcedInRun < MAX_ANNOUNCED_PER_CALL ? MAX_ANNOUNCED_PER_CALL - announcedInRun : 0;
   const Result result = dateAndPublish(BACKGROUND_PASSES, budget);
   announcedInRun = static_cast<uint16_t>(announcedInRun + result.announced);
-  if (result.ok && !result.waiting && !result.more) {
+  if (result.ok && (result.waiting ? result.needsStep : !result.more)) {
     announcedInRun = 0;
     backgroundRequested = false;
     handledGeneration = snapshot.generation;

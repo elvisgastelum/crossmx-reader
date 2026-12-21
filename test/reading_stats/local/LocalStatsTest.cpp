@@ -65,9 +65,11 @@ std::unique_ptr<StatsCache::Summary> empty() {
 class LocalStatsTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    timeSource::detail::pending = timeSource::PendingRecord{};  // begin() clears it only with the policy on
     setenv("TZ", "UTC0", 1);
     tzset();
     fake::reset();
+    fake::keepsClock = false;
     fake::chipNow = 0;
     fake::now = 0;
     fake::rawTime = 500;
@@ -77,6 +79,7 @@ class LocalStatsTest : public ::testing::Test {
     timeSource::begin();
     span = timeSource::snapshot().span;
   }
+  void TearDown() override { fake::keepsClock = false; }
 
   uint32_t span = 0;
 };
@@ -210,6 +213,118 @@ TEST_F(LocalStatsTest, CheckedManualRecordWithTheChipNotYetWrittenFollowsNetwork
   fake::chipNow = at(TODAY + 1, 1);  // the chip was written, and reads a day ahead of time()
   manualClock::chipWritten();
   EXPECT_EQ(TODAY + 1, localStats::today().day);
+}
+
+// The clock keeps running in sleep (clockPolicy::keepsClock): a held session shows at the start dating will give it.
+std::unique_ptr<stepLog::Corrections> loadedCorrections() {
+  auto log = std::make_unique<stepLog::Corrections>();
+  EXPECT_TRUE(stepLog::load(*log));
+  return log;
+}
+
+// The day figures of the held sessions alone.
+std::unique_ptr<StatsCache::Summary> overlay() {
+  auto summary = empty();
+  EXPECT_TRUE(localStats::addHeld(*summary, localStats::clockNow()));
+  return summary;
+}
+
+bool hasDay(const StatsCache::Summary& summary, const int32_t day) {
+  for (size_t i = 0; i < summary.dayCount; ++i) {
+    if (summary.days[i] == day) return true;
+  }
+  return false;
+}
+
+TEST_F(LocalStatsTest, WithThePolicyOnASessionBeforeTheFirstStepMovesByItsWholeCorrectionRightAfterTheStep) {
+  fake::keepsClock = true;
+  const int64_t raw = at(TODAY - 3, 23);
+  const Held held = make(raw, span, 0);
+  hold(held);
+  auto shown = overlay();
+  ASSERT_EQ(1u, shown->dayCount);
+  EXPECT_EQ(TODAY - 3, shown->days[0]);
+
+  timeSource::recordStep(raw + 1800, raw + 1800 + 7200);  // the clock was 2 h slow: past midnight
+  const auto corrections = loadedCorrections();
+  ASSERT_NE(nullptr, corrections->find(span, 0));
+  const int64_t dated = stepLog::correctedStart(*corrections->find(span, 0), raw);  // what dating will log
+  EXPECT_EQ(raw + 7200, dated);
+  EXPECT_EQ(dated, localStats::estimatedStart(held, localStats::clockNow(), corrections.get()));
+
+  shown = overlay();
+  ASSERT_EQ(1u, shown->dayCount);
+  EXPECT_EQ(TODAY - 2, shown->days[0]);
+  EXPECT_EQ(600u, shown->daySeconds[0]);
+}
+
+TEST_F(LocalStatsTest, WithThePolicyOnASessionFollowedByAStepShowsItsSharedCorrectionThroughLoadToo) {
+  fake::keepsClock = true;
+  logLine(at(TODAY - 5));
+  ASSERT_NE(StatsCache::UpdateResult::FAILED, StatsCache::update());
+  const int64_t sync = at(TODAY - 2, 1) + 1800;
+  timeSource::recordStep(sync - 600, sync);
+  const int64_t raw = sync + 22 * 3600;  // 23:30, stamped after the first sync
+  const Held held = make(raw, span, 1);
+  hold(held);
+  auto shown = empty();
+  ASSERT_TRUE(localStats::load(*shown));
+  EXPECT_TRUE(hasDay(*shown, TODAY - 2));  // no step since: the raw start
+
+  const int64_t before = sync + 24 * 3600;
+  timeSource::recordStep(before, before + 7200);  // 2 h slow over 24 h: 300 s for each hour
+  const auto corrections = loadedCorrections();
+  ASSERT_NE(nullptr, corrections->find(span, 1));
+  const int64_t dated = stepLog::correctedStart(*corrections->find(span, 1), raw);
+  EXPECT_EQ(raw + 6600, dated);  // 22 h of 24: 01:20 on the next day
+  EXPECT_EQ(dated, localStats::estimatedStart(held, localStats::clockNow(), corrections.get()));
+
+  // Right after the step, before any dating or save: the queue is read too.
+  shown = empty();
+  ASSERT_TRUE(localStats::load(*shown));
+  EXPECT_FALSE(hasDay(*shown, TODAY - 2));
+  EXPECT_TRUE(hasDay(*shown, TODAY - 1));
+  EXPECT_TRUE(hasDay(*shown, TODAY - 5));
+
+  ASSERT_TRUE(stepLog::save());  // the same from the file
+  EXPECT_EQ(dated, localStats::estimatedStart(held, localStats::clockNow(), loadedCorrections().get()));
+  EXPECT_TRUE(hasDay(*overlay(), TODAY - 1));
+}
+
+TEST_F(LocalStatsTest, WithThePolicyOnASessionWaitingForTheNextStepShowsAtItsRawStart) {
+  fake::keepsClock = true;
+  const int64_t sync = at(TODAY - 2, 1) + 1800;
+  timeSource::recordStep(sync - 600, sync);
+  const int64_t raw = sync + 22 * 3600;
+  const Held held = make(raw, span, 1);
+  hold(held);
+
+  const auto corrections = loadedCorrections();
+  EXPECT_EQ(raw, localStats::estimatedStart(held, localStats::clockNow(), corrections.get()));
+  const auto shown = overlay();
+  ASSERT_EQ(1u, shown->dayCount);
+  EXPECT_EQ(TODAY - 2, shown->days[0]);
+}
+
+TEST_F(LocalStatsTest, WithThePolicyOnASessionOfAnEarlierSpanAfterACutKeepsItsRawStart) {
+  fake::keepsClock = true;
+  const int64_t sync = at(TODAY - 2, 1) + 1800;
+  timeSource::recordStep(sync - 600, sync);
+  const int64_t raw = sync + 22 * 3600;  // 23:30 of the day before
+  const Held held = make(raw, span, 1);
+  hold(held);
+
+  // The battery was cut; the first sync of the new span finds the clock two days slow.
+  timeSource::detail::rtc = timeSource::Record{};
+  timeSource::begin();
+  ASSERT_NE(span, timeSource::snapshot().span);
+  timeSource::recordStep(raw + 100, raw + 100 + 2 * DAY);
+
+  const auto corrections = loadedCorrections();
+  EXPECT_EQ(raw, localStats::estimatedStart(held, localStats::clockNow(), corrections.get()));
+  const auto shown = overlay();
+  ASSERT_EQ(1u, shown->dayCount);
+  EXPECT_EQ(TODAY - 2, shown->days[0]);
 }
 
 }  // namespace

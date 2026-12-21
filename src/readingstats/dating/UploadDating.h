@@ -38,8 +38,8 @@ struct Upload {
   bool waited = false;  // the wait ran, so the caller may have to redraw its own status line
 };
 
-// Waits for network time only when held sessions exist and this power-on has no step, shows the notices
-// through `notice` (null for none, as on the sleep path), then dates and publishes. A held session is
+// Waits for network time only when held sessions exist and the clock is not trusted network time (networkTime::needed),
+// shows the notices through `notice` (null for none, as on the sleep path), then dates and publishes. A held session is
 // never in the session log, so on TIMED_OUT the upload that follows sends none of them.
 Upload dateBeforeUpload(NoticeFn notice = nullptr, void* context = nullptr);
 

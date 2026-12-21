@@ -164,17 +164,23 @@ on `develop`, so the Actions tab lists it. Start it there or with
 
 A flag-off build must stay as close to upstream as possible. The check fails
 when the flag-off `firmware.bin` is larger than the upstream `firmware.bin` by
-more than the recorded string bytes plus 512 bytes (plan decision 37).
+more than the recorded string bytes plus the recorded code growth plus 512 bytes
+(plan decision 37).
 
 - **Upstream base**: the newest upstream commit the checked commit contains,
   `git merge-base HEAD <upstream develop> <latest release tag>`. Both sides are
   built with the same env name (`default` or `x4pro`); the upstream tree has no
   `platformio.fork.ini`, so its env is plain upstream.
 - **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 14,194 B gives a limit of
-  14,706 B.
+  `src/readingstats/hooks/i18n.md`. For example, 15,196 B gives
+  15,708 B before the code growth below.
   Keep that line a list item: the hook checker reads every table in
   `src/readingstats/hooks/*.md` as hook rows.
+- **Recorded code growth**: read from the `- Accepted code growth: **N B**` line
+  in the same file; no line counts as 0. It is code that must ship with the flag
+  off, such as the epic APC-1 sync and sleep code shared with `lib/`. For
+  example, 2,304 B and 15,196 B string bytes give a limit of
+  15,196 + 2,304 + 512 = 18,012 B.
 - **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,
   in bytes.
 
@@ -225,6 +231,17 @@ hook.
 | --- | --- | --- |
 | `trustedtime::syncNow()` false failure | `lib/TrustedTime/TrustedTime.cpp` | Returns true after a good SNTP sync. |
 | `HalClock::setUtc()` added | `lib/hal/HalClock.h`, `lib/hal/HalClock.cpp` | Writes the RTC chip with no blocking NTP wait. |
+| `trustedtime::init()` option | `lib/TrustedTime/TrustedTime.h`, `lib/TrustedTime/TrustedTime.cpp` | Off by default. With it, the floor is restored into the clock only when the clock was lost, and `init()` returns true then. |
+| `HalPowerManager::readBatteryLevel()` added | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | Reads the battery level in 1% steps; the level shown on screen is unchanged. |
+| Shared Wi-Fi join | `src/network/WifiJoin.h`, `src/network/WifiJoin.cpp`, used by `src/main.cpp` and `src/activities/network/WifiSelectionActivity.cpp` | One stoppable join of a saved network replaces the copies in the callers. |
+| No random SNTP delay | `platformio.ini` | `CONFIG_LWIP_SNTP_STARTUP_DELAY=n` in the C3 envs: the first time request goes out at once. |
+| Upload timestamp | `lib/KOReaderSync/KOReaderSyncClient.h`, `lib/KOReaderSync/KOReaderSyncClient.cpp` | `updateProgress()` can return the server's timestamp of the stored record. Optional; the request is unchanged. |
+| Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `prepareClockSleep()` holds the pins and arms the timer; without it `startDeepSleep()` is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. A flag-off build calls none of them, so the linker drops them. |
+| Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isCrashRestart()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`, which takes the time of the press: `verifyPowerButtonWakeup()` then counts the hold from there. No timer is armed unless `src/` asks, and `begin()` and the hold check of any other wake work as upstream. |
+| Sync engine made public | `src/sync/SyncEngine.h`, `src/sync/SyncEngine.cpp` | `syncExtensions`, `fetchProgress` and `compareRemote` are callable from the wake sync. The caller of `compareRemote` holds the render lock and a frame buffer loan. |
+| Remote position mapping moved | `src/sync/RemotePosition.cpp`, `src/activities/reader/KOReaderSyncActivity.cpp` | The mapping of a remote position to a page moved out of the activity into one function; the activity calls it. |
+| Sync-wide request time limit | `lib/KOReaderSync/SyncDeadline.h`, `src/sync/SyncRequest.cpp` | `SyncDeadline::send` caps one sync run. Without a deadline a request behaves as upstream. |
+| One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
 
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
 The pinned framework returns `COMPLETED` once and then sets the status back to
@@ -239,6 +256,17 @@ line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
 
 Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
 `COMPLETED` once and then `RESET`.
+
+### `trustedtime::init()` option
+
+`init(true)` is for a clock that keeps running in sleep. It restores the saved
+floor into the clock only when the clock was lost (`time()` is before 2025), and
+returns true then, so the caller can start a new time span. A running clock below
+the floor is left alone: it ran fast and a sync set it back. Without a valid
+saved floor it returns false. `init()` works as upstream. `main.cpp` passes
+the option only when the clock policy is on.
+
+Test: `test/reading_stats/trustedtime_sync/` and `test/reading_stats/time_step/`.
 
 ### `HalClock::setUtc()`
 
@@ -258,3 +286,24 @@ Caller contract:
 - On success it drops the read cache, so the next read comes from the chip.
 
 Test: `test/reading_stats/halclock_set_utc/`.
+
+### `HalPowerManager::readBatteryLevel()`
+
+Takes the median of five voltage readings and interpolates between the points of
+the SDK's Li-ion curve. The SDK does not expose those points, only a level rounded
+to 10%, so they are worked out from the voltages where that level changes, starting
+from 3740 mV = 20%. It returns false when the voltage cannot be read. For boards with
+the standard cell, such as the X4. An SDK bump that changes the curve fails the test;
+check the 3740 mV starting point then.
+
+Test: `test/reading_stats/battery_level/`.
+
+### Sleep that keeps the clock
+
+`lib/hal` cannot see the reading statistics flag, so this code is always
+compiled. `src/` asks for it only with the clock policy on, and the HAL honors it
+only on a confirmed X4. The pins, the wake and the reasons are in
+[hooks/sleep.md](../src/readingstats/hooks/sleep.md#sleep-with-the-clock-running-apc-10).
+
+Test: `test/reading_stats/wake_route/`, which also pins the calls of the upstream
+battery cut, and `test/test_sleep_paths.py`.

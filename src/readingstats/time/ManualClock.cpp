@@ -125,7 +125,7 @@ bool nvsNow(int64_t& out, NvsRecord& rec) {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
   if (snapshot.stepping) return false;
   // Same span: only the step generation it was set in. A new span (power loss): only while SNTP has not set the clock.
-  const bool valid = rec.span == snapshot.span ? rec.stepGeneration == snapshot.generation : !snapshot.trusted;
+  const bool valid = rec.span == snapshot.span ? rec.stepGeneration == snapshot.generation : !snapshot.synced;
   int64_t chip = 0;
   if (!valid || !timeState::chipEpoch(chip) || chip < rec.chipAtSet) return false;  // earlier than at the set: set back
   out = chip + rec.offset;
@@ -137,7 +137,9 @@ bool activeNvsRecord(NvsRecord& rec) { return copyRecord(rec) && rec.phase == PH
 
 Set store(const int64_t utc, uint32_t& offsetGeneration) {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
-  if (snapshot.trusted || snapshot.stepping || !timeState::plausible(utc)) return Set::REJECTED;
+  if (snapshot.trustedAt(timeState::rawTime()) || snapshot.stepping || !timeState::plausible(utc)) {
+    return Set::REJECTED;
+  }
   const uint32_t generation = timeSource::nextId(NVS_SPACE, GEN_KEY);
   const CheckRecord pending{CHECK_VERSION, static_cast<uint8_t>(Outcome::PENDING), {}, generation, 0, 0};
 
@@ -189,20 +191,37 @@ bool checkPending() {
   return activeNvsRecord(rec);
 }
 
+bool checkAwaitsStep() {
+  const timeSource::Snapshot snapshot = timeSource::snapshot();
+  if (snapshot.stepping) return false;
+  timeSource::Manual manual;
+  if (timeSource::manualOfSpan(manual)) return manual.stepGeneration == snapshot.generation;
+  NvsRecord rec{};
+  return activeNvsRecord(rec) && rec.span == snapshot.span && rec.stepGeneration == snapshot.generation;
+}
+
 bool checkDue(Due& out) {
   const timeSource::Snapshot before = timeSource::snapshot();
-  if (!before.trusted || before.stepping) return false;
+  if (!before.synced || before.stepping) return false;
 
   timeSource::Manual manual;
   if (timeSource::manualOfSpan(manual)) {
-    // The first step of the span came after the set, so its `before` side is the manual clock's own time.
-    const int64_t diff = before.step.after - (before.step.before + manual.offset);
+    if (manual.stepGeneration == before.generation) return false;  // no step since the set
+    // The step that followed the set: its `before` side is the manual clock's own time. A setting made before any
+    // sync of this power-on is followed by the first step, which the span record keeps.
+    timeSource::Step step = before.step;
+    if (manual.stepGeneration != 0 && !timeSource::manualStep(manual.offsetGeneration, step)) {
+      out = Due{manual.offsetGeneration, Outcome::UNCHECKED, 0, timeState::rawTime()};
+      return true;
+    }
+    const int64_t diff = step.after - (step.before + manual.offset);
     out = Due{manual.offsetGeneration, outcomeFor(diff), diff, timeState::rawTime()};
     return true;
   }
 
   NvsRecord rec{};
   if (!activeNvsRecord(rec)) return false;
+  if (rec.span == before.span && rec.stepGeneration == before.generation) return false;  // no step since the set
   int64_t chip = 0;
   const bool chipKnown = timeState::chipEpoch(chip);
   const int64_t raw = timeState::rawTime();
@@ -260,7 +279,7 @@ void chipWritten() { dropNvs(); }
 
 void poll() {
   const timeSource::Snapshot snapshot = timeSource::snapshot();
-  if (!snapshot.trusted || snapshot.stepping || snapshot.generation == polledGeneration) return;
+  if (!snapshot.synced || snapshot.stepping || snapshot.generation == polledGeneration) return;
   polledGeneration = snapshot.generation;
   if (checkPending()) return;
 

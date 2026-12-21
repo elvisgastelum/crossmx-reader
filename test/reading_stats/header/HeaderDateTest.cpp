@@ -1,7 +1,10 @@
+#include <I18n.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <regex>
 #include <string>
 #include <vector>
@@ -16,6 +19,7 @@
 namespace {
 
 using HeaderDate::fitsCentered;
+using HeaderDate::formatText;
 using HeaderDate::kGap;
 using HeaderDate::shouldShow;
 using HeaderDate::StripLayout;
@@ -53,6 +57,67 @@ TEST(HeaderDateShowTest, DateFollowsTheClockDisplayPredicates) {
   EXPECT_TRUE(date(false, Info{State::Estimated, 1}));  // after a power-off: date without the hour
   EXPECT_FALSE(date(false, Info{State::NeverSynced, 0}));
   EXPECT_TRUE(date(true, Info{State::NeverSynced, 0}));  // chip boards unchanged
+}
+
+// After a battery cut with the clock kept, the hour reads "--:--" and the date shows beside it.
+TEST(HeaderDateShowTest, DateAndClockBothShowAfterACutWhenTheClockIsKept) {
+  using timeState::Info;
+  using timeState::State;
+  const Info cut{State::Estimated, 1};
+  const bool clockShown = clockDisplay::shouldShowTime(false, cut, true);
+  EXPECT_TRUE(clockShown);
+  EXPECT_TRUE(shouldShow(true, clockDisplay::shouldShowDate(false, cut.state), clockShown, clockShown));
+}
+
+class HeaderDateTextTest : public ::testing::Test {
+ protected:
+  void SetUp() override { I18N.setLanguage(Language::EN); }
+  void TearDown() override { I18N.setLanguage(Language::EN); }
+  static struct tm dec20() {
+    struct tm date{};
+    date.tm_year = 2026 - 1900;
+    date.tm_mon = 11;
+    date.tm_mday = 20;
+    return date;
+  }
+};
+
+TEST_F(HeaderDateTextTest, PlainDateInEnglishAndSpanish) {
+  char buf[48];
+  ASSERT_TRUE(formatText(buf, sizeof(buf), dec20(), false));
+  EXPECT_STREQ(buf, "December 20, 2026");
+  I18N.setLanguage(Language::ES);
+  ASSERT_TRUE(formatText(buf, sizeof(buf), dec20(), false));
+  EXPECT_STREQ(buf, "20 de diciembre de 2026");
+}
+
+TEST_F(HeaderDateTextTest, MarkedDateStartsWithATilde) {
+  char buf[48];
+  ASSERT_TRUE(formatText(buf, sizeof(buf), dec20(), true));
+  EXPECT_STREQ(buf, "~December 20, 2026");
+  I18N.setLanguage(Language::ES);
+  ASSERT_TRUE(formatText(buf, sizeof(buf), dec20(), true));
+  EXPECT_STREQ(buf, "~20 de diciembre de 2026");
+}
+
+TEST_F(HeaderDateTextTest, SmallBufferFails) {
+  char tiny[1] = {'x'};
+  EXPECT_FALSE(formatText(tiny, sizeof(tiny), dec20(), true));
+  char two[2];
+  EXPECT_FALSE(formatText(two, sizeof(two), dec20(), true));  // "~" and no room for the date
+  char exact[sizeof("~December 20, 2026")];
+  EXPECT_TRUE(formatText(exact, sizeof(exact), dec20(), true));
+  char one[sizeof("~December 20, 2026") - 1];
+  EXPECT_FALSE(formatText(one, sizeof(one), dec20(), true));
+  EXPECT_FALSE(formatText(one, 0, dec20(), false));
+}
+
+TEST_F(HeaderDateTextTest, InvalidDateFails) {
+  struct tm bad = dec20();
+  bad.tm_mon = 12;
+  char buf[48];
+  EXPECT_FALSE(formatText(buf, sizeof(buf), bad, false));
+  EXPECT_FALSE(formatText(buf, sizeof(buf), bad, true));
 }
 
 TEST(HeaderDateShowTest, HiddenWhenClockSettingIsOff) { EXPECT_FALSE(shouldShow(false, true, true, true)); }
@@ -154,6 +219,63 @@ TEST(HeaderDateFitTest, WidestLongDatesFitOnNarrowestHeader) {
     EXPECT_TRUE(fitsCentered(base, width));
   }
   EXPECT_TRUE(fitsCentered(base, textWidth("September 30, 2026")));
+}
+
+// The widest clock text of a form, over every hour and minute.
+int widestClock(const char* prefix, bool use12Hour) {
+  int widest = 0;
+  char text[16];
+  for (int hour = use12Hour ? 1 : 0; hour <= (use12Hour ? 12 : 23); ++hour) {
+    for (int minute = 0; minute < 60; ++minute) {
+      for (const char* suffix : {"AM", "PM"}) {
+        if (use12Hour) {
+          snprintf(text, sizeof(text), "%s%d:%02d %s", prefix, hour, minute, suffix);
+        } else {
+          snprintf(text, sizeof(text), "%s%02d:%02d", prefix, hour, minute);
+        }
+        widest = std::max(widest, textWidth(text));
+      }
+    }
+  }
+  return widest;
+}
+
+// The "~" marks and the "--:--" text still leave the date room on the narrowest header.
+TEST(HeaderDateFitTest, MarkedClockAndMarkedDateFitOnNarrowestHeader) {
+  constexpr int kWidth = 480;
+  constexpr int kInset = 22;
+  const int batteryWidth = 16 + 2 + 4 + textWidth("100%");
+  const int markedClock = std::max(widestClock("~", true), widestClock("~", false));
+  const int dashes = textWidth("--:--");
+  const int tilde = textWidth("~");
+  std::printf("marked clock %d px, \"--:--\" %d px, battery %d px\n", markedClock, dashes, batteryWidth);
+  for (const char* language : {"spanish", "english"}) {
+    const std::string date = widestDate(language);
+    ASSERT_FALSE(date.empty()) << language;
+    const int plain = textWidth(date);
+    const int marked = textWidth("~" + date);
+    std::printf("%s: plain date %d px, \"~\" date %d px (tilde %d px)\n", language, plain, marked, tilde);
+    const StripLayout withMarkedClock{0, kWidth, kInset + markedClock, kWidth - kInset - batteryWidth};
+    EXPECT_TRUE(fitsCentered(withMarkedClock, plain))
+        << language << ": clock " << markedClock << " px, date " << plain << " px";
+    const StripLayout withDashes{0, kWidth, kInset + dashes, kWidth - kInset - batteryWidth};
+    EXPECT_TRUE(fitsCentered(withDashes, marked))
+        << language << ": dashes " << dashes << " px, date " << marked << " px";
+  }
+}
+
+// The buffers that take the clock text are sized by clockDisplay::TEXT_SIZE.
+TEST(HeaderDateSourceTest, ClockTextBuffersUseTextSize) {
+  const auto read = [](const std::string& path) {
+    std::ifstream in(std::string(REPO_ROOT_DIR) + "/" + path);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  };
+  const std::string theme = read("src/components/themes/BaseTheme.cpp");
+  EXPECT_NE(theme.find("char timeBuf[clockDisplay::TEXT_SIZE]"), std::string::npos);
+  EXPECT_NE(theme.find("static_assert(sizeof(clockText) >= clockDisplay::TEXT_SIZE)"), std::string::npos);
+  EXPECT_NE(read("src/readingstats/ui/ClockSync.cpp").find("char buf[clockDisplay::TEXT_SIZE]"), std::string::npos);
+  EXPECT_NE(read("src/activities/settings/ClockSettingsActivity.h").find("syncTime_[clockDisplay::TEXT_SIZE]"),
+            std::string::npos);
 }
 
 // Lowest ink row of `text` below the baseline, and highest ink row above it.

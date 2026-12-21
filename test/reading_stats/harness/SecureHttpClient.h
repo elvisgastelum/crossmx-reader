@@ -12,13 +12,15 @@ namespace freeink {
 class SecureHttpClient {
  public:
   void setInsecure() {}
+  void setTimeout(uint32_t) {}
   bool begin(const std::string& url) {
     url_ = url;
     return true;
   }
   void addHeader(const std::string&, const std::string&) {}
   template <typename Sink>
-  int sendRequest(const char* method, const uint8_t* data, size_t length, Sink sink) {
+  int sendRequest(const char* method, const uint8_t* data, size_t length, Sink sink,
+                  const std::function<bool()>& = nullptr) {
     if (!fake::server) return 500;
     const std::string response = fake::server(method, url_, std::string(reinterpret_cast<const char*>(data), length));
     if (response.empty()) return 500;

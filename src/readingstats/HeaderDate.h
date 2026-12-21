@@ -4,6 +4,11 @@
 
 #include <components/controls/header.h>
 
+#include <cstddef>
+#include <ctime>
+
+#include "DateFormat.h"
+
 // Long date centered on the header status strip, between the SDK's clock
 // (left) and battery (right). The SDK draws only one clock string, so the date
 // is drawn after fui::header() returns.
@@ -32,6 +37,18 @@ constexpr bool shouldShow(bool clockShowInHeader, bool dateShown, bool clockShow
 inline bool fitsCentered(const StripLayout& layout, int dateWidth) {
   const int start = layout.stripX + (layout.stripWidth - dateWidth) / 2;
   return start >= layout.clockEnd + kGap && start + dateWidth <= layout.batteryStart - kGap;
+}
+
+// The long date of `date`, with a "~" in front when it is the estimate after a battery cut. False when the date
+// is invalid or `size` is too small.
+inline bool formatText(char* buf, size_t size, const struct tm& date, bool afterCut) {
+  if (afterCut) {
+    if (size < 2) return false;
+    *buf++ = '~';
+    --size;
+  }
+  return DateFormat::formatLongDate(buf, size, static_cast<uint16_t>(date.tm_year + 1900),
+                                    static_cast<uint8_t>(date.tm_mon + 1), static_cast<uint8_t>(date.tm_mday));
 }
 
 // Draws the date on the status strip of `band`. Call right after fui::header().

@@ -2,12 +2,13 @@
 
 #include <ArduinoJson.h>
 #include <HalMemory.h>
+#include <KOReaderCredentialStore.h>
 #include <Logging.h>
 #include <SecureHttpClient.h>
+#include <SyncDeadline.h>
 
 #include <string>
 
-#include "KOReaderCredentialStore.h"
 #include "KOReaderXPath.h"
 
 int KOReaderSyncClient::lastHttpCode = 0;
@@ -51,6 +52,16 @@ bool insufficientHeap() {
     return true;
   }
   return false;
+}
+
+// Sends through the active SyncDeadline and collects the answer in response.
+int sendForSync(freeink::SecureHttpClient& http, const char* method, const std::string& payload,
+                std::string& response) {
+  return SyncDeadline::send(http, method, payload.empty() ? nullptr : reinterpret_cast<const uint8_t*>(payload.data()),
+                            payload.size(), [&response](const uint8_t* data, const size_t length) {
+                              response.append(reinterpret_cast<const char*>(data), length);
+                              return true;
+                            });
 }
 }  // namespace
 
@@ -147,7 +158,8 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   }
   applyCustomHeaders(http);
   applyAuthHeaders(http);
-  const int httpCode = http.GET();
+  std::string response;
+  const int httpCode = sendForSync(http, "GET", "", response);
   lastHttpCode = httpCode;
 
   LOG_DBG("KOSync", "Get progress response: %d", httpCode);
@@ -167,8 +179,13 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   }
 
   if (httpCode >= 200 && httpCode < 300) {
+    if (http.aborted()) {
+      LOG_ERR("KOSync", "Sync time limit reached while reading progress");
+      http.end();
+      return NETWORK_ERROR;
+    }
     JsonDocument doc;
-    const DeserializationError error = deserializeJson(doc, http.getString().c_str());
+    const DeserializationError error = deserializeJson(doc, response.c_str());
     http.end();
 
     if (error) {
@@ -214,8 +231,10 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   return SERVER_ERROR;
 }
 
-KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress& progress) {
+KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgress& progress,
+                                                             int64_t* const acceptedAt) {
   lastHttpCode = 0;
+  if (acceptedAt) *acceptedAt = 0;
   if (!KOREADER_STORE.hasCredentials()) {
     LOG_DBG("KOSync", "No credentials configured");
     return NO_CREDENTIALS;
@@ -284,7 +303,8 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   applyCustomHeaders(http);
   applyAuthHeaders(http);
   http.addHeader("Content-Type", "application/json");
-  const int httpCode = http.sendRequest("PUT", body);
+  std::string response;
+  const int httpCode = sendForSync(http, "PUT", body, response);
   http.end();
   lastHttpCode = httpCode;
 
@@ -295,7 +315,13 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   // but Spring-based KOSync implementations (BookLore/grimmory) answer a PUT
   // with the idiomatic 201/204, which used to land in SERVER_ERROR and made
   // every sync against them fail after a successful pull — issue #2876.
-  if (httpCode >= 200 && httpCode < 300) return OK;
+  if (httpCode >= 200 && httpCode < 300) {
+    if (acceptedAt) {
+      JsonDocument answer;
+      if (!deserializeJson(answer, response.c_str())) *acceptedAt = answer["timestamp"].as<int64_t>();
+    }
+    return OK;
+  }
   if (httpCode == 401) return AUTH_FAILED;
   return SERVER_ERROR;
 }

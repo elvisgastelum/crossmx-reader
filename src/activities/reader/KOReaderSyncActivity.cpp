@@ -87,6 +87,9 @@ void KOReaderSyncActivity::saveProgressAndReturn(int spineIndex, int page) {
     requestUpdate(true);
     return;
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  syncEngine::rememberHandled(remoteProgress);
+#endif
   returnToReader();
 }
 
@@ -203,9 +206,6 @@ void KOReaderSyncActivity::performSync() {
   const std::string primaryHash = documentHash;
   const KOReaderSyncClient::Error result = pull.result;
   remoteProgress = std::move(pull.remote);
-  const bool hasAlternateProgress = pull.alternate.has_value();
-  KOReaderProgress alternateProgress;
-  if (hasAlternateProgress) alternateProgress = std::move(*pull.alternate);
   LOG_DBG("KOSync", "Remote: result=%d doc=%s local=%.6f remote=%.6f xpath=%s", result, documentHash.c_str(),
           localProgress.percentage, remoteProgress.percentage, remoteProgress.progress.c_str());
 
@@ -250,49 +250,25 @@ void KOReaderSyncActivity::performSync() {
     return;
   }
 
+  ProgressComparison comparison = ProgressComparison::Unknown;
   {
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
-
-    const auto mapRemoteProgress = [&](const KOReaderProgress& progress) {
-      // The standard KOReader progress XPath is the authoritative content anchor.
-      // The CrossPoint server's existing rich page hints remain a legacy fallback.
-      const SavedProgressPosition koPos = {progress.progress, progress.percentage};
-      CrossPointPosition mapped =
-          ProgressMapper::toCrossPoint(epub, koPos, renderer, localPosition.spineIndex, localPosition.totalPages);
-      if (!mapped.hasVisibleTextOffset && progress.position.has_value()) {
-        // toCrossPoint above already tried koPos.xpath; if the rich position carries the same XPath,
-        // tell fromRichPosition to skip re-resolving it and use its page hints directly.
-        const bool sameXPath = progress.position->xpath == progress.progress;
-        if (const auto richMapped = ProgressMapper::fromRichPosition(epub, *progress.position, renderer, sameXPath)) {
-          mapped = *richMapped;
-        }
-      }
-      return mapped;
-    };
-
-    remotePosition = mapRemoteProgress(remoteProgress);
-    if (hasAlternateProgress) {
-      const CrossPointPosition alternatePosition = mapRemoteProgress(alternateProgress);
-      if (selectRemoteRecord(remotePosition, remoteProgress.percentage, alternatePosition,
-                             alternateProgress.percentage) == RemoteRecordChoice::Alternate) {
-        remoteProgress = std::move(alternateProgress);
-        remotePosition = alternatePosition;
-        LOG_DBG("KOSync", "Selected alternate remote record after mapped-position comparison");
-      } else {
-        LOG_DBG("KOSync", "Kept primary remote record after mapped-position comparison");
-      }
-    }
+    const auto compared = syncEngine::compareRemote(epub, renderer, localPosition, localProgress.percentage,
+                                                    remoteProgress, pull.alternate);
+    comparison = compared.decision;
+    remotePosition = compared.position;
   }
 
-  const ProgressComparison comparison =
-      compareProgress(localPosition, localProgress.percentage, remotePosition, remoteProgress.percentage);
   if (smartSyncEnabled()) {
     LOG_DBG("KOSync", "Smart decision: doc=%s result=%d local=%.6f remote=%.6f remoteXpath=%s mapped=%d/%d",
             primaryHash.c_str(), static_cast<int>(comparison), localProgress.percentage, remoteProgress.percentage,
             remoteProgress.progress.c_str(), remotePosition.spineIndex, remotePosition.pageNumber);
     switch (comparison) {
       case ProgressComparison::Synchronized:
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+        syncEngine::rememberHandled(remoteProgress);
+#endif
         completeAlreadySynced();
         return;
       case ProgressComparison::LocalAhead:

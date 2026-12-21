@@ -5,6 +5,7 @@
 #include <KOReaderCredentialStore.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <SyncDeadline.h>
 #include <strings.h>
 
 #include <cstring>
@@ -82,13 +83,13 @@ bool SyncRequest::transfer(const std::string& url, const char* method, const siz
   if (!customAuthorization) http->addHeader("Authorization", KOREADER_STORE.getBasicAuthorization());
   http->addHeader("Content-Type", "application/json");
   size_t received = 0;
-  const int status = http->sendRequest(method, reinterpret_cast<const uint8_t*>(buffer), payloadSize,
-                                       [&](const uint8_t* data, const size_t length) {
-                                         if (length >= BUFFER_SIZE - received) return false;
-                                         memcpy(buffer + received, data, length);
-                                         received += length;
-                                         return true;
-                                       });
+  const int status = SyncDeadline::send(*http, method, reinterpret_cast<const uint8_t*>(buffer), payloadSize,
+                                        [&](const uint8_t* data, const size_t length) {
+                                          if (length >= BUFFER_SIZE - received) return false;
+                                          memcpy(buffer + received, data, length);
+                                          received += length;
+                                          return true;
+                                        });
   if (status != 200 || !http->responseComplete()) {
     LOG_ERR("SYNC", "HTTP %d (complete=%d)", status, http->responseComplete());
     return false;
@@ -126,16 +127,16 @@ int SyncRequest::exchange(const Method method, const std::string& url, const siz
   bool tooLong = false;
   // An over-long 200 stops the transfer. Other bodies are drained unread, so an error page
   // still reports its status.
-  const int status = http->sendRequest(put ? "PUT" : "GET", reinterpret_cast<const uint8_t*>(buffer), put ? length : 0,
-                                       [&](const uint8_t* data, const size_t size) {
-                                         if (tooLong || size > cap - received) {
-                                           tooLong = true;
-                                           return http->getStatus() != 200;
-                                         }
-                                         memcpy(buffer + received, data, size);
-                                         received += size;
-                                         return true;
-                                       });
+  const int status = SyncDeadline::send(*http, put ? "PUT" : "GET", reinterpret_cast<const uint8_t*>(buffer),
+                                        put ? length : 0, [&](const uint8_t* data, const size_t size) {
+                                          if (tooLong || size > cap - received) {
+                                            tooLong = true;
+                                            return http->getStatus() != 200;
+                                          }
+                                          memcpy(buffer + received, data, size);
+                                          received += size;
+                                          return true;
+                                        });
   if (status <= 0 || !http->responseComplete()) {
     LOG_ERR("SYNC", "Stats HTTP %d (complete=%d)", status, http->responseComplete());
     return 0;
