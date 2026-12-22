@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "StatsUploader.h"
+#include "readingstats/held/HeldSessions.h"
 #include "sync/ReadingSessionLog.h"
 #include "sync/SyncRequest.h"
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
@@ -43,7 +44,8 @@ struct {
   uint32_t limitMs = 0;
 } running;
 
-// millis(), but a stop spends the whole limit at once: SyncDeadline then ends the request under way and sends no other.
+// millis(), but a stop spends the whole limit at once: SyncDeadline then aborts the request under way and sends no
+// other.
 unsigned long stepClock() {
   if (!running.input) return running.startedAt;
   if (running.input->stop(running.input->stopContext)) return running.startedAt + running.limitMs;
@@ -94,15 +96,16 @@ StepResult upload(SyncRequest& sync, statsSteps::Context& context) {
   context.offer = StatsPull::probe(sync);
   if (context.offer != State::OK) return resultOf(context.offer);
 
-  // An older server acknowledges no session, so a failure here does not fail the step. The next run sends them again.
   const bool sessionsSent = readingSessionLog::upload(sync);
   if (!sessionsSent) LOG_ERR("SYNC", "Reading session upload failed");
+  // Before the snapshots are built: that can read the whole log, with the framebuffer lent.
+  if (cut()) return {Status::UNFINISHED};
   StatsSyncClient client(sync, true, context.mode);
   const Outcome outcome = StatsUploader::upload(sync, client);
   LOG_INF("SYNC", "Statistics up: outcome=%d", static_cast<int>(outcome));
-  if ((!sessionsSent || outcome != Outcome::OK) && cut()) return {Status::UNFINISHED};
+  if (outcome != Outcome::OK && cut()) return {Status::UNFINISHED};
   if (outcome == Outcome::UNSUPPORTED) return {Status::SKIPPED, Skip::UNSUPPORTED};
-  return {outcome == Outcome::OK ? Status::DONE : Status::FAILED};
+  return {sessionsSent && outcome == Outcome::OK ? Status::DONE : Status::FAILED};
 }
 
 StepResult download(SyncRequest& sync, statsSteps::Context& context) {
@@ -113,9 +116,8 @@ StepResult download(SyncRequest& sync, statsSteps::Context& context) {
   return resultOf(state);
 }
 
-template <StepResult (*WORK)(SyncRequest&, statsSteps::Context&)>
-StepResult runStep(void* const context, const StepInput& input) {
-  auto& stats = *static_cast<statsSteps::Context*>(context);
+StepResult runStep(statsSteps::Context& context, const StepInput& input,
+                   StepResult (*const work)(SyncRequest&, statsSteps::Context&)) {
   // Nothing to do is found out before the framebuffer is lent.
   const State gate = StatsPull::precheck();
   if (gate != State::OK) return resultOf(gate);
@@ -123,17 +125,37 @@ StepResult runStep(void* const context, const StepInput& input) {
   const StepLimit limit(input);
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
   RenderLock lock;
-  GfxRenderer::FrameBufferLoan loan(*stats.renderer);
+  GfxRenderer::FrameBufferLoan loan(*context.renderer);
 #endif
   SyncRequest sync;
-  const StepResult result = WORK(sync, stats);
+  const StepResult result = work(sync, context);
   return result.status == Status::FAILED && cut() ? StepResult{Status::UNFINISHED} : result;
+}
+
+StepResult runUp(void* const context, const StepInput& input) {
+  return runStep(*static_cast<statsSteps::Context*>(context), input, upload);
+}
+
+StepResult runDown(void* const context, const StepInput& input) {
+  return runStep(*static_cast<statsSteps::Context*>(context), input, download);
+}
+
+StepResult nothingToDo(void* const context, const StepInput&) {
+  return resultOf(static_cast<statsSteps::Context*>(context)->gate);
+}
+
+syncProcess::Step stepFor(statsSteps::Context& context, const syncProcess::StepFn work) {
+  context.gate = StatsPull::precheck();
+  // The run may still date held sessions and append them to an empty log.
+  const bool waitsForDating = context.gate == State::NO_SESSIONS && heldSessions::count() > 0;
+  if (context.gate == State::OK || waitsForDating) return {work, &context, NEEDS};
+  return {nothingToDo, &context, 0};
 }
 
 }  // namespace
 
-syncProcess::Step statsSteps::up(Context& context) { return {runStep<upload>, &context, NEEDS}; }
+syncProcess::Step statsSteps::up(Context& context) { return stepFor(context, runUp); }
 
-syncProcess::Step statsSteps::down(Context& context) { return {runStep<download>, &context, NEEDS}; }
+syncProcess::Step statsSteps::down(Context& context) { return stepFor(context, runDown); }
 
 #endif

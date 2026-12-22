@@ -12,13 +12,15 @@ class GfxRenderer;
 // snapshots; down fetches the server figures into the StatsPull cache. Neither needs an open book: the server is
 // probed with the newest book of the session log.
 //
-// A server without the statistics (stock KOSync), no account and an empty session log are SKIPPED, never FAILED:
+// A server without the statistics (stock KOSync), no account and an empty session log are SKIPPED, never FAILED. What
+// the settings and the log already show is SKIPPED without a network too; the 404 of a server needs one.
 //   NO_ACCOUNT      no sync account is set
 //   UNSUPPORTED     a KOSync server, or the server answered 404
 //   NOTHING_TO_DO   the session log is empty (StatsPull::State::NO_SESSIONS)
 //
-// The step's limit and stop end a request under way; each request also gets at most SyncDeadline::REQUEST_LIMIT_MS.
-// What the server acknowledged before that stays acknowledged. The rest is sent by the next run.
+// The step's limit and stop end a request under way, with the exceptions SyncDeadline::send() names; each request also
+// gets at most SyncDeadline::REQUEST_LIMIT_MS. What the server acknowledged before that stays acknowledged and the rest
+// is sent by the next run. A cut upload is recorded as failed (UploadState::Result), like one that timed out.
 namespace statsSteps {
 
 // One per run: make a new one each time, and keep it alive until syncProcess::run() returns.
@@ -28,6 +30,8 @@ struct Context {
   StatsSyncClient::Mode mode = StatsSyncClient::Mode::SLEEP;
   // What the probe of the up step answered, so the down step does not send it again.
   StatsPull::State offer = StatsPull::State::NEVER_SYNCED;
+  // Why there is nothing to do, found by up() or down().
+  StatsPull::State gate = StatsPull::State::OK;
 };
 
 // Only the user's own sync asks again for an endpoint the server did not have.
@@ -36,13 +40,20 @@ constexpr Context contextFor(const syncProcess::Trigger trigger, GfxRenderer* re
           trigger == syncProcess::Trigger::MANUAL ? StatsSyncClient::Mode::REFRESH : StatsSyncClient::Mode::SLEEP};
 }
 
+// Call them just before syncProcess::run(), with the SD card mounted and the sync account loaded: with nothing to do
+// the step needs no Wi-Fi, so it never makes the run join.
 syncProcess::Step up(Context& context);
 syncProcess::Step down(Context& context);
 
-// The splash shows one line for both steps. It is hidden when neither had anything to do.
+// The splash shows one line for both steps. It is hidden when both were skipped, for any reason, and already while down
+// waits once up found that this account has nothing to sync.
 constexpr bool lineHidden(const syncProcess::Report& report) {
-  return report[syncProcess::StepId::STATS_UP].status == syncProcess::Status::SKIPPED &&
-         report[syncProcess::StepId::STATS_DOWN].status == syncProcess::Status::SKIPPED;
+  const syncProcess::StepResult& up = report[syncProcess::StepId::STATS_UP];
+  const syncProcess::StepResult& down = report[syncProcess::StepId::STATS_DOWN];
+  if (up.status != syncProcess::Status::SKIPPED) return false;
+  const bool nothingToSync = up.skip == syncProcess::Skip::NO_ACCOUNT || up.skip == syncProcess::Skip::UNSUPPORTED ||
+                             up.skip == syncProcess::Skip::NOTHING_TO_DO;
+  return down.status == syncProcess::Status::SKIPPED || (down.status == syncProcess::Status::PENDING && nothingToSync);
 }
 
 }  // namespace statsSteps

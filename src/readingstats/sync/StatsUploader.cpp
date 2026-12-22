@@ -469,7 +469,7 @@ Outcome run(SyncRequest& sync, StatsSyncClient& client, const int32_t today, con
 }  // namespace
 
 StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClient& client, const int32_t today) {
-  return run(sync, client, today, 0);
+  return run(sync, client, today, client.skipped());
 }
 
 namespace {

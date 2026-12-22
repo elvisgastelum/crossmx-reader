@@ -461,10 +461,13 @@ before the retry). Known limits:
 Nothing calls them yet.
 
 - Up sends the probe with the newest book of the session log, then the new reading sessions and the changed snapshots.
-  Down runs the GETs of `StatsPull::refresh`. It uses the probe answer of the up step.
+  Down runs the GETs of `StatsPull::refresh`. It uses the probe answer of the up step, and sends
+  the probe itself when the up step did not run or got no answer.
 - No account, a stock KOSync server (its 404) and an empty session log make a step skipped, not failed.
+  The 404 is only known with a network; the others are skipped without one, and need no Wi-Fi join.
   `statsSteps::lineHidden()` is true when both are skipped: the splash then hides the statistics line.
-- The limit and the stop also end a request under way. A step cut this way is unfinished and keeps what the server
+- The limit and the stop also end a request under way, but not a DNS lookup, a TCP connect or a blocked upload
+  (`SyncDeadline`). A step cut this way is unfinished and keeps what the server
   acknowledged.
 - On the C3 a step needs the renderer, because the requests borrow the framebuffer. The framebuffer comes back white.
   Without a renderer the step is skipped (`NO_RENDERER`).

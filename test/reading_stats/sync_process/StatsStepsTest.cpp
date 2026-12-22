@@ -1,8 +1,9 @@
 // The statistics steps inside the real SyncProcess, against a scripted server. The join, the dating and the network
 // time are fakes: Wi-Fi is up from the start.
 //
-// Heap: the steps add no block of their own. Up uses the blocks of StatsUploader, down those of StatsPull, where the
-// book rows of one reader stay the reference: DeviceBooks, 2,596 bytes for 32 rows.
+// Heap: the steps add no new kind of block. Each makes one SyncRequest, as the refresh and the sleep sync do. Up then
+// uses the blocks of readingSessionLog::upload and StatsUploader, down those of StatsPull, where the book rows of one
+// reader stay the reference: DeviceBooks, 2,596 bytes for 32 rows.
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HalClock.h>
@@ -26,6 +27,7 @@
 
 #include "PageSidecar.h"
 #include "SessionLogReader.h"
+#include "StatsCache.h"
 #include "StatsPull.h"
 #include "StatsSteps.h"
 #include "StatsUploader.h"
@@ -39,7 +41,11 @@
 #include "readingstats/time/TimeSource.h"
 
 namespace wifiJoin {
-Result join(const Options&) { return Result::FAILED; }
+int joins = 0;
+Result join(const Options&) {
+  joins++;
+  return Result::FAILED;
+}
 }  // namespace wifiJoin
 namespace clockSyncRun {
 void radioOff() {}
@@ -48,7 +54,8 @@ namespace dating {
 Result dateAndPublish(size_t, uint16_t) { return {}; }
 }  // namespace dating
 namespace heldSessions {
-size_t count() { return 0; }
+size_t held = 0;
+size_t count() { return held; }
 }  // namespace heldSessions
 namespace networkTime {
 bool needed() { return false; }
@@ -189,6 +196,8 @@ Urls joined(Urls a, const Urls& b) {
 class StatsStepsTest : public ::testing::Test {
  protected:
   bool stop = false;
+  bool bookNeedsWifi = true;
+  void (*onDated)(void*, const dating::Result&) = nullptr;
 
   void SetUp() override {
     fake::reset();
@@ -202,6 +211,8 @@ class StatsStepsTest : public ::testing::Test {
     timeSource::detail::rtc = timeSource::Record{};
     timeSource::begin();
     syncCredentials = SyncCredentials{};
+    wifiJoin::joins = 0;
+    heldSessions::held = 0;
     fake_wifi::reset();
     fake_wifi::joining = true;
     fake_wifi::joiningSsid = "A";
@@ -226,12 +237,19 @@ class StatsStepsTest : public ::testing::Test {
     auto context = syncProcess::contextFor(trigger, static_cast<uint32_t>(fake_arduino::ticks));
     context.stop = [](void* flag) { return *static_cast<bool*>(flag); };
     context.stopContext = &stop;
+    context.onDated = onDated;
     syncProcess::Steps steps;
     steps.statsUp = statsSteps::up(stats);
     steps.book = {[](void*, const syncProcess::StepInput&) { return syncProcess::StepResult{Status::DONE}; }, nullptr,
-                  syncProcess::NEED_WIFI};
+                  bookNeedsWifi ? uint8_t{syncProcess::NEED_WIFI} : uint8_t{0}};
     steps.statsDown = statsSteps::down(stats);
     return syncProcess::run(context, steps);
+  }
+
+  // The book step needs no network here, so only a statistics step can make the run join.
+  syncProcess::Report runStatsOnly() {
+    bookNeedsWifi = false;
+    return run();
   }
 
   static void expectSkipped(const syncProcess::Report& report, const Skip why) {
@@ -350,9 +368,9 @@ TEST_F(StatsStepsTest, ServerErrorsAndARefusedSignInFail) {
     EXPECT_EQ(report.outcome, Outcome::FAILED);
     EXPECT_FALSE(statsSteps::lineHidden(report));
     EXPECT_EQ(StatsPull::state(), status == 401 ? State::SIGN_IN_FAILED : State::FAILED);
+    // The down step asks again after an error, not after a refused sign-in.
+    EXPECT_EQ(urls().size(), status == 401 ? 2u : 4u);
   }
-  // The down step asks again after an error, not after a refused sign-in.
-  EXPECT_EQ(urls().size(), 2u);
 }
 
 TEST_F(StatsStepsTest, AStopEndsTheRequestUnderWayAndKeepsWhatWasAcknowledged) {
@@ -381,6 +399,18 @@ TEST_F(StatsStepsTest, AStopEndsTheRequestUnderWayAndKeepsWhatWasAcknowledged) {
   EXPECT_EQ(run(Trigger::MANUAL).outcome, Outcome::DONE);
   EXPECT_EQ(urls(), joined({"GET " + PROBE, "PUT stats/counters/books"}, DOWNLOADS));
   EXPECT_EQ(counterId(), id);
+}
+
+TEST_F(StatsStepsTest, AStopDuringTheSessionsBuildsNoSnapshot) {
+  writeX4Log();
+  serve([this](const fakehttp::Request& request) {
+    if (shortUrl(request) == "PUT stats/sessions") stop = true;
+    return crossPointSync(request);
+  });
+  EXPECT_EQ(run()[StepId::STATS_UP].status, Status::UNFINISHED);
+  EXPECT_EQ(urls(), (Urls{"GET " + PROBE, "PUT stats/sessions"}));
+  EXPECT_FALSE(Storage.exists(StatsCache::PATH));
+  EXPECT_FALSE(Storage.exists(UploadState::PATH));
 }
 
 TEST_F(StatsStepsTest, AStoppedDownloadIsUnfinishedAndDoesNotReplaceTheStoredState) {
@@ -446,11 +476,55 @@ TEST_F(StatsStepsTest, APageOver32KiBIsStillDropped) {
   EXPECT_EQ(info.deviceBookCount, 0u);
 }
 
+TEST_F(StatsStepsTest, NothingToDoIsSkippedWithoutANetworkAndDoesNotJoin) {
+  fake_wifi::reset();
+  expectSkipped(runStatsOnly(), Skip::NOTHING_TO_DO);
+  writeX4Log();
+  syncCredentials.serverType = KOReaderServerType::KOSYNC;
+  expectSkipped(runStatsOnly(), Skip::UNSUPPORTED);
+  syncCredentials.credentials = false;
+  expectSkipped(runStatsOnly(), Skip::NO_ACCOUNT);
+  EXPECT_EQ(wifiJoin::joins, 0);
+
+  syncCredentials = SyncCredentials{};
+  EXPECT_EQ(runStatsOnly().outcome, Outcome::NO_WIFI);
+  EXPECT_EQ(wifiJoin::joins, 1);
+}
+
+TEST_F(StatsStepsTest, AnEmptyLogStillWaitsForHeldSessions) {
+  heldSessions::held = 1;
+  // The dating of the run appends the held session, before the first statistics step.
+  onDated = [](void*, const dating::Result&) { writeX4Log(); };
+  const auto report = run();
+  EXPECT_EQ(report[StepId::STATS_UP].status, Status::DONE);
+  EXPECT_EQ(urls(), joined(UPLOADS, DOWNLOADS));
+
+  // Nothing could be dated: still skipped, not failed.
+  onDated = nullptr;
+  fake::add(LOG, "");
+  expectSkipped(run(), Skip::NOTHING_TO_DO);
+}
+
+TEST_F(StatsStepsTest, RefusedSessionsFailTheUpStep) {
+  writeX4Log();
+  serve([](const fakehttp::Request& request) {
+    return shortUrl(request) == "PUT stats/sessions" ? fakehttp::Response{500, ""} : crossPointSync(request);
+  });
+  const auto report = run();
+  EXPECT_EQ(report[StepId::STATS_UP].status, Status::FAILED);
+  EXPECT_EQ(report[StepId::STATS_DOWN].status, Status::DONE);
+  EXPECT_EQ(report.resumeAt, StepId::STATS_UP);
+}
+
 TEST(StatsLine, StaysWhenOneOfTheTwoStepsRan) {
   syncProcess::Report report;
   EXPECT_FALSE(statsSteps::lineHidden(report));
-  report.steps[static_cast<size_t>(StepId::STATS_UP)] = {Status::SKIPPED, Skip::UNSUPPORTED};
+  // The earlier run did it: down is still to come.
+  report.steps[static_cast<size_t>(StepId::STATS_UP)] = {Status::SKIPPED, Skip::EARLIER_RUN};
   EXPECT_FALSE(statsSteps::lineHidden(report));
+  // Nothing to sync: hidden before down says so too.
+  report.steps[static_cast<size_t>(StepId::STATS_UP)] = {Status::SKIPPED, Skip::UNSUPPORTED};
+  EXPECT_TRUE(statsSteps::lineHidden(report));
   report.steps[static_cast<size_t>(StepId::STATS_DOWN)] = {Status::DONE};
   EXPECT_FALSE(statsSteps::lineHidden(report));
 }
