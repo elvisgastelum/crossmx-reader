@@ -198,6 +198,7 @@ class StatsStepsTest : public ::testing::Test {
   bool stop = false;
   bool bookNeedsWifi = true;
   void (*onDated)(void*, const dating::Result&) = nullptr;
+  void (*onStep)(void*, StepId, const syncProcess::Report&) = nullptr;
 
   void SetUp() override {
     fake::reset();
@@ -238,6 +239,7 @@ class StatsStepsTest : public ::testing::Test {
     context.stop = [](void* flag) { return *static_cast<bool*>(flag); };
     context.stopContext = &stop;
     context.onDated = onDated;
+    context.onStep = onStep;
     syncProcess::Steps steps;
     steps.statsUp = statsSteps::up(stats);
     steps.book = {[](void*, const syncProcess::StepInput&) { return syncProcess::StepResult{Status::DONE}; }, nullptr,
@@ -505,15 +507,31 @@ TEST_F(StatsStepsTest, AnEmptyLogStillWaitsForHeldSessions) {
   expectSkipped(run(), Skip::NOTHING_TO_DO);
 }
 
-TEST_F(StatsStepsTest, RefusedSessionsFailTheUpStep) {
+TEST_F(StatsStepsTest, SessionsTheServerDoesNotStoreDoNotFailTheStepAndAreSentAgain) {
   writeX4Log();
-  serve([](const fakehttp::Request& request) {
-    return shortUrl(request) == "PUT stats/sessions" ? fakehttp::Response{500, ""} : crossPointSync(request);
-  });
-  const auto report = run();
-  EXPECT_EQ(report[StepId::STATS_UP].status, Status::FAILED);
-  EXPECT_EQ(report[StepId::STATS_DOWN].status, Status::DONE);
-  EXPECT_EQ(report.resumeAt, StepId::STATS_UP);
+  // An older server answers 200 and stores nothing; an error looks the same to the step.
+  for (const int status : {200, 500}) {
+    serve([status](const fakehttp::Request& request) {
+      return shortUrl(request) == "PUT stats/sessions" ? fakehttp::Response{status, "{}"} : crossPointSync(request);
+    });
+    EXPECT_EQ(run().outcome, Outcome::DONE);
+    EXPECT_NE(bodyOf("PUT stats/sessions"), "");
+  }
+  serve(crossPointSync);
+  run();
+  EXPECT_NE(bodyOf("PUT stats/sessions"), "");
+  run();
+  EXPECT_EQ(bodyOf("PUT stats/sessions"), "");
+}
+
+TEST_F(StatsStepsTest, TheHiddenLineStaysHiddenWhileTheDownStepRuns) {
+  onStep = [](void*, const StepId step, const syncProcess::Report& report) {
+    if (step > StepId::STATS_UP) EXPECT_TRUE(statsSteps::lineHidden(report)) << static_cast<int>(step);
+  };
+  expectSkipped(run(), Skip::NOTHING_TO_DO);
+  writeX4Log();
+  serve(stockKosync);
+  expectSkipped(run(), Skip::UNSUPPORTED);
 }
 
 TEST(StatsLine, StaysWhenOneOfTheTwoStepsRan) {

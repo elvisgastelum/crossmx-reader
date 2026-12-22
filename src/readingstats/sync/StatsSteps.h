@@ -45,15 +45,16 @@ constexpr Context contextFor(const syncProcess::Trigger trigger, GfxRenderer* re
 syncProcess::Step up(Context& context);
 syncProcess::Step down(Context& context);
 
-// The splash shows one line for both steps. It is hidden when both were skipped, for any reason, and already while down
-// waits once up found that this account has nothing to sync.
+// The splash shows one line for both steps. It is hidden when both were skipped, for any reason, and already before
+// down ends once up found that this account has nothing to sync.
 constexpr bool lineHidden(const syncProcess::Report& report) {
   const syncProcess::StepResult& up = report[syncProcess::StepId::STATS_UP];
   const syncProcess::StepResult& down = report[syncProcess::StepId::STATS_DOWN];
   if (up.status != syncProcess::Status::SKIPPED) return false;
   const bool nothingToSync = up.skip == syncProcess::Skip::NO_ACCOUNT || up.skip == syncProcess::Skip::UNSUPPORTED ||
                              up.skip == syncProcess::Skip::NOTHING_TO_DO;
-  return down.status == syncProcess::Status::SKIPPED || (down.status == syncProcess::Status::PENDING && nothingToSync);
+  const bool downEnded = down.status != syncProcess::Status::PENDING && down.status != syncProcess::Status::RUNNING;
+  return down.status == syncProcess::Status::SKIPPED || (nothingToSync && !downEnded);
 }
 
 }  // namespace statsSteps

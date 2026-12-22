@@ -96,8 +96,9 @@ StepResult upload(SyncRequest& sync, statsSteps::Context& context) {
   context.offer = StatsPull::probe(sync);
   if (context.offer != State::OK) return resultOf(context.offer);
 
-  const bool sessionsSent = readingSessionLog::upload(sync);
-  if (!sessionsSent) LOG_ERR("SYNC", "Reading session upload failed");
+  // Not a failed step, as in StatsPull::refresh: the answer does not tell an error from a server that stores no
+  // sessions, which would then fail in every run. Unsent sessions stay queued for the next up step.
+  if (!readingSessionLog::upload(sync)) LOG_ERR("SYNC", "Reading session upload failed");
   // Before the snapshots are built: that can read the whole log, with the framebuffer lent.
   if (cut()) return {Status::UNFINISHED};
   StatsSyncClient client(sync, true, context.mode);
@@ -105,7 +106,7 @@ StepResult upload(SyncRequest& sync, statsSteps::Context& context) {
   LOG_INF("SYNC", "Statistics up: outcome=%d", static_cast<int>(outcome));
   if (outcome != Outcome::OK && cut()) return {Status::UNFINISHED};
   if (outcome == Outcome::UNSUPPORTED) return {Status::SKIPPED, Skip::UNSUPPORTED};
-  return {sessionsSent && outcome == Outcome::OK ? Status::DONE : Status::FAILED};
+  return {outcome == Outcome::OK ? Status::DONE : Status::FAILED};
 }
 
 StepResult download(SyncRequest& sync, statsSteps::Context& context) {
