@@ -54,8 +54,7 @@ int textWidth(const EpdFontData& data, const std::string& text) {
 }
 
 TEST(MenuLabelFitTest, SpanishLabelsOfEveryMenuRowFitWithoutTruncation) {
-  const char* const rowKeys[] = {"STR_RS_SCOPE_THIS_DEVICE", "STR_RS_SCOPE_ALL_DEVICES", "STR_RS_RHYTHM",
-                                 "STR_RS_FINISHED_BOOKS"};
+  const char* const rowKeys[] = {"STR_RS_TIMELINE", "STR_RS_FINISHED_BOOKS", "STR_RS_RHYTHM"};
   const int budget = narrowestRowWidth();
   for (const char* language : {"spanish", "english"}) {
     for (const char* key : rowKeys) {

@@ -23,6 +23,10 @@ class GfxRenderer {
   struct Box {
     int x, y, width, height;
   };
+  enum class Fill { Outline, Light, Dark, Black };
+  struct Shape : Box {
+    Fill fill;
+  };
   struct Text {
     std::string text;
     Box box;  // y is the top of the line, height its line height
@@ -31,7 +35,7 @@ class GfxRenderer {
   GfxRenderer(const int width, const int height) : width_(width), height_(height) {}
 
   mutable std::vector<Text> texts;
-  mutable std::vector<Box> shapes;
+  mutable std::vector<Shape> shapes;
 
   int getScreenWidth() const { return width_; }
   int getScreenHeight() const { return height_; }
@@ -58,16 +62,16 @@ class GfxRenderer {
     drawText(fontId, (width_ - getTextWidth(fontId, text, style)) / 2, y, text, black, style);
   }
   void fillRect(const int x, const int y, const int w, const int h, bool = true) const {
-    shapes.push_back({x, y, w, h});
+    shapes.push_back({{x, y, w, h}, Fill::Black});
   }
   void drawRect(const int x, const int y, const int w, const int h, bool = true) const {
-    shapes.push_back({x, y, w, h});
+    shapes.push_back({{x, y, w, h}, Fill::Outline});
   }
-  void fillRectDither(const int x, const int y, const int w, const int h, Color) const {
-    shapes.push_back({x, y, w, h});
+  void fillRectDither(const int x, const int y, const int w, const int h, const Color color) const {
+    shapes.push_back({{x, y, w, h}, color == Color::LightGray ? Fill::Light : Fill::Dark});
   }
   void drawRoundedRect(const int x, const int y, const int w, const int h, int, int, bool) const {
-    shapes.push_back({x, y, w, h});
+    shapes.push_back({{x, y, w, h}, Fill::Outline});
   }
 
   // A shortened text ends in "…", as in the device renderer.

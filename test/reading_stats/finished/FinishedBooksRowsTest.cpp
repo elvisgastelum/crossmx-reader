@@ -186,6 +186,21 @@ TEST_F(FinishedRowsTest, SummaryEnglishAndSpanish) {
   EXPECT_STREQ("7 libros \xC2\xB7 5 este a\xC3\xB1o", out);
 }
 
+TEST_F(FinishedRowsTest, SplitSummaryEnglishAndSpanish) {
+  char out[kSummaryBytes];
+  formatSummary(out, sizeof(out), 7, 5, 2026);
+  EXPECT_STREQ("5 this year", splitSummary(out));
+  EXPECT_STREQ("7 books", out);
+  formatSummary(out, sizeof(out), 7, 5, 0);
+  EXPECT_EQ(nullptr, splitSummary(out));
+  EXPECT_STREQ("7 finished", out);
+
+  I18N.setLanguage(Language::ES);
+  formatSummary(out, sizeof(out), 7, 5, 2026);
+  EXPECT_STREQ("5 este a\xC3\xB1o", splitSummary(out));
+  EXPECT_STREQ("7 libros", out);
+}
+
 TEST_F(FinishedRowsTest, BookStatsWithClockFullBook) {
   BookStatsRows r;
   buildBookStats(fullBook(), true, r);

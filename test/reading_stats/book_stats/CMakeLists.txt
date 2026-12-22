@@ -22,6 +22,7 @@ rs_add_test(ReadingStatsBookStatsScreenTest
           ${REPO_ROOT}/src/readingstats/ui/BookStatsActivity.cpp
           ${REPO_ROOT}/src/readingstats/ui/BookStatsModel.cpp
           ${REPO_ROOT}/src/readingstats/ui/PagedStatsView.cpp
+          ${REPO_ROOT}/src/readingstats/ui/WrapText.cpp
           ${REPO_ROOT}/src/readingstats/ui/BarChart.cpp
           ${REPO_ROOT}/src/readingstats/ui/FinishedBooksRows.cpp
           ${REPO_ROOT}/src/readingstats/StatsMerge.cpp

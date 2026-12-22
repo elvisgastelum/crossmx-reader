@@ -34,8 +34,6 @@ struct BuildState {
   uint32_t thisYear;
   int currentYear;
   bool datesKnown;
-  uint32_t index;
-  StatsMerge::ServerBooks* server;  // nullptr: this device only
 };
 
 // First pass with server data: counts the finished books and marks the server books a local
@@ -51,32 +49,13 @@ bool countBook(const StatsCache::Book& book, void* context) {
   return true;
 }
 
-void addRow(BuildState& s, const StatsMerge::MergedBook& book, const uint32_t index) {
+void addRow(const StatsMerge::MergedBook& book, const uint32_t index, void* context) {
+  auto& s = *static_cast<BuildState*>(context);
   s.finished++;
   if (s.currentYear > 0 && rsf::yearOfDay(book.book.finishDay) == s.currentYear) s.thisYear++;
   rsf::ListRow row;
   StatsMerge::makeListRow(book, index, s.datesKnown, row);
   s.count = rsf::insertNewestFirst(s.rows, s.count, s.capacity, row);
-}
-
-bool visitBook(const StatsCache::Book& book, void* context) {
-  auto& s = *static_cast<BuildState*>(context);
-  const uint32_t index = s.index++;
-  StatsMerge::MergedBook merged;
-  StatsMerge::mergeBook(book, s.server != nullptr ? StatsMerge::find(*s.server, book.doc) : nullptr, nullptr, merged);
-  if (merged.finished) addRow(s, merged, index);
-  return true;
-}
-
-// Books only the server knows go after the local ones, as SERVER_ROW | their index.
-void addServerOnlyRows(BuildState& s) {
-  for (size_t i = 0; i < s.server->count; i++) {
-    const StatsMerge::ServerBook& entry = s.server->books[i];
-    if (!entry.finished || entry.matched) continue;
-    StatsMerge::MergedBook merged;
-    StatsMerge::serverOnlyBook(entry, merged);
-    addRow(s, merged, StatsMerge::SERVER_ROW | static_cast<uint32_t>(i));
-  }
 }
 
 }  // namespace
@@ -144,18 +123,15 @@ void FinishedBooksActivity::loadRows() {
     }
     // Local calendar year of today (0 while never synced) and whether book dates are known.
     const localStats::Today today = localStats::today();
-    BuildState state{
-        built.get(), capacity,    0, 0, 0, rsf::yearOfDay(today.day), readingstats::datesKnown(today.state),
-        0,           server.get()};
+    BuildState state{built.get(), capacity, 0, 0, 0, rsf::yearOfDay(today.day), readingstats::datesKnown(today.state)};
     if (!built) {
       LOG_ERR("RSFIN", "OOM: %u finished rows", static_cast<unsigned>(capacity));
       message = tr(STR_MEMORY_ERROR);
-    } else if (!StatsCache::forEachBook(&visitBook, &state)) {
+    } else if (!StatsMerge::forEachFinished(server.get(), &addRow, &state)) {
       LOG_ERR("RSFIN", "Stats cache books unreadable");
       built.reset();
       message = tr(STR_FILE_OPEN_FAILED);
     } else {
-      if (server) addServerOnlyRows(state);
       if (state.count == 0) {
         built.reset();
         message = tr(STR_RS_NO_FINISHED);

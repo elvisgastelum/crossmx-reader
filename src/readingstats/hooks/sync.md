@@ -35,8 +35,8 @@ The shared sync process and the places that start a sync.
 
 `syncExtensions` sends no statistics: the statistics steps of the shared process do it (SV2-14, below). The sync at
 sleep runs them. The manual sync (`KOReaderSyncActivity::performSync`) and the "Syncing device" page do not run the
-process yet, so until they do they send no statistics snapshots; the next sleep with Automatic Sync on, or Sync
-on All Devices, sends them, and nothing is lost, because a snapshot holds the whole history. `StatsNetSession::ManualSyncScope` and `afterSessions` have no effect
+process yet, so until they do they send no statistics snapshots; the next sleep with Automatic Sync on
+sends them, and nothing is lost, because a snapshot holds the whole history. `StatsNetSession::ManualSyncScope` and `afterSessions` have no effect
 until then.
 
 The uploader keeps its state in `/.crosspoint/reading_stats_upload.bin`
