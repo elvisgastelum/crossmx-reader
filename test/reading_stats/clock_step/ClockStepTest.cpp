@@ -302,6 +302,7 @@ TEST_F(ClockStepTest, AFileThatCannotBeReadCountsAsOffAndNoFileAsTheDefault) {
 }
 
 TEST_F(ClockStepTest, TheSessionLogAndTheCounterIdKeepTheirBytes) {
+  Storage.mkdir("/.crosspoint");
   fake::add("/.crosspoint/reading_sessions.jsonl", "{\"doc\":\"a\"}\n");
   fake::add("/.crosspoint/reading_stats_upload.bin", "RSU1counter-id-bytes");
   const auto snapshot = [] {
