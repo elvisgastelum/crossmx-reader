@@ -1,5 +1,6 @@
 #include "KOReaderCredentialStore.h"
 
+#include <HalGPIO.h>
 #include <Logging.h>
 #include <MD5Builder.h>
 #include <ObfuscationUtils.h>
@@ -19,6 +20,8 @@ constexpr char LEGACY_DEFAULT_SERVER_URL[] = "https://sync.koreader.rocks:443";
 constexpr uint8_t CONFIG_VERSION = 3;
 }  // namespace
 
+KOReaderCredentialStore::KOReaderCredentialStore() : syncOnSleep(gpio.isConfirmedX4()), autoSyncSet(syncOnSleep) {}
+
 void KOReaderCredentialStore::toJson(JsonDocument& doc) const {
   doc["cfgVersion"] = CONFIG_VERSION;
   doc["username"] = getUsername();
@@ -36,6 +39,7 @@ void KOReaderCredentialStore::toJson(JsonDocument& doc) const {
     headerObj["name"] = header.name;
     headerObj["value_obf"] = obfuscation::obfuscateToBase64(header.value);
   }
+  if (autoSyncSet) doc["autoSyncSet"] = true;
 }
 
 bool KOReaderCredentialStore::fromJson(JsonVariantConst doc) {
@@ -88,6 +92,14 @@ bool KOReaderCredentialStore::fromJson(JsonVariantConst doc) {
   setSendMetadata(doc["sendMetadata"] | false);
   setSyncClippings(doc["syncClippings"] | false);
   setSyncOnSleep(doc["syncOnSleep"] | false);
+  // The X4 has no clock chip and gets the time from automatic syncs, so an older file is switched on once. Not a
+  // cfgVersion bump: that would also reset serverType above.
+  autoSyncSet = doc["autoSyncSet"] | false;
+  if (!autoSyncSet && gpio.isConfirmedX4()) {
+    setSyncOnSleep(true);
+    autoSyncSet = true;
+    needsResave = true;
+  }
 
   size_t headerIndex = 0;
   for (JsonObjectConst headerObj : doc["headers"].as<JsonArrayConst>()) {

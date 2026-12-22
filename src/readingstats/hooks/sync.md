@@ -214,6 +214,14 @@ so after turning it on the first further record can be an own upload.
 An existing file with no `syncBehavior`, or with an invalid one, loads as Ask Every Time, so no existing account starts
 to move pages by itself. A saved choice is kept.
 
+**Automatic Sync.** One setting for the sync at sleep, the wake page and the silent wake. It is the former Sync On
+Sleep and keeps its key `syncOnSleep`. `syncProcess::settingAllowsWifi()` is its rule: off means no Wi-Fi for these
+three, not even for the time of the X4; the sync at sleep already obeys the setting, the wake page and the silent wake
+do not ask the rule yet. A new install starts with it on on an X4 and off on any other board. An existing
+file is switched on once on a confirmed X4 and gets `"autoSyncSet": true`, so turning it off afterwards stays. Other
+boards keep the saved value and never add the marker, but keep one they find. Older firmware ignores the marker and
+drops it with its next save of these settings; after an update from there the X4 is switched on once more.
+
 Host tests: `test/reading_stats/wake_sync`, `seen_records` and `credential_default`; that sleeping on the question
 stores "Stay here": `test/test_sleep_paths.py`.
 

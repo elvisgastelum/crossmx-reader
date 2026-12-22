@@ -129,6 +129,13 @@ Context contextFor(Trigger trigger, uint32_t startedAt);
 // The clock step runs in every run without a clock chip, and with one only while its time is not set.
 constexpr bool asksForTime(const bool clockChip, const bool timeSet) { return !clockChip || !timeSet; }
 
+// The one rule of the Automatic Sync setting (KOREADER_STORE.getSyncOnSleep()). Off: no trigger but the user's own
+// sync may turn Wi-Fi on, not even for the time of a board without a clock chip. Ask before run(), which does not.
+// Pass the setting of a loaded store: a silent wake has not loaded it, and a file that cannot be read counts as off.
+constexpr bool settingAllowsWifi(const Trigger trigger, const bool automaticSync) {
+  return automaticSync || trigger == Trigger::MANUAL;
+}
+
 // Joins at most once, and not at all when Wi-Fi is already up. With a network, held sessions are dated once: after the
 // clock step and before anything is sent. Turns the radio off at the end only when this run tried to join.
 Report run(const Context& context, const Steps& steps);

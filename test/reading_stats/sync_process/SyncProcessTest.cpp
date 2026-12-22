@@ -505,6 +505,18 @@ TEST_F(SyncProcessTest, SkippedStepsKeepTheRunDoneAndUnfinishedResultsDoNotEndIt
   EXPECT_EQ(report.resumeAt, StepId::STATS_UP);
 }
 
+// The X4 has no clock chip, so it would ask for the time in every run. With the setting off it does not.
+TEST(SyncProcessRules, AutomaticSyncOffMeansNoWifiForAnyAutomaticTriggerAlsoForTheTimeOfAnX4) {
+  ASSERT_TRUE(syncProcess::asksForTime(/*clockChip=*/false, /*timeSet=*/false));
+  for (const Trigger trigger : {Trigger::SLEEP, Trigger::WAKE_SPLASH, Trigger::SILENT_WAKE}) {
+    SCOPED_TRACE(static_cast<int>(trigger));
+    EXPECT_FALSE(syncProcess::settingAllowsWifi(trigger, /*automaticSync=*/false));
+    EXPECT_TRUE(syncProcess::settingAllowsWifi(trigger, /*automaticSync=*/true));
+  }
+  EXPECT_TRUE(syncProcess::settingAllowsWifi(Trigger::MANUAL, /*automaticSync=*/false));
+  EXPECT_TRUE(syncProcess::settingAllowsWifi(Trigger::MANUAL, /*automaticSync=*/true));
+}
+
 TEST_F(SyncProcessTest, TheListenerHearsEveryChangeOfAStep) {
   std::vector<std::pair<StepId, Status>> seen;
   steps.book.run = nullptr;
