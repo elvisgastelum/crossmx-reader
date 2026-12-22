@@ -304,7 +304,7 @@ one.
 9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
    heads the list ("N books · M this year"); selecting it opens Book Stats with
    a "Minutes per Week" chart; Back returns to the list. Empty list: "No
-   finished books yet. A book counts when you reach 100%." Failure signs: the
+   finished books yet. A book counts when you reach 98%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
    With a test account where another device read a finished book: press
    Sync on All Devices, then open Finished Books. Expected: it says "All
@@ -394,8 +394,8 @@ one.
     time, not the manual time. Failure signs: the chip shows the manual time
     after the check, the chip written before the check note shows, a manual
     time left in place after a Wi-Fi sync, a session lost or counted twice.
-17. **Redraw after Sync On Sleep** (X4, test account). Choose a Statistics
-    sleep style and turn Sync On Sleep on. Restart, read a book without Wi-Fi
+17. **Redraw after Automatic Sync** (X4, test account). Choose a Statistics
+    sleep style and turn Automatic Sync on. Restart, read a book without Wi-Fi
     time, then sleep with Wi-Fi in range. Expected: the stats page draws, the
     sync runs, then the page draws once more (a clean refresh and a page
     refresh) with the dated figures. With nothing held, with Quick Resume or an
@@ -442,7 +442,7 @@ Awake, with a saved network in range:
    smaller than 10%, and USB plugged in and unplugged is each seen correctly. Failure signs: a level of
    0% or 100% at mid charge, jumps between reads, USB seen as present after unplugging.
 3. **Wi-Fi join.** Join a saved network from the Wi-Fi screen, run "Sync Clock Now", refresh All Devices
-   with Wi-Fi off, then sleep with Sync On Sleep on. Expected: each path joins and gets the time, normally
+   with Wi-Fi off, then sleep with Automatic Sync on. Expected: each path joins and gets the time, normally
    within 5 s. Failure signs: a hang, a network in range not joined, a time that arrives only after 5 s or
    more.
 4. **Sync Progress screen.** Open a book and use Sync Progress with the server record ahead, behind and equal, each
@@ -502,7 +502,7 @@ the power (sleep at 20% or less off USB, or pull the battery), then wake:
 
 Book sync on that page, with a sync account and, unless the line says otherwise, an EPUB open:
 
-19. **Book sync at wake.** Turn Sync On Sleep off, read a few pages, then wake with an untrusted time. Expected: the
+19. **Book sync at wake.** Turn Automatic Sync off, read a few pages, then wake with an untrusted time. Expected: the
     book opens on the same page, and the server has the position, the session with the right date and the statistics.
 20. **Home or another format.** Wake to Home, and in another run into a book that is not an EPUB. Expected: the page only
     fixes the clock.

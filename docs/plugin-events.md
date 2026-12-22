@@ -112,7 +112,7 @@ A device with no clock chip (the Xteink X4) does not know the date until it
 reaches the internet. A session read before that is held, and `reader.session`
 is **not** queued at the end of the reading turn. It is queued when the device
 dates it: at the next Wi-Fi connection that brings network time, in the
-background or in Sync On Sleep. Then `start_time` and `end_time` are the dated
+background or in Automatic Sync. Then `start_time` and `end_time` are the dated
 values, the same ones the session history and the server receive, and the
 event is queued like any other, in the order of queuing: behind `reader.exit`,
 `sleep.enter` and other events queued since the session was read, and with
@@ -126,7 +126,7 @@ checks it: within 10 minutes the manual start is kept, otherwise it moves by
 the difference. Only then is `reader.session` queued, as above. A session read
 after the manual set is held the same way.
 
-When the dating happens in Sync On Sleep or in the background with Wi-Fi up,
+When the dating happens in Automatic Sync or in the background with Wi-Fi up,
 the queued events are delivered at once, without toasts. A device with a clock
 chip, or a session read after the device already had a date, queues the event
 at the end of the reading turn as before. A session that was held is announced
@@ -212,7 +212,7 @@ At sleep entry the device drains queued events for any opted-in handler that has
 something queued, not only handlers subscribed to `sleep.enter`. So a
 `reader.session` handler that declares `"connect": true` is delivered on the same
 sleep that ends the reading turn. A session held for lack of a date is delivered
-on that sleep too, once Sync On Sleep has dated it (see `reader.session` above),
+on that sleep too, once Automatic Sync has dated it (see `reader.session` above),
 and otherwise on a later connection.
 
 If WiFi is not already up, the device brings it up for the drain: with battery at

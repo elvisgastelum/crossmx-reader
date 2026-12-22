@@ -150,7 +150,29 @@ FROZEN_KEYS = (
     "STR_RS_SYNCING_DEVICE",
     "STR_RS_SYNC_MOVED",
     "STR_RS_SYNC_CONTINUE_THERE",
-    "STR_RS_SYNC_STAY_HERE",)
+    "STR_RS_SYNC_STAY_HERE",
+    "STR_RS_CATCHING_UP",
+    "STR_RS_ALL_CAUGHT_UP",
+    "STR_RS_NOT_SYNCED",
+    "STR_RS_YOUR_PLACE_IN",
+    "STR_RS_READING_STATISTICS",
+    "STR_RS_PRESS_POWER_TO_SKIP",
+    "STR_RS_NO_WIFI_OPENING_BOOK",
+    "STR_RS_OPENING_BOOK",
+    "STR_RS_READ_FURTHER",
+    "STR_RS_CONTINUE_AT",
+    "STR_RS_STAY_AT",
+    "STR_RS_GO_BACK_TO",
+    "STR_RS_LAST_READ",
+    "STR_RS_LAST_READ_TODAY",
+    "STR_RS_LAST_READ_YESTERDAY",
+    "STR_RS_WHERE_YOU_LEFT_IT",
+    "STR_RS_SYNCED",
+    "STR_RS_TIMELINE",
+    "STR_RS_ALL_TIME",
+    "STR_RS_UNTITLED_BOOK",
+    "STR_RS_YESTERDAY",
+)
 
 # printf conversions (%% included) and named {tokens} substituted by the caller.
 PLACEHOLDER_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d+)?(?:hh|h|ll|l|z)?[diouxXcs])|\{[a-z]+\}")
@@ -165,7 +187,7 @@ def file_keys(language):
     return list(load(language))
 
 
-# The eight keys added after the baseline; they must be the tail of FROZEN_KEYS.
+# The keys added after the baseline; they must be the tail of FROZEN_KEYS.
 NEW_KEYS = (
     "STR_RS_KEEP_CLOCK",
     "STR_RS_CLOCK_LAST_SYNC",
@@ -175,6 +197,27 @@ NEW_KEYS = (
     "STR_RS_SYNC_MOVED",
     "STR_RS_SYNC_CONTINUE_THERE",
     "STR_RS_SYNC_STAY_HERE",
+    "STR_RS_CATCHING_UP",
+    "STR_RS_ALL_CAUGHT_UP",
+    "STR_RS_NOT_SYNCED",
+    "STR_RS_YOUR_PLACE_IN",
+    "STR_RS_READING_STATISTICS",
+    "STR_RS_PRESS_POWER_TO_SKIP",
+    "STR_RS_NO_WIFI_OPENING_BOOK",
+    "STR_RS_OPENING_BOOK",
+    "STR_RS_READ_FURTHER",
+    "STR_RS_CONTINUE_AT",
+    "STR_RS_STAY_AT",
+    "STR_RS_GO_BACK_TO",
+    "STR_RS_LAST_READ",
+    "STR_RS_LAST_READ_TODAY",
+    "STR_RS_LAST_READ_YESTERDAY",
+    "STR_RS_WHERE_YOU_LEFT_IT",
+    "STR_RS_SYNCED",
+    "STR_RS_TIMELINE",
+    "STR_RS_ALL_TIME",
+    "STR_RS_UNTITLED_BOOK",
+    "STR_RS_YESTERDAY",
 )
 
 # Baseline is commit 69c6f563. Each list was printed from `git show 69c6f563:<path>` with the
@@ -442,6 +485,18 @@ class NewSettingTest(unittest.TestCase):
     def test_keep_clock_string_text(self):
         self.assertEqual(load("english")["STR_RS_KEEP_CLOCK"], "Keep clock during sleep")
         self.assertEqual(load("spanish")["STR_RS_KEEP_CLOCK"], "Mantener el reloj al suspender")
+
+    def test_new_keys_repeat_no_english_text(self):
+        english = load("english")
+        for key in NEW_KEYS:
+            with self.subTest(key=key):
+                self.assertEqual([k for k, text in english.items() if text == english[key]], [key])
+
+    def test_reworded_strings(self):
+        english = load("english")
+        self.assertEqual(english["STR_SYNC_ON_SLEEP"], "Automatic Sync")
+        self.assertEqual(english["STR_RS_NO_FINISHED"], "No finished books yet. A book counts when you reach 98%.")
+        self.assertNotIn("all devices", english["STR_RS_NEVER_SYNCED"])
 
     def test_new_keys_are_last_of_frozen_block(self):
         self.assertEqual(FROZEN_KEYS[-len(NEW_KEYS):], NEW_KEYS)
