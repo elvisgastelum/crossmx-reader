@@ -236,7 +236,7 @@ Possible later work: a refresh entry point that sends only the GETs; dedicated
 `StatsSyncClient` endpoint types for the per-device GETs; record which devices
 came back not found or whose book rows failed; let `fillFullPage`
 (`SleepStats.cpp`) take day figures directly, so the copied formatting in
-`SleepStyleFull.h` can go; move Rhythm's grid onto `HeatMap`.
+`SleepStyleFull.h` can go.
 
 Owner measurements on hardware (not measured yet): `sizeof(AllDevicesActivity)`
 and free heap on the C3; stack use and sleep-entry time with the sleep styles;
@@ -295,14 +295,13 @@ one.
    Wi-Fi out of range: "Sync failed. Showing saved data…". Failure signs: a hang
    or blank screen after Sync, Wi-Fi left on, no way back from the settings screen.
 8. **Reading Rhythm.** Expected: a reader
-   type with a percentage, Time of Day rows, a Day of Week chart and a last page
-   with a 12-week calendar and the streak. With a test account where another
-   device has read, press Sync on All Devices first: the top line says "All
-   Devices", and the figures are this device's plus the other device's, not
-   the larger of the two. Without a sync, or when the device list was cut, it
-   says "This Device" and shows local figures only. Failure signs: the
-   calendar not on the last page, a wrong today marker, the larger figure
-   instead of the sum.
+   type with a percentage, Time of Day rows and, last, a Day of Week chart: one
+   page in portrait, two in landscape. No calendar, streak or scope line. With a
+   test account where another device has read, press Sync on All Devices first:
+   the figures are this device's plus the other device's, not the larger of the
+   two. Without a sync, or when the device list was cut, they are local only.
+   Failure signs: an empty extra page, a scope line, the wrong weekday in solid
+   black, the larger figure instead of the sum.
 9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
    heads the list ("N books · M this year"); selecting it opens Book Stats with
    the title, the author when the book is in Recent Books, a progress bar at
