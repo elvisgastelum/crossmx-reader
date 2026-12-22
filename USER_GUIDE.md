@@ -587,7 +587,7 @@ Once any of the options above is set up, press **Confirm** while reading to open
 - With **Sync Behavior** set to **Ask every time**, choose **Apply Remote** to jump to remote progress or **Upload Local** to push current progress.
 - With **Sync Behavior** set to **Smart sync**, CrossPoint auto-resolves simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
 - On the **Syncing device** page, when the server has a position further in the book:
-  - **Smart sync** opens the book there, and the last line shows the old and the new position. There is no undo; use **Go to %** to go back. It asks first when this reader has no record of an earlier sync of the book.
+  - **Smart sync** opens the book there, and the last line shows the old and the new position. There is no undo; use **Go to %** to go back. It never asks, also when this reader syncs the book for the first time.
   - **Ask every time** shows both positions with **Continue from there** and **Stay here**. No answer until the reader sleeps means **Stay here**.
   - The same server position moves your page or asks only once.
   - In all other cases both work the same: your position is uploaded when it is further ahead.

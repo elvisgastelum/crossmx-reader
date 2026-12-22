@@ -49,8 +49,9 @@ void fetchProgress(const std::string& bookPath, bool smartSync, Pull& pull);
 // Uploads the position the user or smart sync chose, and stores an accepted record as handled.
 KOReaderSyncClient::Error push(const KOReaderProgress& progress);
 
-// Stores a server record as handled, under its own document id, for the wake sync (readingstats/sync/SeenRecords.h).
-// Does nothing in builds without the "Syncing device" page.
+// Stores a server record as handled, under its own document id, for the book sync (readingstats/sync/SeenRecords.h).
+// Also ends a kept question under that id (PendingPosition.h), as push() does. Does nothing in builds without reading
+// statistics.
 void rememberHandled(const KOReaderProgress& remote);
 
 // Builds the upload for a local position: the rich position and book metadata

@@ -6,12 +6,12 @@ also downloads the stats (RST-44).
 | File | Line | Why |
 | --- | --- | --- |
 | src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook and the handled server records (APC-15). |
-| src/sync/SyncEngine.cpp | 46 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
-| src/sync/SyncEngine.cpp | 95 | X4: `push()` stores each accepted upload as the handled server record of its book (APC-15). |
-| src/sync/SyncEngine.cpp | 108 | X4: stores a server record whose page was taken over, or is already the local one, as handled (APC-15). |
-| src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the wake sync does with the server's record (APC-15). |
-| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14). |
-| src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run`: progress first, then `syncEngine::syncExtensions`, all under one `SyncDeadline` (APC-14). |
+| src/sync/SyncEngine.cpp | 47 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
+| src/sync/SyncEngine.cpp | 96 | `push()` stores each accepted upload as the handled server record of its book (APC-15) and ends its kept question. |
+| src/sync/SyncEngine.cpp | 110 | Stores a server record whose page was taken over, or is already the local one, as handled (APC-15) and ends the question kept under its id. |
+| src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the book sync does with the server's record (APC-15). |
+| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the shared process. |
+| src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run` and `wakeSync::bookStep`: progress first, then `syncEngine::syncExtensions`, under one `SyncDeadline` when the run has a limit (APC-14). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 90 | Stores the server record whose page the manual sync applied as handled (APC-15). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 161 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
@@ -167,6 +167,17 @@ Nothing downloads statistics. The statistics are only uploaded.
 
 The page is described in [sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
 
+**Book step.** `wakeSync::bookStep` makes a `syncProcess::Step` of the same run, for every board. It needs Wi-Fi, the
+renderer and the book. The caller keeps the `BookStep` and reads its `continuation` after `syncProcess::run()`, so a
+question never holds up the steps that follow. Nothing in the firmware calls it yet; the wake page still calls `run()`.
+
+- `canAsk` off, for a wake to Home or a trigger without a screen: a question is not returned but kept (`KEPT`).
+- Skipped: no sync account, or the book is not an EPUB.
+- Failed: no document id, too little memory, a book or saved position that cannot be read, a failed progress request, a position or question that could not be
+  saved, or failed clippings. Other reading data that was not sent only stays queued.
+- Unfinished: the limit or a stop came before the step ended.
+- A process run without a limit (manual) sets no `SyncDeadline`.
+
 Host tests: `test/reading_stats/wake_sync`.
 
 ## Continue from another device (APC-15)
@@ -179,14 +190,25 @@ Host tests: `test/reading_stats/wake_sync`.
 - Our page is further: upload it.
 - Same page: nothing is sent; the record counts as handled.
 - The server is further, but the record was handled before, or the book is finished here: keep the page, upload nothing.
-- The server is further with another record than the handled one: Smart Sync moves, Ask Every Time asks.
-- The server is further and no record was handled yet: ask, also with Smart Sync. It can be this device's own old upload.
+- The server is further with a record that was not handled here: Smart Sync moves, Ask Every Time asks. Smart Sync never
+  asks. With no handled record at all the further page can be this device's own old upload; the old position is stored for Go back.
 
 Sync Behavior is the only setting. It changes two things only: the move or the question above, and, as in the manual
 sync, that Smart Sync also looks for a record under the other document match method.
 
 **Move.** The server's page is written to `progress.bin` (`EpubReaderUtils::saveProgress`, as the manual sync does) and
-the last line says "Moved from 12.34% to 45.67%". The old page is not stored and there is no undo; Go to % goes back.
+the last line says "Moved from 12.34% to 45.67%". The old position and both percentages go to the pending-position file
+(`pendingPosition::recordMove`) for Go back; "Continue from there" does the same. The page is saved first, then the old
+position, then the handled record. An older Go back of the book ends before that; if it cannot
+be removed, the page stays and the next sync tries again. When only the old position cannot be stored, the move stays and there is no Go back. The reader menu does not offer Go back yet
+(SV2-9); until then use Go to %.
+
+**Kept question.** With `canAsk` off the server's position goes to the same file (`pendingPosition::keepRemote`) and the
+record does not count as handled. A later sync removes it when the server is no longer further, when it moves the page,
+or when the question is answered; a sync without an answer from the server leaves it. So do `syncEngine::push()` and
+`rememberHandled()` (Sync On Sleep, the manual sync), but only for a record under the configured document id: a record
+applied from the other match method leaves the question. Whoever asks a kept question must therefore first check that
+`seenRecords::match` does not say `SAME`.
 
 **Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue from there" and "Stay here".
 It takes input only after it is drawn and Confirm and Back were up for 150 ms, so a press made during the sync does
@@ -207,8 +229,7 @@ does not hide it.
 
 A further record that Sync On Sleep, or a manual sync left with Back, only saw is not stored, so the next page still
 moves or asks. A move saves the page first and the record second: a power cut between them leaves both sides equal.
-With "Keep clock during sleep" off the file is not read or written. Uploads made while it is off are not known later,
-so after turning it on the first further record can be an own upload.
+The file is kept on every board and does not depend on "Keep clock during sleep".
 
 **New and existing setups.** A new install has no `koreader.json`: it starts with Smart Sync, and the first save keeps it.
 An existing file with no `syncBehavior`, or with an invalid one, loads as Ask Every Time, so no existing account starts

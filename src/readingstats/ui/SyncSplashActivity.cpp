@@ -171,7 +171,6 @@ void SyncSplashActivity::ask() {
   snprintf(here, sizeof(here), " %.2f%%", static_cast<double>(continuation_.localPercentage * 100));
   snprintf(there, sizeof(there), " %.2f%%", static_cast<double>(continuation_.remote.percentage * 100));
   std::string body = std::string(tr(STR_LOCAL_LABEL)) + here + "\n" + tr(STR_REMOTE_LABEL) + there;
-  if (!continuation_.remote.device.empty()) body += " (" + continuation_.remote.device + ")";
   const char* const options[] = {tr(STR_RS_SYNC_CONTINUE_THERE), tr(STR_RS_SYNC_STAY_HERE)};
   {
     RenderLock lock;

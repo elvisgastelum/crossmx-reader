@@ -1,4 +1,4 @@
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
 
 #include "WakeSync.h"
 
@@ -23,6 +23,7 @@
 #include "WakeDecision.h"
 #include "activities/RenderLock.h"
 #include "activities/reader/EpubReaderUtils.h"
+#include "readingstats/sync/PendingPosition.h"
 
 namespace wakeSync {
 
@@ -42,19 +43,29 @@ struct Local {
   bool finished;
 };
 
-// The position saved by the reader. Nothing when the book has no valid saved position. Frees the book before it
-// returns: the request needs the memory.
-std::optional<Local> readLocal(const std::string& bookPath) {
+// The position saved by the reader. Nothing when the book has no valid saved position, or, with `failed` set, when
+// the book or the position could not be read. Frees the book before it returns: the request needs the memory.
+std::optional<Local> readLocal(const std::string& bookPath, bool& failed) {
+  failed = true;
   const auto epub = loadBook(bookPath);
   if (!epub) return std::nullopt;
 
   // Layout: EpubReaderUtils::saveProgress.
   uint8_t data[10];
   HalFile file;
-  if (!Storage.openFileForRead("SYNC", epub->getCachePath() + "/progress.bin", file)) return std::nullopt;
+  const std::string path = epub->getCachePath() + "/progress.bin";
+  if (!Storage.openFileForRead("SYNC", path, file)) {
+    failed = Storage.exists(path.c_str());
+    return std::nullopt;
+  }
   const size_t size = file.size();
-  if ((size != 4 && size != 6 && size != 10) || file.read(data, size) != static_cast<int>(size)) return std::nullopt;
+  if (size != 4 && size != 6 && size != 10) {
+    failed = false;
+    return std::nullopt;
+  }
+  if (file.read(data, size) != static_cast<int>(size)) return std::nullopt;
   file.close();
+  failed = false;
 
   CrossPointPosition position{data[0] + (data[1] << 8), data[2] + (data[3] << 8),
                               size >= 6 ? data[4] + (data[5] << 8) : 0};
@@ -85,10 +96,14 @@ std::optional<Local> readLocal(const std::string& bookPath) {
 struct Gate {
   const Options& options;
 
+  bool outOfTime() const {
+    return options.limitMs != 0 && static_cast<uint32_t>(millis()) - options.startedAt >= options.limitMs;
+  }
+
   bool pass(Result& why) const {
     if (options.stop && options.stop(options.context)) {
       why = Result::STOPPED;
-    } else if (static_cast<uint32_t>(millis()) - options.startedAt >= options.limitMs) {
+    } else if (outOfTime()) {
       why = Result::TIME_LIMIT;
     } else {
       const auto heap = HalMemory::getDefaultHeap();
@@ -119,11 +134,50 @@ bool savePage(const Epub& epub, const CrossPointPosition& position) {
   return EpubReaderUtils::saveProgress(epub, position.spineIndex, position.pageNumber, 0, offset);
 }
 
-// The progress phase. The caller holds the render lock and the framebuffer loan. False: the gate closed, `why` says it.
+// Saves the server's page and stores the old one for "Go back". False: not moved, the next sync tries again.
+// The order is safe at every power cut. An older "Go back" goes first: it must not outlive this move. The page comes
+// before the new "Go back", so there is none for a move that did not happen. The handled record goes last: a cut
+// before it only means that both sides are equal at the next sync.
+bool move(const Epub& epub, const Continuation& continuation) {
+  if (!pendingPosition::moveUsed(continuation.book) || !savePage(epub, continuation.position)) return false;
+  const CrossPointPosition& old = continuation.local;
+  pendingPosition::Move record{.spineIndex = static_cast<uint16_t>(old.spineIndex),
+                               .pageNumber = static_cast<uint16_t>(old.pageNumber),
+                               .pageCount = static_cast<uint16_t>(old.totalPages),
+                               .oldPercentage = continuation.localPercentage,
+                               .newPercentage = continuation.remote.percentage};
+  if (old.hasVisibleTextOffset) record.visibleTextOffset = old.visibleTextOffset;
+  if (!pendingPosition::recordMove(continuation.book, record)) {
+    LOG_ERR("SYNC", "No way back stored for the move");
+    pendingPosition::clearRemote(continuation.book);  // recordMove does it too; removing the file needs no free space
+  }
+  syncEngine::rememberHandled(continuation.remote);
+  return true;
+}
+
+bool keepQuestion(const Continuation& continuation) {
+  const KOReaderProgress& remote = continuation.remote;
+  pendingPosition::RemotePosition kept{.document = remote.document,
+                                       .progress = remote.progress,
+                                       .percentage = remote.percentage,
+                                       .timestamp = remote.timestamp};
+  if (remote.position) {
+    kept.hints = pendingPosition::PageHints{.spineIndex = remote.position->spineIndex,
+                                            .pageNumber = remote.position->pageNumber,
+                                            .totalPages = remote.position->totalPages,
+                                            .paragraphIndex = remote.position->paragraphIndex};
+  }
+  return pendingPosition::keepRemote(continuation.book, kept);
+}
+
+// The progress phase. The caller holds the render lock and the framebuffer loan. False: the gate closed, `why` says
+// it. Otherwise `why` is DONE or FAILED.
 bool syncProgress(const Options& options, const Gate& gate, const std::string& documentHash, Continuation& continuation,
                   Result& why) {
-  std::optional<Local> local = readLocal(options.bookPath);
+  bool failed = false;
+  std::optional<Local> local = readLocal(options.bookPath, failed);
   if (!local) {
+    if (failed) why = Result::FAILED;
     LOG_INF("SYNC", "Wake sync: no saved position to sync");
     return true;
   }
@@ -135,12 +189,14 @@ bool syncProgress(const Options& options, const Gate& gate, const std::string& d
   pull.documentHash = documentHash;
   syncEngine::fetchProgress(options.bookPath, smart, pull);
 
+  failed = pull.result != KOReaderSyncClient::OK && pull.result != KOReaderSyncClient::NOT_FOUND;
   Action action = Action::KEEP;
   {
     std::shared_ptr<Epub> epub;
     auto comparison = ProgressComparison::Unknown;
     auto seen = seenRecords::Match::NONE;
-    if (pull.result == KOReaderSyncClient::OK && (epub = loadBook(options.bookPath))) {
+    if (pull.result == KOReaderSyncClient::OK) epub = loadBook(options.bookPath);
+    if (epub) {
       const auto compared = syncEngine::compareRemote(epub, options.renderer, local->position,
                                                       local->progress.percentage, pull.remote, pull.alternate);
       comparison = compared.decision;
@@ -148,13 +204,33 @@ bool syncProgress(const Options& options, const Gate& gate, const std::string& d
       if (comparison == ProgressComparison::RemoteAhead) {
         seen = matchHandled(documentHash, pull.remote);
       }
+    } else if (pull.result == KOReaderSyncClient::OK) {
+      failed = true;
     }
     action = decide(pull.result, comparison, local->finished, seen, smart);
     LOG_INF("SYNC", "Wake sync: result=%d comparison=%d seen=%d action=%d local=%.4f remote=%.4f", pull.result,
             static_cast<int>(comparison), static_cast<int>(seen), static_cast<int>(action), local->progress.percentage,
             pull.remote.percentage);
 
-    if (action == Action::MOVE && !savePage(*epub, continuation.position)) action = Action::KEEP;
+    // The server's newest answer is known and is not a question: an older kept one is out of date.
+    const bool answered = pull.result == KOReaderSyncClient::NOT_FOUND || comparison != ProgressComparison::Unknown;
+    if (answered && action != Action::MOVE && action != Action::ASK) pendingPosition::clearRemote(documentHash);
+
+    if (action == Action::MOVE || action == Action::ASK) {
+      continuation.localPercentage = local->progress.percentage;
+      continuation.local = local->position;
+      continuation.book = documentHash;
+      continuation.remote = std::move(pull.remote);
+      continuation.remote.device.clear();
+      continuation.remote.deviceId.clear();
+    }
+    if (action == Action::MOVE) {
+      if (move(*epub, continuation)) {
+        continuation.kind = Continuation::Kind::MOVED;
+      } else {
+        failed = true;
+      }
+    }
   }
 
   switch (action) {
@@ -162,25 +238,52 @@ bool syncProgress(const Options& options, const Gate& gate, const std::string& d
       // The book was loaded again for the comparison.
       if (!gate.pass(why)) return false;
       local->progress.document = documentHash;
-      [[maybe_unused]] const KOReaderSyncClient::Error uploaded = syncEngine::push(local->progress);
+      const KOReaderSyncClient::Error uploaded = syncEngine::push(local->progress);
       LOG_INF("SYNC", "Progress upload result=%d", uploaded);
+      failed = uploaded != KOReaderSyncClient::OK;
       break;
     }
-    case Action::MOVE:
     case Action::REMEMBER:
-      // After the page: a power cut in between only means that both sides are equal at the next wake.
       syncEngine::rememberHandled(pull.remote);
       break;
     case Action::ASK:
+      if (options.canAsk) {
+        continuation.kind = Continuation::Kind::ASK;
+      } else if (keepQuestion(continuation)) {
+        continuation.kind = Continuation::Kind::KEPT;
+      } else {
+        failed = true;
+      }
+      break;
+    case Action::MOVE:
     case Action::KEEP:
       break;
   }
-  if (action == Action::MOVE || action == Action::ASK) {
-    continuation.kind = action == Action::MOVE ? Continuation::Kind::MOVED : Continuation::Kind::ASK;
-    continuation.localPercentage = local->progress.percentage;
-    continuation.remote = std::move(pull.remote);
-  }
+  why = failed ? Result::FAILED : Result::DONE;
   return true;
+}
+
+syncProcess::StepResult runBookStep(void* context, const syncProcess::StepInput& input) {
+  using syncProcess::Skip;
+  using syncProcess::Status;
+  auto& step = *static_cast<BookStep*>(context);
+  step.continuation = Continuation{};
+  if (!KOREADER_STORE.hasCredentials()) return {Status::SKIPPED, Skip::NO_ACCOUNT};
+  if (!wanted(step.bookPath)) return {Status::SKIPPED, Skip::NOTHING_TO_DO};
+
+  const Options options{.renderer = step.renderer,
+                        .bookPath = step.bookPath,
+                        .startedAt = static_cast<uint32_t>(millis()),
+                        .limitMs = input.limitMs,
+                        .stop = input.stop,
+                        .context = input.stopContext,
+                        .canAsk = step.canAsk};
+  const Result result = run(options, step.continuation);
+  // A limit or a stop during a request looks like a failed request, or like unsent reading data, which is only logged.
+  if (result == Result::STOPPED || Gate{options}.outOfTime() || input.stop(input.stopContext)) {
+    return {Status::UNFINISHED};
+  }
+  return {result == Result::DONE ? Status::DONE : Status::FAILED};
 }
 }  // namespace
 
@@ -192,9 +295,12 @@ bool wanted(const std::string& bookPath) {
 // extensions first: with a short limit the position matters most.
 Result run(const Options& options, Continuation& continuation) {
   continuation = Continuation{};
-  const uint32_t spent = static_cast<uint32_t>(millis()) - options.startedAt;
-  if (spent >= options.limitMs) return Result::TIME_LIMIT;
-  SyncDeadline deadline(millis, options.limitMs - spent);
+  std::optional<SyncDeadline> deadline;
+  if (options.limitMs != 0) {
+    const uint32_t spent = static_cast<uint32_t>(millis()) - options.startedAt;
+    if (spent >= options.limitMs) return Result::TIME_LIMIT;
+    deadline.emplace(millis, options.limitMs - spent);
+  }
   // Modem sleep can stall requests for seconds; the radio is turned off right after this work.
   WiFi.setSleep(false);
 
@@ -210,12 +316,13 @@ Result run(const Options& options, Continuation& continuation) {
 
   notify(options, Phase::PROGRESS);
   {
-    // The X4 is a C3: the chapter mapper and SyncRequest borrow the framebuffer.
+    // The chapter mapper borrows the framebuffer, and on a C3 SyncRequest does too.
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(options.renderer);
     // A failed request only leaves the position as it is; the next phase still runs.
     if (!syncProgress(options, gate, documentHash, continuation, why)) return why;
   }
+  Result result = why;
 
   if (!gate.pass(why)) return why;
 
@@ -223,20 +330,26 @@ Result run(const Options& options, Continuation& continuation) {
   {
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(options.renderer);
-    syncEngine::syncExtensions(options.bookPath, documentHash);
+    if (!syncEngine::syncExtensions(options.bookPath, documentHash)) result = Result::FAILED;
   }
-  return Result::DONE;
+  return result;
+}
+
+syncProcess::Step bookStep(BookStep& step) {
+  return {runBookStep, &step, syncProcess::NEED_WIFI | syncProcess::NEED_RENDERER | syncProcess::NEED_BOOK};
 }
 
 bool continueThere(const std::string& bookPath, const Continuation& continuation) {
   // Only the cache folder of the book is needed, so it is not loaded.
   const Epub epub(bookPath, "/.crosspoint");
-  if (!savePage(epub, continuation.position)) return false;
-  syncEngine::rememberHandled(continuation.remote);
-  return true;
+  return move(epub, continuation);
 }
 
-void stayHere(const Continuation& continuation) { syncEngine::rememberHandled(continuation.remote); }
+void stayHere(const Continuation& continuation) {
+  syncEngine::rememberHandled(continuation.remote);
+  // An earlier run may have kept the same question.
+  pendingPosition::clearRemote(continuation.book);
+}
 
 }  // namespace wakeSync
 
