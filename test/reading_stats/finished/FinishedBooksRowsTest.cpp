@@ -178,12 +178,12 @@ TEST_F(FinishedRowsTest, SummaryEnglishAndSpanish) {
 TEST_F(FinishedRowsTest, BookStatsWithClockFullBook) {
   BookStatsRows r;
   buildBookStats(fullBook(), true, r);
-  EXPECT_EQ("Started,Finished,Days to Finish,Reading Time,Sessions,Avg Session,Pages Turned,Mostly Read", labels(r));
-  ASSERT_EQ(8u, r.count);
-  const char* values[] = {"November 10, 2026", "December 3, 2026", "23", "9h 40m", "31", "18m", "512", "Evening"};
-  for (size_t i = 0; i < 8; i++) EXPECT_STREQ(values[i], r.rows[i].value) << r.rows[i].label;
+  EXPECT_EQ("Started,Finished,Days to Finish,Reading Time,Sessions,Avg Session", labels(r));
+  ASSERT_EQ(6u, r.count);
+  const char* values[] = {"November 10, 2026", "December 3, 2026", "23", "9h 40m", "31", "18m"};
+  for (size_t i = 0; i < 6; i++) EXPECT_STREQ(values[i], r.rows[i].value) << r.rows[i].label;
   // Only the date rows put the value below the label.
-  for (size_t i = 0; i < 8; i++) EXPECT_EQ(i < 2, r.rows[i].valueBelow) << r.rows[i].label;
+  for (size_t i = 0; i < 6; i++) EXPECT_EQ(i < 2, r.rows[i].valueBelow) << r.rows[i].label;
 
   ASSERT_EQ(4u, r.weeks);
   const uint32_t minutes[] = {10, 20, 30, 40};
@@ -198,7 +198,12 @@ TEST_F(FinishedRowsTest, BookStatsWithClockFullBook) {
 TEST_F(FinishedRowsTest, BookStatsWithoutClockShowsTotalsOnly) {
   BookStatsRows r;
   buildBookStats(fullBook(), false, r);
-  EXPECT_EQ("Reading Time,Sessions,Avg Session,Pages Turned", labels(r));
+  ASSERT_EQ(6u, r.count);
+  const char* values[] = {"--", "--", "--", "9h 40m", "31", "18m"};
+  for (size_t i = 0; i < 6; i++) {
+    EXPECT_STREQ(values[i], r.rows[i].value) << r.rows[i].label;
+    EXPECT_FALSE(r.rows[i].valueBelow) << r.rows[i].label;
+  }
   EXPECT_EQ(0u, r.weeks);
 }
 
@@ -213,7 +218,8 @@ TEST_F(FinishedRowsTest, BookDatesFollowTheTimeState) {
         << static_cast<int>(state);
     BookStatsRows r;
     buildBookStats(fullBook(), datesKnown(state), r);
-    EXPECT_EQ(known ? 8u : 4u, r.count) << static_cast<int>(state);
+    EXPECT_EQ(6u, r.count) << static_cast<int>(state);
+    EXPECT_STREQ(known ? "December 3, 2026" : "--", r.rows[1].value) << static_cast<int>(state);
     EXPECT_EQ(known ? 4u : 0u, r.weeks) << static_cast<int>(state);
   }
 }
@@ -228,19 +234,20 @@ TEST_F(FinishedRowsTest, DateNoteIsEstimatedOrNeverSyncedOnly) {
   EXPECT_STRNE("Estimated until Wi-Fi sync", dateNote(State::Estimated));
 }
 
-TEST_F(FinishedRowsTest, BookStatsOmitsEmptyRowsAndChart) {
+TEST_F(FinishedRowsTest, BookStatsUnknownValuesAndEmptyChart) {
   StatsCache::Book b = fullBook();
-  b.pagedSeconds = 0;
+  b.sessions = 0;
   BookStatsRows r;
   buildBookStats(b, true, r);
-  EXPECT_EQ(std::string::npos, labels(r).find("Pages Turned"));
-  EXPECT_NE(std::string::npos, labels(r).find("Mostly Read"));
+  EXPECT_STREQ("--", r.rows[5].value);
 
   b = fullBook();
-  memset(b.tod, 0, sizeof(b.tod));
+  b.finishDay = NO_DAY;
   buildBookStats(b, true, r);
-  EXPECT_EQ(std::string::npos, labels(r).find("Mostly Read"));
-  EXPECT_NE(std::string::npos, labels(r).find("Pages Turned"));
+  EXPECT_STREQ("November 10, 2026", r.rows[0].value);
+  EXPECT_STREQ("--", r.rows[1].value);
+  EXPECT_STREQ("--", r.rows[2].value);
+  EXPECT_FALSE(r.rows[1].valueBelow);
 
   b = fullBook();
   b.newestWeek = NO_DAY;

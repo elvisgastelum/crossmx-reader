@@ -19,6 +19,7 @@ constexpr int kRowPadding = 10;      // total vertical padding of a row
 constexpr int kHeadingPadding = 14;  // total vertical padding of a heading
 constexpr int kNotePadding = 8;      // total vertical padding of a note
 constexpr int kColumnGap = 16;       // between the label and the value of a row
+constexpr int kProgressPadding = 8;  // total vertical padding of a progress bar
 constexpr size_t kLineBytes = 128;   // longest wrapped line
 
 // Copies up to srcLen bytes of src into dst (capacity cap), cutting at a UTF-8
@@ -136,6 +137,7 @@ bool PagedStatsView::add(const Kind kind) {
   item.value[0] = '\0';
   item.note = nullptr;
   item.chart = nullptr;
+  item.percent = 0;
   item.labelFit = kWhole;
   item.valueFit = kWhole;
   item.height = 0;
@@ -169,6 +171,12 @@ bool PagedStatsView::addChart(const BarChartData* chart, const uint16_t height) 
   if (chart == nullptr || !add(Kind::Chart)) return false;
   items_[count_ - 1].chart = chart;
   items_[count_ - 1].height = height;
+  return true;
+}
+
+bool PagedStatsView::addProgress(const uint8_t percent) {
+  if (!add(Kind::Progress)) return false;
+  items_[count_ - 1].percent = percent;
   return true;
 }
 
@@ -218,6 +226,9 @@ void PagedStatsView::layout(GfxRenderer& renderer, const int width, const int pa
         break;
       case Kind::Chart:
         break;  // height was given by the caller
+      case Kind::Progress:
+        item.height = static_cast<uint16_t>(renderer.getLineHeight(SMALL_FONT_ID) + kProgressPadding);
+        break;
     }
     heights[i] = item.height;
   }
@@ -264,6 +275,10 @@ void PagedStatsView::renderBody(GfxRenderer& renderer, const int x, const int y,
         break;
       case Kind::Chart:
         BarChart::draw(renderer, x, itemY, width, item.height, *item.chart);
+        break;
+      case Kind::Progress:
+        BarChart::drawProgress(renderer, x, itemY + kProgressPadding / 2, width, item.height - kProgressPadding,
+                               item.percent);
         break;
     }
     itemY += item.height;

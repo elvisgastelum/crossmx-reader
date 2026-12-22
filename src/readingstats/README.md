@@ -226,9 +226,11 @@ are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 - **Manual sync refreshes.** A manual CrossPoint Sync now runs the whole stats
   refresh after its upload, so it repeats the extensions probe (one extra GET),
   retries endpoints marked unsupported, and pays the cost above.
-- **Minutes per Week.** Book Stats keeps, per week, the larger of the local and
-  the cached account minutes, not their sum. This is on purpose: the per-week
-  merge would need more parse heap.
+- **Book Stats chart.** A book read over at most 14 calendar days gets Minutes
+  per Day, a longer one Minutes per Week. Both keep, per day or week, the larger
+  of the local and the cached account minutes, not their sum: the account's days
+  hold this reader's own uploads, and a sum would need more parse heap. A book
+  only the server knows has no chart, and no book has one until the time is known.
 
 Possible later work: a refresh entry point that sends only the GETs; dedicated
 `StatsSyncClient` endpoint types for the per-device GETs; record which devices
@@ -303,7 +305,11 @@ one.
    instead of the sum.
 9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
    heads the list ("N books · M this year"); selecting it opens Book Stats with
-   a "Minutes per Week" chart; Back returns to the list. Empty list: "No
+   the title, the author when the book is in Recent Books, a progress bar at
+   100%, Started, Finished, Days to Finish, Reading Time, Sessions and Avg
+   Session ("--" when unknown), and a "Minutes per Day" chart. A book read over
+   more than 14 days shows "Minutes per Week" instead. Book Stats has no "This
+   Device" or "All Devices" line. Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 98%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
    With a test account where another device read a finished book: press

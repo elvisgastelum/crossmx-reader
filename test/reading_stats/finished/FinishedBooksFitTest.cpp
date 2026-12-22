@@ -117,27 +117,23 @@ TEST_F(FinishedFitTest, SpanishBookStatsRowsFit) {
     b.newestWeek = dayOf(2026, 9, 28);
     for (size_t i = 0; i < StatsCache::BOOK_WEEKS; i++) b.weekSeconds[i] = 3600;
 
-    for (int tod = 0; tod < StatsMath::TIME_OF_DAY_COUNT; tod++) {
-      memset(b.tod, 0, sizeof(b.tod));
-      b.tod[tod] = 5000;
-      BookStatsRows r;
-      buildBookStats(b, true, r);
-      for (size_t i = 0; i < r.count; i++) {
-        const int labelW = textWidth(ubuntu_12_regular, r.rows[i].label);
-        if (r.rows[i].valueBelow) {
-          // Drawn as addRow(label, "") then addNote(value); notes use UI_10.
-          const int valueW = textWidth(ubuntu_10_regular, r.rows[i].value);
-          std::printf("[%u sessions] below \"%s\" = %d px, note \"%s\" = %d px (body %d)\n",
-                      static_cast<unsigned>(sessions), r.rows[i].label, labelW, r.rows[i].value, valueW, kBodyWidth);
-          EXPECT_LE(labelW, kBodyWidth - kRowGap) << r.rows[i].label;
-          EXPECT_LE(valueW, kBodyWidth) << r.rows[i].label;
-        } else {
-          const int valueW = textWidth(ubuntu_12_regular, r.rows[i].value);
-          std::printf("[%u sessions] row \"%s\" = %d px, value \"%s\" = %d px (body %d)\n",
-                      static_cast<unsigned>(sessions), r.rows[i].label, labelW, r.rows[i].value, valueW, kBodyWidth);
-          EXPECT_LE(valueW, kBodyWidth / 2) << r.rows[i].label;
-          EXPECT_LE(labelW + kRowGap + valueW, kBodyWidth) << r.rows[i].label;
-        }
+    BookStatsRows r;
+    buildBookStats(b, true, r);
+    for (size_t i = 0; i < r.count; i++) {
+      const int labelW = textWidth(ubuntu_12_regular, r.rows[i].label);
+      if (r.rows[i].valueBelow) {
+        // Drawn as addRow(label, "") then addNote(value); notes use UI_10.
+        const int valueW = textWidth(ubuntu_10_regular, r.rows[i].value);
+        std::printf("[%u sessions] below \"%s\" = %d px, note \"%s\" = %d px (body %d)\n",
+                    static_cast<unsigned>(sessions), r.rows[i].label, labelW, r.rows[i].value, valueW, kBodyWidth);
+        EXPECT_LE(labelW, kBodyWidth - kRowGap) << r.rows[i].label;
+        EXPECT_LE(valueW, kBodyWidth) << r.rows[i].label;
+      } else {
+        const int valueW = textWidth(ubuntu_12_regular, r.rows[i].value);
+        std::printf("[%u sessions] row \"%s\" = %d px, value \"%s\" = %d px (body %d)\n",
+                    static_cast<unsigned>(sessions), r.rows[i].label, labelW, r.rows[i].value, valueW, kBodyWidth);
+        EXPECT_LE(valueW, kBodyWidth / 2) << r.rows[i].label;
+        EXPECT_LE(labelW + kRowGap + valueW, kBodyWidth) << r.rows[i].label;
       }
     }
   }

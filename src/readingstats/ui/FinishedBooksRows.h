@@ -23,7 +23,7 @@ constexpr size_t kDetailBytes = 64;
 constexpr size_t kSummaryBytes = 96;
 // Book Stats values; same size as PagedStatsView::kValueBytes.
 constexpr size_t kValueBytes = 32;
-constexpr size_t kMaxStatRows = 8;
+constexpr size_t kMaxStatRows = 6;
 constexpr size_t kWeekLabelBytes = 8;
 
 // One list row, formatted once when the list is built.
@@ -65,6 +65,8 @@ bool formatSummary(char* out, size_t size, uint32_t finished, uint32_t finishedT
 
 // Calendar year of a day number; 0 for NO_DAY.
 int yearOfDay(int32_t day);
+// Day of the month, 1..31; 0 for NO_DAY.
+int dayOfMonth(int32_t day);
 // DateFormat long date of a day number. False, with an empty string, for NO_DAY.
 bool formatDay(char* out, size_t size, int32_t day);
 // ISO 8601 week number (1..53) of the week that starts on monday.
@@ -72,9 +74,6 @@ unsigned isoWeek(int32_t monday);
 // Days from the first dated session to the finishing one, at least 1.
 // 0 when either day is unknown.
 uint32_t daysToFinish(int32_t firstDay, int32_t finishDay);
-// The time of day with the most seconds, ties to the earlier one. False when
-// all are zero.
-bool mostlyRead(const uint32_t (&tod)[StatsMath::TIME_OF_DAY_COUNT], StatsMath::TimeOfDay& out);
 
 struct StatRow {
   const char* label;  // tr() text
@@ -84,8 +83,9 @@ struct StatRow {
   bool valueBelow;
 };
 
-// Book Stats content. Dates, the day count, Mostly Read and the week chart appear
-// only when the dates are known (trusted or estimated). Pages appear only when some session has a page record.
+// Book Stats content. Always the same six rows: Started, Finished, Days to Finish, Reading Time,
+// Sessions, Avg Session. An unknown value reads "--"; dates and the day count are unknown until the
+// time is known (trusted or estimated), and so is the week chart.
 struct BookStatsRows {
   StatRow rows[kMaxStatRows];
   uint8_t count = 0;
