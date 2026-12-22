@@ -152,7 +152,7 @@ When it runs. All of these must be true:
 - The wake opens a book (`APP_STATE.openEpubPath`), and it is an EPUB.
 - A sync account is set up.
 
-It ignores the Sync On Sleep setting. The setting is not read.
+The page starts only with Automatic Sync on, so `wakeSync::run` does not read the setting again.
 
 Order:
 

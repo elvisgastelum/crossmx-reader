@@ -163,8 +163,11 @@ class Run {
     set(id, result);
   }
 
-  // Nothing is left for the next run, and something was done.
+  // Nothing is left for the next run, and something was done. A step that this run had no screen for is left.
   bool synced() const {
+    for (const StepResult& step : report.steps) {
+      if (step.skip == Skip::NO_DISPLAY || step.skip == Skip::NO_RENDERER) return false;
+    }
     return report.outcome == Outcome::DONE && std::any_of(std::begin(report.steps), std::end(report.steps),
                                                           [](const auto& step) { return step.status == Status::DONE; });
   }

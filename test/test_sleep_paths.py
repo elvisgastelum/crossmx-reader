@@ -170,7 +170,7 @@ callers = sorted(
 assert callers == ["SyncSplashActivity.cpp"], callers
 in_order(
     SPLASH_CPP[SPLASH_CPP.index("bool startSyncSplash(") :],
-    "if (clockPolicy::board() == sleepPolicy::Board::Other) return false;\n",
+    "if (clockPolicy::board() != sleepPolicy::Board::X4) return false;\n",
     "if (!splashRun::start(userWake)) return false;\n",
     "makeUniqueNoThrow<SyncSplashActivity>(",
 )

@@ -55,8 +55,8 @@ class SyncSplashActivity final : public Activity {
   char movedLine_[64] = "";
 };
 
-// Shows the page when this wake needs it (splashRun::start). Not on an X3. False: the caller opens the wake target
-// itself.
+// Shows the page when this wake needs it (splashRun::start). Only on a confirmed X4. False: the caller opens the wake
+// target itself.
 bool startSyncSplash(GfxRenderer& renderer, MappedInputManager& mappedInput, bool userWake, bool toBook);
 
 }  // namespace readingstats

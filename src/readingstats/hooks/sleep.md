@@ -157,7 +157,7 @@ The saved networks and the battery are read only when the other lines are true.
 network in range does not wait at every wake. A silent clock sync does not count: it syncs no books. Without a clock
 chip the time belongs to one power-on span, so the first wake after a battery cut is due.
 
-Until SV2-23 and SV2-24, only an X4 opens the page, and it runs the clock sync and the book sync below, not the shared
+Until SV2-23 and SV2-24, only a confirmed X4 opens the page, and it runs the clock sync and the book sync below, not the shared
 process. The page ends with a restart, which the other boards must not do, so `startSyncSplash()` opens their wake target
 directly, before it asks the rule: they join no Wi-Fi and write no file.
 
@@ -175,8 +175,8 @@ The order:
    Plugin events they queue wait for the next delivery. The clock log gets its sync line at the next sleep.
 6. Book sync (APC-14), only when the time sync ended with `SYNCED`, the wake opens a book
    (`APP_STATE.openEpubPath`), it is an EPUB and a sync account exists. The page keeps Wi-Fi on and runs
-   `wakeSync::run`: progress, then clippings, bookmarks and reading sessions, also when Sync On Sleep is
-   off. It shares the same 20 s. Then the radio is turned off. The details are in
+   `wakeSync::run`: progress, then clippings, bookmarks and reading sessions.
+   It shares the same 20 s. Then the radio is turned off. The details are in
    [sync.md](sync.md#book-sync-at-wake-apc-14). It can move the book to a further page of another device, or ask first;
    see [sync.md](sync.md#continue-from-another-device-apc-15). A question shows with Wi-Fi off and has no time limit
    of its own.

@@ -202,8 +202,8 @@ void SyncSplashActivity::leave() {
 }
 
 bool startSyncSplash(GfxRenderer& renderer, MappedInputManager& mappedInput, const bool userWake, const bool toBook) {
-  // An X3 has the same firmware, but the page must not end with a restart there.
-  if (clockPolicy::board() == sleepPolicy::Board::Other) return false;
+  // The page ends with a restart, which an X3 must not do. It has the same firmware, so only a confirmed X4 passes.
+  if (clockPolicy::board() != sleepPolicy::Board::X4) return false;
   if (!splashRun::start(userWake)) return false;
   auto activity = makeUniqueNoThrow<SyncSplashActivity>(renderer, mappedInput, toBook);
   if (!activity) {

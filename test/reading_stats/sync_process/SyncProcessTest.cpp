@@ -506,6 +506,11 @@ TEST_F(SyncProcessTest, OnlyARunThatLeavesNothingAndDidSomethingRestartsTheSyncA
     run(Trigger::SLEEP);
   }
   book.result = {Status::DONE};
+  for (const uint8_t need : {syncProcess::NEED_DISPLAY, syncProcess::NEED_RENDERER}) {
+    steps.book.needs = syncProcess::NEED_WIFI | need;
+    run(Trigger::SILENT_WAKE);
+  }
+  steps.book.needs = syncProcess::NEED_WIFI;
   fakes.joinResult = wifiJoin::Result::NO_NETWORK;
   run(Trigger::SLEEP);
   fakes.joinResult = wifiJoin::Result::JOINED;
