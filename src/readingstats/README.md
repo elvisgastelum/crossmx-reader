@@ -130,9 +130,9 @@ without the X4 do not contain the setting.
   Until the next sleep cuts the power, a clock that ran through earlier sleeps still counts as trusted, so its hour shows
   without "~". On USB the power is not cut, as before the feature.
 
-With the policy on an X4 above 20% keeps its clock through sleep, checks the battery every 3 hours and corrects the
-clock over a saved network (see [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10) and
-[the silent sync](hooks/sleep.md#silent-clock-sync-apc-11)), and a wake 3 hours or more after the last sync shows the
+With the policy on an X4 above 20% keeps its clock through sleep, checks the battery every 3 hours and, with Automatic
+Sync on, syncs over a saved network (see [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10) and
+[the silent sync](hooks/sleep.md#silent-sync-apc-11-sv2-20)), and a wake 3 hours or more after the last sync shows the
 ["Syncing device" page](hooks/sleep.md#syncing-device-page-at-wake-apc-13). The clock log is written
 ([power/drift-log.md](power/drift-log.md)). It also changes the trust rule, the clock texts and the dating of held
 sessions. Details of the setting: [hooks/settings.md](hooks/settings.md#keep-clock-during-sleep-apc-12).
@@ -432,11 +432,11 @@ X4 only, with the setting on (see "The setting" above) unless a line says otherw
 [power/drift-log.md](power/drift-log.md). Flash used by strings: [hooks/i18n.md](hooks/i18n.md).
 
 Host tests prove the rules: when the battery is cut, the timer, which boards keep the clock, the order
-of the pin calls, that a timer wake skips the panel probe and starts no settings, activity, book, session
-or plugin event, which log lines are written, and that with the policy off the pin calls are those of
+of the pin calls, that a timer wake skips the panel probe and starts no activity, book or session, which log lines are written, and that with the policy off the pin calls are those of
 before (`test/reading_stats/wake_route`, `sleep_policy`, `clock_log`, `clock_policy`, `silent_sync`,
 `test/test_sleep_paths.py`, `test/test_keep_clock_setting.py`). `silent_sync` proves when a silent sync is due, that a crash in one blocks
-Wi-Fi and cannot loop, that `clockSyncRun::run()` scans, stops on a stop request or the time limit, turns the
+Wi-Fi and cannot loop, that the sync runs clock, statistics up, book and statistics down with no screen, starts nothing after 28 s
+and does nothing with Automatic Sync off, that `clockSyncRun::run()` scans, stops on a stop request or the time limit, turns the
 radio off before it saves the correction and leaves held sessions held, and that the stop is checked
 within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, its 20 s
 limit, that it dates the held sessions, what a power press and a crash leave behind, and that with Automatic Sync
@@ -481,12 +481,15 @@ Asleep above 20% battery:
    fade. Hold power around a timer wake (the serial log shows the wake), so the timer wake becomes a normal boot: the
    first screen draws correctly. Do the same after a power press that was too short.
 7. **Panel in a silent sync.** With a saved network in range and the serial log open, leave it asleep past a
-   silent sync (first one 15 minutes after the sleep when the last sync is 3 hours old or more). Expected:
-   the panel does not change, the log shows the sync result, the clock log gets a wake, a sync and a sleep
-   line, and after a night there is no new session. Failure signs: a flash, a new picture, a session made at
-   night.
-8. **Power press in a silent sync.** Hold power while the log shows the join. Expected: the sync stops and
-   the book opens, drawn correctly, with the SD card readable; a press that is too short sleeps again.
+   silent sync (first one 15 minutes after the sleep when the last sync is 3 hours old or more), with Automatic Sync on,
+   a sync account whose server has statistics, an EPUB as the last open book and at least one reading session.
+   Expected: the panel does not change, the log line `Silent sync: clock=.. up=.. book=.. down=..`
+   shows 2 (done) for each step, the clock log gets a wake, a sync and a sleep line, and after a night there is no new
+   session. Then turn Automatic Sync off: the timer wakes show no join and come 3 hours apart. Failure signs: a flash, a
+   new picture, a session made at night, `No memory for the statistics`, up or down with 3 (skipped) although the server
+   has statistics, a crash report.
+8. **Power press in a silent sync.** Hold power while the log shows the join, and another time while it shows
+   the requests. Expected: the sync stops (a connection that is being made can delay it by some seconds) and the book opens, drawn correctly, with the SD card readable; a press that is too short sleeps again.
    Failure signs: a blank panel, an SD card error, a press that is ignored while held.
 9. **A night above 20%.** Expected: the clock shows "13:00" or "~13:00", not "--:--", and the log shows how
    much battery the night used.

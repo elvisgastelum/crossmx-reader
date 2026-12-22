@@ -132,7 +132,7 @@ constexpr bool asksForTime(const bool clockChip, const bool timeSet) { return !c
 
 // The one rule of the Automatic Sync setting (KOREADER_STORE.getSyncOnSleep()). Off: no trigger but the user's own
 // sync may turn Wi-Fi on, not even for the time of a board without a clock chip. Ask before run(), which does not.
-// Pass the setting of a loaded store: a silent wake has not loaded it, and a file that cannot be read counts as off.
+// Pass the setting of a loaded store, as automaticSync::allowsWifi() does; a file that cannot be read counts as off.
 constexpr bool settingAllowsWifi(const Trigger trigger, const bool automaticSync) {
   return automaticSync || trigger == Trigger::MANUAL;
 }

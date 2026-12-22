@@ -24,6 +24,7 @@
 #include "activities/RenderLock.h"
 #include "activities/reader/EpubReaderUtils.h"
 #include "readingstats/sync/PendingPosition.h"
+#include "readingstats/sync/StepLimit.h"
 
 namespace wakeSync {
 
@@ -368,8 +369,7 @@ syncProcess::StepResult runFetchStep(void* context, const syncProcess::StepInput
   if (!wanted(step.bookPath)) return {Status::SKIPPED, Skip::NOTHING_TO_DO};
 
   const Gate gate{static_cast<uint32_t>(millis()), input.limitMs, input.stop, input.stopContext};
-  std::optional<SyncDeadline> deadline;
-  if (input.limitMs != 0) deadline.emplace(millis, input.limitMs);
+  const StepLimit limit(input);
 
   syncEngine::Pull pull;
   pull.documentHash = syncEngine::documentId(step.bookPath);
