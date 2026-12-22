@@ -1,29 +1,20 @@
 #if CROSSMX_READING_STATS
 #include "RhythmActivity.h"
 
-#include <GfxRenderer.h>
-#include <HalDisplay.h>
 #include <I18n.h>
 #include <Memory.h>
 
-#include <algorithm>
 #include <cstdio>
 
 #include "DateNote.h"
 #include "MappedInputManager.h"
 #include "RhythmModel.h"
-#include "components/UITheme.h"
-#include "fontIds.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsSource.h"
 
 namespace {
 
-constexpr int kWeeks = StatsMath::CALENDAR_WEEKS;
-constexpr int kMaxCell = 36;
-constexpr int kCellGap = 4;
-constexpr int kSectionGap = 8;
 constexpr uint16_t kDowChartHeight = 140;
 
 const char* readerType(const StatsMath::TimeOfDay bucket) {
@@ -87,8 +78,6 @@ void RhythmActivity::load() {
   const char* state = nullptr;
   StatsMath::ScreenDays days;
   int32_t today = StatsMath::NO_DAY;
-  StatsSource::Scope scope = StatsSource::Scope::THIS_DEVICE;
-  uint32_t readingDays = 0;
   const localStats::Today now = localStats::today();
 
   if (!readingstats::datesKnown(now.state)) {
@@ -112,8 +101,6 @@ void RhythmActivity::load() {
         state = tr(STR_RS_CLOCK_NOT_SET);  // the clock reads before 2000
       } else {
         days = source->days;
-        readingDays = source->readingDays;
-        scope = source->scope;
       }
     }
   }
@@ -124,16 +111,9 @@ void RhythmActivity::load() {
 
   RenderLock lock;
   view.clear();
-  hasGrid_ = false;
-  readingDaysValue_[0] = '\0';
   if (state != nullptr) {
     view.setStateMessage(state);
     return;
-  }
-  scopeText_ = StatsSource::scopeText(scope);
-  // Reading days are new with the server data; the local screen stays as it was.
-  if (scope == StatsSource::Scope::ALL_DEVICES) {
-    snprintf(readingDaysValue_, sizeof(readingDaysValue_), "%u", static_cast<unsigned>(readingDays));
   }
   build(days, today, shares, readingstats::dateNote(now.state));
 }
@@ -150,7 +130,6 @@ void RhythmActivity::build(const StatsMath::ScreenDays& days, const int32_t toda
   char range[16];
   snprintf(range, sizeof(range), "%u:00–%u:00", static_cast<unsigned>(from), static_cast<unsigned>(to));
   snprintf(shareText_, sizeof(shareText_), tr(STR_RS_RHYTHM_SHARE), static_cast<unsigned>(shares[top]), range);
-  view.addNote(scopeText_);
   if (dateNote != nullptr) view.addNote(dateNote);  // dateNote outlives the view: a translation
   view.addHeading(readerType(top));
   view.addNote(shareText_);
@@ -178,14 +157,6 @@ void RhythmActivity::build(const StatsMath::ScreenDays& days, const int32_t toda
   dowChart_.todayIndex = static_cast<int8_t>(StatsMath::weekday(today));
   dowChart_.showValues = true;
   view.addChart(&dowChart_, kDowChartHeight);
-
-  std::copy(std::begin(days.calendar), std::end(days.calendar), calendar_);
-  todayCell_ = readingstats::RhythmModel::calendarToday(today);
-  snprintf(streakText_, sizeof(streakText_), tr(STR_RS_STREAK_BEST), static_cast<unsigned>(days.currentStreak),
-           static_cast<unsigned>(days.longestStreak));
-  // Taller than any page, so splitPages gives it the last page alone; render()
-  // relies on that to draw the grid there. Must stay the last item.
-  hasGrid_ = view.addChart(&gridPlaceholder_, UINT16_MAX);
 }
 
 void RhythmActivity::loop() {
@@ -201,76 +172,5 @@ void RhythmActivity::loop() {
   if (changed) requestUpdate();
 }
 
-void RhythmActivity::render(RenderLock&&) {
-  if (hasGrid_ && laidOut_ && view.currentPage() + 1 == view.pageCount()) {
-    renderGridPage();
-    return;
-  }
-  view.render(renderer, mappedInput, tr(STR_RS_RHYTHM));
-  laidOut_ = true;
-}
-
-// Last 12 Weeks: one column per week (oldest left), one row per weekday
-// (Monday on top). Read days use the chart gray, today is solid black when read
-// and outlined twice when not, other days are outlined, days after today blank.
-void RhythmActivity::renderGridPage() {
-  renderer.clearScreen();
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  const int screenW = renderer.getScreenWidth();
-  const int screenH = renderer.getScreenHeight();
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, screenW, metrics.headerHeight}, tr(STR_RS_RHYTHM));
-
-  const int x = metrics.contentSidePadding;
-  int y = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing;
-  const int width = screenW - 2 * metrics.contentSidePadding;
-  const int bottom = screenH - metrics.buttonHintsHeight - metrics.verticalSpacing;
-
-  renderer.drawText(UI_12_FONT_ID, x, y, tr(STR_RS_LAST_12_WEEKS), true, EpdFontFamily::BOLD);
-  y += renderer.getLineHeight(UI_12_FONT_ID) + kSectionGap / 2;
-  renderer.drawText(UI_10_FONT_ID, x, y, streakText_);
-  y += renderer.getLineHeight(UI_10_FONT_ID);
-  if (readingDaysValue_[0] != '\0') {
-    renderer.drawText(UI_10_FONT_ID, x, y, tr(STR_RS_READING_DAYS));
-    const int valueWidth = renderer.getTextWidth(UI_10_FONT_ID, readingDaysValue_);
-    renderer.drawText(UI_10_FONT_ID, x + width - valueWidth, y, readingDaysValue_);
-    y += renderer.getLineHeight(UI_10_FONT_ID);
-  }
-  y += kSectionGap;
-
-  int labelWidth = 0;
-  for (uint8_t d = 0; d < 7; ++d) {
-    labelWidth = std::max(labelWidth, renderer.getTextWidth(SMALL_FONT_ID, weekdayLabel(d)));
-  }
-  labelWidth += kCellGap * 2;
-  const int pitch = std::min({kMaxCell + kCellGap, (width - labelWidth) / kWeeks, (bottom - y) / 7});
-  const int cell = pitch - kCellGap;
-  if (cell > 0) {
-    const int smallLine = renderer.getLineHeight(SMALL_FONT_ID);
-    for (uint8_t d = 0; d < 7; ++d) {
-      const int rowY = y + d * pitch;
-      renderer.drawText(SMALL_FONT_ID, x, rowY + (cell - smallLine) / 2, weekdayLabel(d));
-      for (int w = 0; w < kWeeks; ++w) {
-        const int index = w * 7 + d;
-        if (todayCell_ >= 0 && index > todayCell_) continue;  // after today
-        const int cellX = x + labelWidth + w * pitch;
-        const bool read = calendar_[index] != 0;
-        if (index == todayCell_) {
-          if (read) {
-            renderer.fillRect(cellX, rowY, cell, cell, true);
-          } else {
-            renderer.drawRect(cellX, rowY, cell, cell, 2, true);
-          }
-        } else if (read) {
-          renderer.fillRectDither(cellX, rowY, cell, cell, Color::DarkGray);
-        } else {
-          renderer.drawRect(cellX, rowY, cell, cell, true);
-        }
-      }
-    }
-  }
-
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", tr(STR_DIR_UP), "");
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-}
+void RhythmActivity::render(RenderLock&&) { view.render(renderer, mappedInput, tr(STR_RS_RHYTHM)); }
 #endif
