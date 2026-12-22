@@ -95,6 +95,8 @@ bool clearRemote(const std::string& book);
 bool recordMove(const std::string& book, const Move& move);
 bool loadMove(const std::string& book, Move& out);
 bool moveUsed(const std::string& book);
+// `book` was opened: ends a move of any other book. A kept remote position stays.
+bool endOtherMove(const std::string& book);
 
 // True while Go back may still be offered, also when the file could not be read or written: call again at the next
 // page. False when there is none (any more).
