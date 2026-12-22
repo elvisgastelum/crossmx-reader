@@ -1,6 +1,6 @@
 // The book sync of the "Syncing device" page: what wakeSync::run sends, in which order, under which limits, and that
 // Sync On Sleep and the manual pull keep their own order. WakeSync, SyncEngine, SyncOnSleep, SyncRequest,
-// KOReaderSyncClient, ReadingSessionLog, StatsUploader, SplashRun and ClockSyncRun are real. The radio, the clock, the
+// KOReaderSyncClient, ReadingSessionLog, StatsUploader and ClockSyncRun are real. The radio, the clock, the
 // SD card, the HTTP client, the book, the renderer, the render lock and the heap are fakes; so are clippingSync,
 // bookmarkSync, the document id, the progress mapper and the stats refresh, which each send or answer one thing.
 // The mapper answers the position that a test sets for the server's record, so a comparison needs no book.
@@ -38,7 +38,7 @@
 #include "WifiCredentialStore.h"
 #include "activities/RenderLock.h"
 #include "clippings/ClippingSync.h"
-#include "readingstats/held/HeldSessions.h"
+#include "readingstats/power/ClockSyncRun.h"
 #include "readingstats/power/SilentSync.h"
 #include "readingstats/power/SleepPolicy.h"
 #include "readingstats/power/SplashRun.h"
@@ -142,7 +142,6 @@ using wakeSync::Result;
 constexpr unsigned long START = 100000;
 constexpr int64_t FLOOR = 1760000000;  // the raw clock after a power-on with a restored floor
 constexpr int64_t TRUE_TIME = 1780000000;
-constexpr int64_t DELTA = TRUE_TIME - (FLOOR + 1000);  // the step: the raw clock reads FLOOR + 1000 before it
 constexpr unsigned long NO_STEP = ~0UL;
 constexpr uint32_t LIMIT = splashRun::LIMIT_MS;
 const std::string BOOK = "/books/a.epub";
@@ -320,35 +319,6 @@ wakeSync::Continuation runWake(Probe& probe, Result& result) {
   return continuation;
 }
 
-heldSessions::Held make(const int64_t raw, const uint32_t span) {
-  heldSessions::Held held;
-  held.rawStart = raw;
-  held.span = span;
-  held.generation = 0;
-  held.rawEnd = raw + 60;
-  held.seconds = 60;
-  held.pages = 5;
-  held.startBp = 10;
-  held.endBp = 20;
-  char hex[33];
-  snprintf(hex, sizeof(hex), "%016llx%016llx", static_cast<unsigned long long>(span),
-           static_cast<unsigned long long>(raw));
-  heldSessions::docFromHex(hex, held.logDoc);
-  snprintf(held.title, sizeof(held.title), "Book");
-  snprintf(held.path, sizeof(held.path), "%s", BOOK.c_str());
-  return held;
-}
-
-std::vector<int64_t> loggedStarts() {
-  std::vector<int64_t> out;
-  SessionLogReader reader;
-  if (!reader.open(0)) return out;
-  SessionLogReader::Session session;
-  while (reader.next(session)) out.push_back(session.start);
-  std::sort(out.begin(), out.end());
-  return out;
-}
-
 // A dated session of 60 s, waiting in the log for an upload.
 void queueSession(const int64_t start = FLOOR - 5000) {
   fake::add(LOG, fake::contents(LOG) + "{\"doc\":\"0123456789abcdef0123456789abcdef\",\"start\":" +
@@ -517,38 +487,6 @@ class WakeSyncTest : public ::testing::Test {
 };
 
 }  // namespace
-
-TEST_F(WakeSyncTest, TheWholeSplashRunsNetworkTimeFirstThenTheProgressThenTheReadingDataWithTheRadioOnUntilTheEnd) {
-  saveAndSee("A");
-  fake_wifi::joinAfter["A"] = 500;
-  stepAt = START + 4000;
-  syncCredentials.syncClippings = true;
-  queueSession(FLOOR - 5000);  // a session of an earlier day, already dated
-  ASSERT_EQ(heldSessions::append(make(FLOOR + 100, timeSource::snapshot().span)), heldSessions::Added::ADDED);
-  const int64_t corrected = FLOOR + 100 + DELTA;
-
-  EXPECT_EQ(splashRun::sync(START, nullptr, nullptr, true), clockSyncRun::Result::SYNCED);
-  EXPECT_TRUE(fakehttp::requests.empty()) << "the clock sync sends no book request";
-  EXPECT_EQ(heldSessions::count(), 0u);
-  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR - 5000, corrected}));
-  EXPECT_EQ(WiFi.getMode(), WIFI_STA) << "the radio stays on for the book sync";
-
-  Probe probe;
-  EXPECT_EQ(runWake(probe), Result::DONE);
-
-  EXPECT_EQ(trace(),
-            (std::vector<std::string>{progressGet(), PROGRESS_PUT, CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS}));
-  const std::string sessions = bodyOf(SESSIONS);
-  EXPECT_NE(sessions.find("\"started_at\":" + std::to_string(corrected) + ","), std::string::npos) << sessions;
-  EXPECT_NE(sessions.find("\"started_at\":" + std::to_string(FLOOR - 5000) + ","), std::string::npos) << sessions;
-  expectAll(seen.radioOn, true, fakehttp::requests.size());
-  EXPECT_FALSE(fake_wifi::modemSleep) << "modem sleep is off for the requests";
-  EXPECT_EQ(statsRefreshes, 0);
-  EXPECT_EQ(WiFi.getMode(), WIFI_STA);
-
-  clockSyncRun::radioOff();
-  EXPECT_TRUE(radioOff());
-}
 
 TEST_F(WakeSyncTest, EachPhaseIsAnnouncedBeforeItsFirstRequestWithNoLockAndEveryRequestIsSentWithLockAndLoan) {
   syncCredentials.syncClippings = true;

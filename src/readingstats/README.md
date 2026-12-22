@@ -440,9 +440,10 @@ before (`test/reading_stats/wake_route`, `sleep_policy`, `clock_log`, `clock_pol
 Wi-Fi and cannot loop, that the sync runs clock, statistics up, book and statistics down with no screen, starts nothing after 28 s
 and does nothing with Automatic Sync off, that `clockSyncRun::run()` scans, stops on a stop request or the time limit, turns the
 radio off before it saves the correction and leaves held sessions held, and that the stop is checked
-within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, its 20 s
-limit, that it dates the held sessions, what a power press and a crash leave behind, and that with Automatic Sync
-off it writes no file and starts no radio. `wake_sync` proves the book sync of that page: the order of its phases, the
+within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, the order
+of its steps and their 20 s limit, that it dates the held sessions, what a power press and a crash leave behind, that a
+wake to Home syncs the last book and keeps a question for it, how the page ends on each board, and that with Automatic
+Sync off it writes no file and starts no radio. `wake_sync` proves the book sync of that page: the order of its phases, the
 shared limit, the stop and memory checks before each phase, that unsent data stays queued, and when the page moves to
 another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. It also proves that a wake with no screen
 only fetches and keeps the position, with no renderer, framebuffer or book, and that the next wake applies it without
@@ -518,13 +519,18 @@ the card out, after the sleep. Then wake:
 14. **"Syncing device" shows only when a sync is due.** Make a sync due and wake with a saved network in range.
     Expected: the page shows once and the clock is "13:00". Sleep and wake again: no page. Then make a sync due and wake
     with Automatic Sync off, with no saved network, and with 4% battery off USB: no page, and no Wi-Fi in the log. With
-    the setting off: the page at every wake. With no sync account and "13:00": no page. On an X3 and an X4 Pro: never a
-    page yet.
+    the setting off: the page at every wake. With no sync account and "13:00": no page. On an X3 and an X4 Pro the page
+    follows the same rule.
 15. **Restart after "Syncing device".** Expected: the page changes to the book or Home with no loading popup and no white
-    page in between. Buttons, free memory and the Bluetooth page turner then work as usual.
+    page in between. Buttons, free memory and the Bluetooth page turner then work as usual. On an X3 and an X4 Pro there is
+    no restart: the book or Home opens directly, the light stays as it was, a button held at the end does nothing, and
+    then open a long chapter of a large book whose cache was deleted, after several such wakes: no restart gave the Wi-Fi
+    memory back. Failure signs: a chapter that does not build, missing images, a restart in the serial log, a page turn or
+    a menu nobody asked for, an "insufficient heap" or out-of-memory line.
 16. **"Syncing device" ends by itself.** Do it again with the network out of range, then with a network that has no
-    internet. Expected: "Sync failed" within about 20 s, then the book opens on the same page; no new page for 3 hours.
-17. **Power during "Syncing device".** Hold power, once at the start and once while "Syncing…" shows. Expected: the
+    internet. Expected: "Sync failed" within about 20 s, then the book opens on the same page; no new page for 3 hours. On
+    a board with a clock chip that has no time yet, and on an X4 without a kept clock: the page again at the next wake.
+17. **Power during "Syncing device".** Hold power, once at the start and once while "Sync Progress" shows. Expected: the
     device sleeps, in the second case when that phase ends, and the next wake opens the book.
 18. **Crash or battery pull during "Syncing device".** Reset the device, and in another run pull the battery, while the
     page shows, then start it. Expected: the book opens without the page and without Wi-Fi, and the device does not go
@@ -535,8 +541,9 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
 19. **Book sync at wake.** Read a few pages, sleep with no network in range, make a sync due, then wake with the network
     in range. Expected: the book opens on the same page, and the server has the position and the session with the right
     date.
-20. **Home or another format.** Wake to Home, and in another run into a book that is not an EPUB. Expected: the page only
-    fixes the clock.
+20. **Home or another format.** Wake to Home. Expected: the last open EPUB is synced too; with Ask Every Time and a
+    further position on the server, no question shows, and the next wake into that book that shows the page asks it, also
+    without a network. In another run wake into a book that is not an EPUB. Expected: the clock and the statistics only.
 21. **Book sync on a slow network.** On a slow or throttled network, make a sync due
     and wake. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
     uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
@@ -551,7 +558,9 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
 24. **No repeat.** After a move or "Stay here", cause the "Syncing device" page again with no new reading elsewhere.
     Expected: no move and no question, also after Go to % back.
 25. **Button held into the question.** Hold Confirm during the sync until the question shows, then release. Expected:
-    the question stays open.
+    the question stays open. On an X4 Pro do the same with a finger on the screen. Then leave the question with the Home
+    gesture, sleep, make a sync due and wake into the book. Expected: the page shows and asks again. Failure sign: no
+    page.
 26. **Power click late in the sync.** With the short power press set to sleep, click power late in a sync that moves the
     page, then try a long hold. Expected: the long hold sleeps.
 27. **Memory in the book sync.** Keep the serial log open in a book sync with a long chapter and Sync Clippings on, and

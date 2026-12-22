@@ -14,10 +14,8 @@
 #include "HeatMap.h"
 #include "RecentBooksStore.h"
 #include "RhythmModel.h"
-#if FREEINK_DEVICE_X4
 #include "components/UiAppHelpers.h"
 #include "components/icons/listIcons.h"
-#endif
 #include "fontIds.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/SleepStats.h"
@@ -237,7 +235,6 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
   return true;
 }
 
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4
 bool loadSyncSplashPage(const std::string& bookPath, FullPage& page) {
   const auto work = openWork();
   if (!work) return false;
@@ -289,7 +286,6 @@ void drawSyncSplashPage(GfxRenderer& renderer, const FullPage& page, const char*
                 fui::bitmapFromIcon(icon_refresh_cw_32), fui::BitmapMode::Center);
   renderer.drawText(UI_12_FONT_ID, x + kSyncIconSize + kSyncIconGap, textY, line.c_str());
 }
-#endif
 
 }  // namespace readingstats
 #endif

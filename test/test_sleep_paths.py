@@ -134,19 +134,50 @@ prepare = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::prepareForSleep(
 prepare = prepare[: prepare.index("\n}\n")]
 in_order(prepare, "APP_STATE.lastSleepFromReader = true;", "splashRun::ended();")
 # No answer to the question of the page until the device sleeps means "Stay here".
-in_order(prepare, "if (state_ == State::Question) wakeSync::stayHere(continuation_);", "splashRun::ended();")
-question = SPLASH_CPP[SPLASH_CPP.index("wakeSync::run(") :]
-in_order(question, "clockSyncRun::radioOff();", "ask();")
+in_order(
+    prepare,
+    "if (state_ == State::Question) {",
+    "wakeSync::stayHere(result_.continuation);",
+    "result_.continuation.kind = wakeSync::Continuation::Kind::NONE;",
+    "splashRun::ended();",
+)
+# Any other way out, as the Home gesture, keeps an open question and removes the crash marker.
+on_exit = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::onExit()") :]
+on_exit = on_exit[: on_exit.index("\n}\n")]
+in_order(on_exit, "Kind::ASK) wakeSync::keepForLater(result_.continuation);", "splashRun::ended();", "Activity::onExit();")
+answer = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::answer(") :]
+in_order(answer, "wakeSync::continueThere(", "result_.continuation.kind = wakeSync::Continuation::Kind::NONE;", "finish(text);")
+question = SPLASH_CPP[SPLASH_CPP.index("splashSync::run(") :]
+in_order(question, "ask();", "finish(moved ?")
 assert "preventAutoSleep" not in SPLASH_H
 # The question is drawn before it takes input, and a move is told also when a power press ended the sync.
-in_order(question, "showStatus(movedLine());", "enterPowerPress();", "if (!inputOpen_) {", "question_.handleInput(")
+in_order(question, "if (stopped) {", "showStatus(movedLine());", "enterPowerPress();", "ask();")
+in_order(SPLASH_CPP, "if (!inputOpen_) {", "inputOpen_ = inputQuiet();", "question_.handleInput(")
 in_order(question, "void SyncSplashActivity::ask() {", "requestUpdateAndWait();", "lastHeld_ = millis();")
 for word in ("isReaderActivity", "emit", "drawPopup"):
     assert word not in SPLASH_CPP.replace("isReaderActivity() and", ""), word
     assert word not in SPLASH_H, word
 leave = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::leave()") :]
 leave = leave[: leave.index("\n}\n")]
-in_order(leave, "splashRun::ended();", "silentRestartKeepingScreen(")
+in_order(
+    leave,
+    "splashRun::ended();",
+    "#if FREEINK_DEVICE_X4\n",
+    "== splashSync::End::RESTART_KEEPING_SCREEN) {",
+    "silentRestartKeepingScreen(toBook_);",
+    "return;",
+    "#endif",
+    "activityManager.goHome();",
+    # Without a restart, the same guard against a boot loop as a wake into the book in setup().
+    "APP_STATE.openEpubPath.clear();",
+    "APP_STATE.readerActivityLoadCount++;",
+    "APP_STATE.saveToFile();",
+    "activityManager.goToReader(",
+)
+assert len(re.findall(r"silentRestart\w*\(", SPLASH_CPP)) == 1
+# Every board has the page: nothing but that restart asks for one.
+assert SPLASH_CPP.count("FREEINK_DEVICE") == 1
+assert "FREEINK_DEVICE" not in SPLASH_H
 
 # Only main.cpp starts the page, and only the page and its style file draw the sync icon.
 users = sorted(
@@ -165,12 +196,11 @@ assert drawers == ["SleepStyleFull.cpp", "SleepStyleFull.h", "SyncSplashActivity
 # The book sync at wake runs only from the page, and the page starts only when splashRun::start() says so: it says no
 # with Automatic Sync off (test/reading_stats/wake_splash).
 callers = sorted(
-    path.name for path in (ROOT / "src").rglob("*.cpp") if re.search(r"\bwakeSync::run\(", path.read_text())
+    path.name for path in (ROOT / "src").rglob("*.cpp") if re.search(r"\bsplashSync::run\(", path.read_text())
 )
-assert callers == ["SyncSplashActivity.cpp"], callers
+assert callers == ["SplashSync.cpp", "SyncSplashActivity.cpp"], callers  # the definition and its caller
 in_order(
     SPLASH_CPP[SPLASH_CPP.index("bool startSyncSplash(") :],
-    "if (clockPolicy::board() != sleepPolicy::Board::X4) return false;\n",
     "if (!splashRun::start(userWake)) return false;\n",
     "makeUniqueNoThrow<SyncSplashActivity>(",
 )

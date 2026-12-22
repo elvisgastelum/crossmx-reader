@@ -24,7 +24,7 @@ keeps its values 0..8.
 | src/main.cpp | 740 | A silent start (timer wake, or the restart after a crash in a silent wake) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
 | src/main.cpp | 761 | A silent start checks the battery, may run the shared sync over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11, SV2-20). |
 | src/main.cpp | 796 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
-| src/SilentRestart.h | 23 | Declares the silent restart that keeps the picture on the panel, for the end of the "Syncing device" page (APC-13). |
+| src/SilentRestart.h | 23 | Declares the silent restart that keeps the picture on the panel, for the end of the "Syncing device" page on an X4 (APC-13). |
 | src/main.cpp | 232 | The silent restart to the book or Home without the loading popup (APC-13). |
 | src/main.cpp | 984 | A "Syncing device" page that ended in a crash or a reset is not shown again, and the wake target opens instead of the crash screen (APC-13). |
 | src/main.cpp | 1013 | After the silent-restart targets and before Home or the book, shows the "Syncing device" page when a sync is due (APC-13, SV2-18). |
@@ -104,11 +104,8 @@ queued; the next drain delivers them. The position of the server is kept for
 `wakeSync::applyKept()` at a later user wake
 ([sync.md](sync.md#book-step-without-a-screen-sv2-16)).
 
-`applyKept()` has no caller yet (SV2-24 and SV2-28 add it). Until then a complete
-silent sync restarts the 3 hours of the "Syncing device" page, but the position it
-kept is not offered. While silent syncs succeed the page normally does not show, so
-only **Sync Progress** offers that position.
-Do not release this step without a caller of `applyKept()`.
+A complete silent sync restarts the 3 hours of the "Syncing device" page. The page calls `applyKept()` only when its
+own book step did not end as done, and opening a book without the page does not call it yet (SV2-28).
 
 With Automatic Sync off the timer still wakes the device every 3 hours for the
 battery check, but the clock is not corrected.
@@ -157,7 +154,7 @@ Host tests: `test/reading_stats/silent_sync` (`SilentWakeSyncTest` is the whole 
 ## "Syncing device" page at wake (APC-13)
 
 When the last sync is 3 hours old or more, a wake shows a short page that syncs, and then the book or Home opens by
-itself. There is no Skip button.
+itself. There is no Skip button, but a power press ends the sync.
 
 `power/SplashRule.h` decides, with the same rule for every board (SV2-18). The page is due only when every line is
 true:
@@ -175,42 +172,49 @@ true:
 The saved networks and the battery are read only when the other lines are true.
 
 `power/SyncAge.h` keeps the time of the last sync in `/.crosspoint/sync_age.bin`. Two things set it: a run of
-`syncProcess::run()` of any trigger that leaves nothing for the next one, and the start of the page. So a device with no
-network in range does not wait at every wake. A complete silent sync counts too. Without a clock
+`syncProcess::run()` of any trigger that leaves nothing for the next one, and the page, when it starts and again when its
+sync ends (the sync can move the clock by months). A complete silent sync counts too. Without a clock
 chip the time belongs to one power-on span, so the first wake after a battery cut is due.
 
-Until SV2-23 and SV2-24, only a confirmed X4 opens the page, and it runs the clock sync and the book sync below, not the shared
-process. The page ends with a restart, which the other boards must not do, so `startSyncSplash()` opens their wake target
-directly, before it asks the rule: they join no Wi-Fi and write no file.
+The attempt counts, not its success (SV2-24):
 
-The order:
+- A page that failed, or that was skipped with the power button, also waits 3 hours. Otherwise a reader away from its
+  network would wait at every wake. The sync at sleep does not wait, so the data can still go earlier.
+- A board that cannot measure the 3 hours tries at every user wake: an X4 that does not keep its clock, and a clock chip
+  without a plausible time. The chip gets its time from the first sync with network time, and then the 3 hours count.
+  Until then a wake costs at most the 20 s, and nothing without a saved network or with Automatic Sync off.
+
+The order, on every board:
 
 1. `setup()` chooses the target, the book or Home, with the usual rule.
 2. `splashRun::start()` writes the marker file `/.crosspoint/sync_splash.run` and restarts the 3 hours. When the file
    cannot be written, the page is skipped.
 3. `SyncSplashActivity` draws the statistics page without cover or heat map: figures, book, sync icon and
    "Syncing device". Waking to Home leaves the book out. When the statistics cannot be read, only the last line shows.
-4. When the power button is released, `splashRun::sync()` runs `clockSyncRun::run()` on the loop task: scan, join, time
-   (5 s), correction saved. The radio is turned off, except when the book sync below will run (`keepRadio`). One
-   limit of 20 s counts from the start of the page.
-5. After a sync the held sessions are dated, at most 4 batches of 32. The main loop dates the rest after the restart.
-   Plugin events they queue wait for the next delivery. The clock log gets its sync line at the next sleep.
-6. Book sync (APC-14), only when the time sync ended with `SYNCED`, the wake opens a book
-   (`APP_STATE.openEpubPath`), it is an EPUB and a sync account exists. The page keeps Wi-Fi on and runs
-   `wakeSync::run`: progress, then clippings, bookmarks and reading sessions.
-   It shares the same 20 s. Then the radio is turned off. The details are in
-   [sync.md](sync.md#book-sync-at-wake-apc-14). It can move the book to a further page of another device, or ask first;
-   see [sync.md](sync.md#continue-from-another-device-apc-15). A question shows with Wi-Fi off and has no time limit
-   of its own.
-7. The page is drawn once more with the result, the marker is removed, and `silentRestartKeepingScreen()` restarts
-   into the target. The restart gives the Wi-Fi memory back, as after every other Wi-Fi screen. The picture stays until
-   the target draws. No loading popup shows.
+4. When the power button is released, `splashSync::run()` (`sync/SplashSync.{h,cpp}`) runs the
+   [shared process](sync.md#shared-sync-process-sv2-3) on the loop task: clock, statistics up, book, statistics down. One
+   limit of 20 s counts from the start of the page; the network time gets at most 5 s of it. Held sessions are dated
+   before anything is sent, at most 4 batches of 32; the main loop dates the rest later. Plugin events go after the last
+   step, in the time left.
+5. The book is the last open one (`APP_STATE.openEpubPath`), also when the wake goes to Home. Without an account, an
+   EPUB or its file the step is skipped (`Result::bookLineHidden`). It can move the book to a further page of another
+   device, or ask first; see [sync.md](sync.md#continue-from-another-device-apc-15). A wake to Home, and a run ended with
+   the power button, do not ask: the question is kept in the pending-position file. A question shows after all steps,
+   with Wi-Fi off, and has no time limit of its own.
+6. When the wake opens the book and the server could not be asked, `wakeSync::applyKept()` handles a position that an
+   earlier wake kept: the book moves, or the question shows, without Wi-Fi.
+7. The page is drawn once more with the result, the marker is removed, and the target opens. `splashSync::endOn()` says
+   how. A confirmed X4 restarts with `silentRestartKeepingScreen()`: this gives the Wi-Fi memory back, and the picture
+   stays until the target draws, with no loading popup. Every other board opens the target directly, once no button is
+   held: a restart clears the X3 panel and cycles the power rails of a touch board. An X4 that was not detected for sure
+   can be an X3 and opens directly too.
 
-The page is an Activity, not a reader: it opens no session. The book sync is started by the page, not by the book,
+The page is an Activity, not a reader: it opens no session. The sync is started by the page, not by the book,
 and the reader opens on the page that the sync saved.
 
-Power press: it ends the sync within one check, 100 ms in the scan and join and 50 ms in the wait. During a book sync
-request the press is seen only after that phase ends, so the page can stay up to the rest of the limit. The main loop then
+Power press: it ends the sync within one check, 100 ms in the scan and join and 50 ms in the wait, and it aborts a
+statistics request under way. During a book request the press is seen only after that phase ends, so the page can stay
+up to the rest of the limit. No other step starts. The main loop then
 handles the press as on any screen: a hold sleeps, and the book stays the target of the next wake, because
 `prepareForSleep()` sets `lastSleepFromReader`. Any other press opens the target. A click that starts and ends before
 the main loop runs again only ends the sync, also when a click means sleep.
@@ -221,9 +225,11 @@ never sleeps again by itself, because only `silentSync` turns a crash into a sil
 
 Limits: 20 s is not a hard bound. A Wi-Fi driver call cannot be stopped in the middle, and dating many held sessions
 comes on top. The same holds for the book sync: a request is cut at 5 s or at the limit, but a DNS lookup, a TCP
-connect or a blocked upload cannot be interrupted. Data that did not fit is sent at the next sync.
+connect or a blocked upload cannot be interrupted. Plugin events, sent after the last step in the time left, have the
+same limit: a host that does not answer can hold the page, and a power press waits for it. Data that did not fit is sent at the
+next sync.
 
-Host tests: `test/reading_stats/wake_splash`, the book sync in `test/reading_stats/wake_sync`, the page text in
+Host tests: `test/reading_stats/wake_splash`, the book step in `test/reading_stats/wake_sync`, the page text in
 `test/reading_stats/sleep`, the order in `test/test_sleep_paths.py`.
 
 ## Order in `SleepActivity::onEnter`
