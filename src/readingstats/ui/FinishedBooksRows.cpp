@@ -152,9 +152,21 @@ bool formatSummary(char* out, const size_t size, const uint32_t finished, const 
   return static_cast<size_t>(written) < size;
 }
 
+const char* splitSummary(char* summary) {
+  char* separator = strstr(summary, kSeparator);
+  if (separator == nullptr) return nullptr;
+  *separator = '\0';
+  return separator + strlen(kSeparator);
+}
+
 int yearOfDay(const int32_t day) {
   tm date{};
   return calendarDate(day, date) ? date.tm_year + 1900 : 0;
+}
+
+int monthOfDay(const int32_t day) {
+  tm date{};
+  return calendarDate(day, date) ? date.tm_mon + 1 : 0;
 }
 
 int dayOfMonth(const int32_t day) {

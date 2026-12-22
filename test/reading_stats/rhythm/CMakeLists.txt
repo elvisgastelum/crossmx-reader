@@ -18,6 +18,7 @@ rs_add_test(ReadingStatsRhythmActivityTest
   SOURCES RhythmActivityTest.cpp
           ${REPO_ROOT}/src/readingstats/ui/RhythmActivity.cpp
           ${REPO_ROOT}/src/readingstats/ui/PagedStatsView.cpp
+          ${REPO_ROOT}/src/readingstats/ui/WrapText.cpp
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
           ${REPO_ROOT}/lib/EpdFont/EpdFont.cpp
           ${REPO_ROOT}/lib/Utf8/Utf8.cpp

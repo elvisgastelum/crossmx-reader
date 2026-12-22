@@ -8,6 +8,7 @@
 
 #include "DateNote.h"
 #include "MappedInputManager.h"
+#include "ReaderType.h"
 #include "RhythmModel.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
@@ -16,19 +17,6 @@
 namespace {
 
 constexpr uint16_t kDowChartHeight = 140;
-
-const char* readerType(const StatsMath::TimeOfDay bucket) {
-  switch (bucket) {
-    case StatsMath::MORNING:
-      return tr(STR_RS_READER_MORNING);
-    case StatsMath::AFTERNOON:
-      return tr(STR_RS_READER_AFTERNOON);
-    case StatsMath::EVENING:
-      return tr(STR_RS_READER_EVENING);
-    default:
-      return tr(STR_RS_READER_NIGHT);
-  }
-}
 
 const char* bucketName(const StatsMath::TimeOfDay bucket) {
   switch (bucket) {
@@ -131,7 +119,7 @@ void RhythmActivity::build(const StatsMath::ScreenDays& days, const int32_t toda
   snprintf(range, sizeof(range), "%u:00–%u:00", static_cast<unsigned>(from), static_cast<unsigned>(to));
   snprintf(shareText_, sizeof(shareText_), tr(STR_RS_RHYTHM_SHARE), static_cast<unsigned>(shares[top]), range);
   if (dateNote != nullptr) view.addNote(dateNote);  // dateNote outlives the view: a translation
-  view.addHeading(readerType(top));
+  view.addHeading(readingstats::readerType(top));
   view.addNote(shareText_);
 
   view.addHeading(tr(STR_RS_TIME_OF_DAY));

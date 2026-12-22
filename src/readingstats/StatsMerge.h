@@ -137,6 +137,12 @@ void serverOnlyBook(const ServerBook& server, MergedBook& out);
 // their index in ServerBooks.
 constexpr uint32_t SERVER_ROW = 0x80000000u;
 
+// Calls visit for every finished book of the merge: the local ones in file order with their
+// StatsCache::readBook index, then those only the server knows with SERVER_ROW | their index.
+// server: nullptr for this device only; its matched marks are set. False when the book cache cannot be read.
+using FinishedVisitor = void (*)(const MergedBook& book, uint32_t index, void* context);
+bool forEachFinished(ServerBooks* server, FinishedVisitor visit, void* context);
+
 // makeListRow for a merged book; without known time the detail leaves the time out.
 void makeListRow(const MergedBook& book, uint32_t index, bool datesKnown, readingstats::finished::ListRow& out);
 // buildBookStats for a merged book; a value the merge cannot know reads "--".

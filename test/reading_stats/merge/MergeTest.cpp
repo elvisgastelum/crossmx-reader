@@ -1,4 +1,5 @@
 #include <ArduinoJson.h>
+#include <HalStorage.h>
 #include <I18n.h>
 #include <KOReaderSyncClient.h>
 #include <gtest/gtest.h>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "FinishedBooksRows.h"
+#include "SessionLogReader.h"
 #include "StatsCache.h"
 #include "StatsMath.h"
 #include "StatsMerge.h"
@@ -234,6 +236,46 @@ TEST_F(StatsMergeTest, ABookOnBothSidesCountsOnce) {
   EXPECT_FALSE(StatsMerge::claimLocal(*server, localBook("cccc", false, kToday - 9, NO_DAY, 600, 0, 1)));
   EXPECT_FALSE(StatsMerge::claimLocal(*server, localBook("dddd", false, kToday - 9, NO_DAY, 600, 0, 1)));
   EXPECT_TRUE(StatsMerge::claimLocal(*server, localBook("eeee", true, kToday - 9, kToday, 600, 0, 1)));
+}
+
+std::string logLine(const char digit, const int toBp) {
+  char out[160];
+  const long long start = SessionLogReader::MIN_DATED_START + int64_t{kToday - 1} * kDaySeconds;
+  snprintf(out, sizeof(out), "{\"doc\":\"%s\",\"start\":%lld,\"secs\":600,\"tz\":0,\"to\":%d,\"title\":\"Dune\"}\n",
+           std::string(32, digit).c_str(), start, toBp);
+  return out;
+}
+
+TEST_F(StatsMergeTest, ForEachFinishedVisitsEveryFinishedBookOnce) {
+  fake::reset();
+  // Finished here; open here and finished on the server; open on both sides.
+  fake::add(SessionLogReader::LOG_PATH, logLine('a', 9900) + logLine('b', 4000) + logLine('c', 4000));
+  ASSERT_NE(StatsCache::UpdateResult::FAILED, StatsCache::update());
+  auto activity = std::make_unique<statsParsers::Activity>();
+  const auto doc = [](const char digit) { return std::string(32, digit); };
+  activity->books[0] = activityBook(doc('B').c_str(), StatsMath::FINISHED_BP, kToday - 9, kToday - 2);
+  activity->books[1] = activityBook(doc('c').c_str(), 5000, kToday - 9, NO_DAY);
+  activity->books[2] = activityBook(doc('d').c_str(), StatsMath::FINISHED_BP, kToday - 9, kToday - 2);
+  activity->bookCount = 3;
+  activity->booksTotal = 3;
+  auto server = std::make_unique<StatsMerge::ServerBooks>();
+  ASSERT_TRUE(StatsMerge::addActivity(*server, *activity));
+
+  using Seen = std::vector<uint32_t>;
+  const StatsMerge::FinishedVisitor visit = [](const StatsMerge::MergedBook& book, const uint32_t index, void* seen) {
+    EXPECT_TRUE(book.finished);
+    static_cast<Seen*>(seen)->push_back(index);
+  };
+  Seen merged;
+  EXPECT_TRUE(StatsMerge::forEachFinished(server.get(), visit, &merged));
+  EXPECT_EQ((Seen{0, 1, StatsMerge::SERVER_ROW | 2}), merged);
+  EXPECT_EQ(1u, StatsMerge::serverOnlyFinished(*server));
+
+  Seen local;
+  EXPECT_TRUE(StatsMerge::forEachFinished(nullptr, visit, &local));
+  EXPECT_EQ(Seen{0}, local);
+  fake::reset();
+  EXPECT_FALSE(StatsMerge::forEachFinished(server.get(), visit, &local));
 }
 
 TEST_F(StatsMergeTest, NoServerCacheMeansNoServerBooks) {
