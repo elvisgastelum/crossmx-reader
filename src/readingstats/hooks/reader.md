@@ -136,8 +136,8 @@ quick flips raise pages per minute.
 ## Go back (SV2-9)
 
 After an automatic move the reader menu offers "Go back to 38%", with the percent from before the move. It is the first
-row of the list menu and of the toolbar's More panel. Nothing records a move yet: the entry appears once a later story
-calls `pendingPosition::recordMove()`.
+row of the list menu and of the toolbar's More panel. `wakeSync` records the move with
+`pendingPosition::recordMove()`.
 
 The move is in the pending-position file (`src/readingstats/sync/PendingPosition.h`). `GoBack`
 (`src/readingstats/sync/GoBack.{h,cpp}`) is the part the open reader holds: whether to offer it, and the label in one

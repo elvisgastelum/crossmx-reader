@@ -16,7 +16,7 @@
 #include "builtinFonts/ubuntu_8_regular.h"
 #include "fontIds.h"
 
-enum class Color { LightGray, DarkGray };
+enum class Color { White, LightGray, DarkGray };
 
 class GfxRenderer {
  public:
@@ -36,6 +36,8 @@ class GfxRenderer {
 
   mutable std::vector<Text> texts;
   mutable std::vector<Shape> shapes;
+  mutable std::vector<Box> images;
+  mutable std::vector<Box> lines;  // from the first point, with the signed distance to the second
 
   int getScreenWidth() const { return width_; }
   int getScreenHeight() const { return height_; }
@@ -51,6 +53,8 @@ class GfxRenderer {
   void clearScreen() const {
     texts.clear();
     shapes.clear();
+    images.clear();
+    lines.clear();
   }
   void drawText(const int fontId, const int x, const int y, const char* text, bool = true,
                 const EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {
@@ -66,6 +70,17 @@ class GfxRenderer {
   }
   void drawRect(const int x, const int y, const int w, const int h, bool = true) const {
     shapes.push_back({{x, y, w, h}, Fill::Outline});
+  }
+  void drawRect(const int x, const int y, const int w, const int h, int, bool) const { drawRect(x, y, w, h); }
+  void drawLine(const int x1, const int y1, const int x2, const int y2, int, bool) const {
+    lines.push_back({x1, y1, x2 - x1, y2 - y1});
+  }
+  void drawImage(const uint8_t*, const int x, const int y, const int w, const int h) const {
+    images.push_back({x, y, w, h});
+  }
+  // A white fill hides what is under it and is not recorded.
+  void fillRoundedRect(const int x, const int y, const int w, const int h, int, const Color color) const {
+    if (color != Color::White) shapes.push_back({{x, y, w, h}, color == Color::LightGray ? Fill::Light : Fill::Dark});
   }
   void fillRectDither(const int x, const int y, const int w, const int h, const Color color) const {
     shapes.push_back({{x, y, w, h}, color == Color::LightGray ? Fill::Light : Fill::Dark});

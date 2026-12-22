@@ -14,8 +14,6 @@
 #include "HeatMap.h"
 #include "RecentBooksStore.h"
 #include "RhythmModel.h"
-#include "components/UiAppHelpers.h"
-#include "components/icons/listIcons.h"
 #include "fontIds.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/SleepStats.h"
@@ -50,10 +48,8 @@ constexpr int kBottomGap = 36;
 constexpr int kHeatGap = 28;  // around the heat map block
 constexpr int kHeatMaxCell = 22;
 constexpr int kHeatCellGap = 4;
-constexpr int kHeatLabelGap = 6;       // between its label and the grid
-constexpr int kNoteGap = 10;           // above the date note
-constexpr int16_t kSyncIconSize = 32;  // the wake splash status line
-constexpr int kSyncIconGap = 10;
+constexpr int kHeatLabelGap = 6;  // between its label and the grid
+constexpr int kNoteGap = 10;      // above the date note
 
 bool isWide(const GfxRenderer& renderer) { return renderer.getScreenWidth() > renderer.getScreenHeight(); }
 
@@ -98,14 +94,7 @@ int drawBook(const GfxRenderer& renderer, const FullPage& page, const int margin
   y += renderer.getLineHeight(SMALL_FONT_ID) + 4;
   const std::string title = renderer.truncatedText(UI_12_FONT_ID, page.title, width, EpdFontFamily::BOLD);
   renderer.drawText(UI_12_FONT_ID, margin, y, title.c_str(), true, EpdFontFamily::BOLD);
-  if (page.author[0] != '\0') {
-    y += renderer.getLineHeight(UI_12_FONT_ID) + 4;
-    const std::string author = renderer.truncatedText(SMALL_FONT_ID, page.author, width);
-    renderer.drawText(SMALL_FONT_ID, margin, y, author.c_str());
-    y += renderer.getLineHeight(SMALL_FONT_ID) + 8;
-  } else {
-    y += renderer.getLineHeight(UI_12_FONT_ID) + 8;
-  }
+  y += renderer.getLineHeight(UI_12_FONT_ID) + 8;
   if (page.progress < 0) return y;
   renderer.drawRoundedRect(margin, y, width, kBarHeight, kFrame, 4, true);
   const int filled = (width - 2 * kFrame) * page.progress / 100;
@@ -233,58 +222,6 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
   renderer.clearScreen();
   drawPage(renderer, work->page, work->view, RhythmModel::calendarToday(today));
   return true;
-}
-
-bool loadSyncSplashPage(const std::string& bookPath, FullPage& page) {
-  const auto work = openWork();
-  if (!work) return false;
-
-  std::string title;
-  std::string author;
-  int progress = -1;
-  if (!bookPath.empty()) {
-    for (const RecentBook& book : RECENT_BOOKS.getBooks()) {
-      if (book.path != bookPath) continue;
-      title = book.title;
-      author = book.author;
-      break;
-    }
-    if (title.empty()) title = bookPath.substr(bookPath.find_last_of('/') + 1);
-    progress = loadBookProgress(bookPath);
-  }
-  const SleepStats::SplashBook book{title.c_str(), author.c_str(), progress};
-  fillWork(*work, [&](Work& w, const localStats::Today& now, const int32_t today) {
-    SleepStats::fillSplashPage(w.summary, datesKnown(now.state), today, bookPath.empty() ? nullptr : &book, w.page,
-                               dateNote(now.state));
-  });
-  page = work->page;
-  return true;
-}
-
-void drawSyncSplashPage(GfxRenderer& renderer, const FullPage& page, const char* statusLine) {
-  renderer.clearScreen();
-  const int width = renderer.getScreenWidth();
-  const int height = renderer.getScreenHeight();
-  const int margin = width / kMarginDivisor;
-  if (page.boxCount > 0) {
-    const int y = drawFigures(renderer, page, margin);
-    if (page.hasBook) drawBook(renderer, page, margin, y + kBookGap);
-  }
-
-  // Sync icon, gap and text, centered together on the bottom line.
-  if (statusLine == nullptr || *statusLine == '\0') return;
-  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-  const int textY = height - kBottomGap - lineHeight;
-  const std::string line =
-      renderer.truncatedText(UI_12_FONT_ID, statusLine, width - 2 * margin - kSyncIconSize - kSyncIconGap);
-  const int total = kSyncIconSize + kSyncIconGap + renderer.getTextWidth(UI_12_FONT_ID, line.c_str());
-  const int x = (width - total) / 2;
-  namespace fui = freeink::ui;
-  fui::GfxRendererTarget target = makeUiTarget(renderer);
-  target.bitmap(fui::Rect{static_cast<int16_t>(x), static_cast<int16_t>(textY + (lineHeight - kSyncIconSize) / 2),
-                          kSyncIconSize, kSyncIconSize},
-                fui::bitmapFromIcon(icon_refresh_cw_32), fui::BitmapMode::Center);
-  renderer.drawText(UI_12_FONT_ID, x + kSyncIconSize + kSyncIconGap, textY, line.c_str());
 }
 
 }  // namespace readingstats
