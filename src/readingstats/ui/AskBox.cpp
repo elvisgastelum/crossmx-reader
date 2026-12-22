@@ -21,7 +21,7 @@
 namespace readingstats {
 
 namespace {
-constexpr int MAX_WIDTH = 420;
+constexpr int BOX_MAX_WIDTH = 420;
 constexpr int SIDE_GAP = 20;
 constexpr int PADDING = 18;
 constexpr int OPTION_PADDING = 12;
@@ -84,7 +84,7 @@ void AskBox::open(const GfxRenderer& renderer, const Area& area, const Question&
   snprintf(options_[1].label, sizeof(options_[1].label), tr(STR_RS_STAY_AT), positions.from);
   snprintf(options_[1].note, sizeof(options_[1].note), "%s", tr(STR_RS_WHERE_YOU_LEFT_IT));
 
-  box_.width = std::min(MAX_WIDTH, area.width - 2 * SIDE_GAP);
+  box_.width = std::min(BOX_MAX_WIDTH, area.width - 2 * SIDE_GAP);
   box_.x = area.x + (area.width - box_.width) / 2;
   int height = PADDING + renderer.getLineHeight(UI_12_FONT_ID) + TITLE_GAP;
   for (Option& option : options_) {
