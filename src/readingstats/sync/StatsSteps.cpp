@@ -2,14 +2,12 @@
 
 #include "StatsSteps.h"
 
-#include <Arduino.h>
 #include <Logging.h>
-#include <SyncDeadline.h>
 
-#include <algorithm>
 #include <cstdint>
 
 #include "StatsUploader.h"
+#include "StepLimit.h"
 #include "readingstats/held/HeldSessions.h"
 #include "sync/ReadingSessionLog.h"
 #include "sync/SyncRequest.h"
@@ -33,46 +31,6 @@ constexpr uint8_t NEEDS = syncProcess::NEED_WIFI | syncProcess::NEED_RENDERER;
 #else
 constexpr uint8_t NEEDS = syncProcess::NEED_WIFI;
 #endif
-
-// For a step without a limit. SyncDeadline compares times as signed 32-bit differences.
-constexpr uint32_t NO_LIMIT_MS = INT32_MAX;
-
-// The step that runs, for stepClock(): SyncDeadline takes a clock without a context. Main task only, one at a time.
-struct {
-  const StepInput* input = nullptr;
-  uint32_t startedAt = 0;
-  uint32_t limitMs = 0;
-} running;
-
-// millis(), but a stop spends the whole limit at once: SyncDeadline then aborts the request under way and sends no
-// other.
-unsigned long stepClock() {
-  if (!running.input) return running.startedAt;
-  if (running.input->stop(running.input->stopContext)) return running.startedAt + running.limitMs;
-  return millis();
-}
-
-bool cut() { return static_cast<uint32_t>(stepClock()) - running.startedAt >= running.limitMs; }
-
-// Applies the step's limit and stop to every request sent while it lives. It must outlive the SyncRequest.
-class StepLimit {
- public:
-  explicit StepLimit(const StepInput& input) : deadline(stepClock, start(input)) { running.input = &input; }
-  ~StepLimit() { running.input = nullptr; }
-  StepLimit(const StepLimit&) = delete;
-  StepLimit& operator=(const StepLimit&) = delete;
-
- private:
-  // SyncDeadline reads the clock when it is made. No stop is polled yet, or the start would already be the end.
-  static uint32_t start(const StepInput& input) {
-    running.input = nullptr;
-    running.startedAt = static_cast<uint32_t>(millis());
-    running.limitMs = input.limitMs == 0 ? NO_LIMIT_MS : std::min(input.limitMs, NO_LIMIT_MS);
-    return running.limitMs;
-  }
-
-  SyncDeadline deadline;
-};
 
 StepResult resultOf(const State state) {
   switch (state) {
@@ -100,20 +58,21 @@ StepResult upload(SyncRequest& sync, statsSteps::Context& context) {
   // sessions, which would then fail in every run. Unsent sessions stay queued for the next up step.
   if (!readingSessionLog::upload(sync)) LOG_ERR("SYNC", "Reading session upload failed");
   // Before the snapshots are built: that can read the whole log, with the framebuffer lent.
-  if (cut()) return {Status::UNFINISHED};
+  if (StepLimit::cut()) return {Status::UNFINISHED};
   StatsSyncClient client(sync, true, context.mode);
   const Outcome outcome = StatsUploader::upload(sync, client);
   LOG_INF("SYNC", "Statistics up: outcome=%d", static_cast<int>(outcome));
-  if (outcome != Outcome::OK && cut()) return {Status::UNFINISHED};
+  if (outcome != Outcome::OK && StepLimit::cut()) return {Status::UNFINISHED};
   if (outcome == Outcome::UNSUPPORTED) return {Status::SKIPPED, Skip::UNSUPPORTED};
   return {outcome == Outcome::OK ? Status::DONE : Status::FAILED};
 }
 
 StepResult download(SyncRequest& sync, statsSteps::Context& context) {
-  const State state = StatsPull::download(sync, context.mode, context.offer, cut);
+  const State state = StatsPull::download(sync, context.mode, context.offer, StepLimit::cut);
+  context.downloaded = state;
   LOG_INF("SYNC", "Statistics down: state=%d", static_cast<int>(state));
   // OK needs one section only, so the limit or the stop may have left out the others.
-  if (state == State::OK && cut()) return {Status::UNFINISHED};
+  if (state == State::OK && StepLimit::cut()) return {Status::UNFINISHED};
   return resultOf(state);
 }
 
@@ -130,7 +89,7 @@ StepResult runStep(statsSteps::Context& context, const StepInput& input,
 #endif
   SyncRequest sync;
   const StepResult result = work(sync, context);
-  return result.status == Status::FAILED && cut() ? StepResult{Status::UNFINISHED} : result;
+  return result.status == Status::FAILED && StepLimit::cut() ? StepResult{Status::UNFINISHED} : result;
 }
 
 StepResult runUp(void* const context, const StepInput& input) {

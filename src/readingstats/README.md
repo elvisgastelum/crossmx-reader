@@ -225,10 +225,9 @@ are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
   per-book status handling, and a 404 does not count toward the two-failures
   stop. A server without the per-device route therefore gets up to 8 wasted
   requests on every refresh.
-- **Manual sync refreshes.** Not today: until the manual CrossPoint Sync runs
-  the shared sync process (SV2-17) it moves no statistics. Then it runs the whole stats
-  refresh after its upload, so it repeats the extensions probe (one extra GET),
-  retries endpoints marked unsupported, and pays the cost above.
+- **Manual sync refreshes.** Sync Progress in a book also uploads and downloads
+  the stats, before and after the book. It retries endpoints marked unsupported
+  and pays the cost above. Its compare screen appears after the download.
 - **Book Stats chart.** A book read over at most 14 calendar days gets Minutes
   per Day, a longer one Minutes per Week. Both keep, per day or week, the larger
   of the local and the cached account minutes, not their sum: the account's days
@@ -353,11 +352,20 @@ one.
 11. **Sync upload** (test account). Read, then sleep with sync on. Expected on
     the serial log: `[SYNC] Statistics up: outcome=N`, then with an EPUB open
     `[SYNC] Bookmarks and reading sessions done`, then `[SYNC] Statistics down:
-    state=N`, and last `[SLP] Sync on sleep: clock=…`. Then sleep again
-    after another device has read. Expected: it uploads,
-    then also downloads the stats, so the hub adds the other device's time. Failure signs: a
-    hang on sleep sync, a sleep sync much longer than 30 s, the same history counted twice on the
-    server, stale hub figures after the sync. On the X4 with only
+    state=N`, and last `[SLP] Sync on sleep: clock=…`. Then run Sync Progress
+    from the book menu after another device has read. Expected: the lines
+    "Getting network time..." (always on the X4), "Syncing…", the book's own
+    line and "Syncing…" again, then the result or the compare screen, and
+    `[SYNC] Manual sync: outcome=0 …` on the serial log. The hub adds the
+    other device's time.
+    With Smart Sync and the server ahead, the book opens at the server's page
+    instead. Repeat it and hold Back during each line: the book opens within
+    about 5 s (longer on a bad network) and stays open, at the same page unless
+    the last line showed after a Smart Sync move. The next sync sends the rest.
+    Failure signs: Back ignored, Back also leaving the book, a page move that starts after Back, a radio error on the compare screen's
+    upload, a
+    hang on sleep sync or manual sync, a sleep sync much longer than 30 s, the same history counted twice on the
+    server, stale hub figures after a manual sync. On the X4 with only
     an estimated date, the upload still sends today's figures for the
     estimated day; a reader who never synced sends anchor day 0 and no day
     of its own.

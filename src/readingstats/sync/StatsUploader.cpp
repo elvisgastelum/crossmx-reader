@@ -485,11 +485,4 @@ StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClien
   return upload(sync, client, todayNow());
 }
 
-void StatsUploader::uploadAfterSessions(SyncRequest& sync) {
-  StatsSyncClient client(sync, true, StatsSyncClient::Mode::SLEEP);
-  // SLEEP skips marked endpoints, so their snapshots are not built either.
-  [[maybe_unused]] const Outcome outcome = run(sync, client, todayNow(), StatsSyncClient::Unsupported::load());
-  LOG_INF("RSU", "Stats upload after sessions: outcome=%d", static_cast<int>(outcome));
-}
-
 #endif

@@ -2,54 +2,59 @@
 
 #include "StatsNetSession.h"
 
-#include <GfxRenderer.h>
-#include <Logging.h>
-#include <WiFi.h>
+#include "ManualSync.h"
+#include "readingstats/held/HeldSessions.h"
 
-#include "activities/RenderLock.h"
-#include "network/WifiJoin.h"
-#include "network/WifiPowerSaveGuard.h"
-#include "sync/SyncRequest.h"
+namespace {
 
-StatsPull::State StatsNetSession::refresh([[maybe_unused]] GfxRenderer& renderer, const dating::NoticeFn notice,
-                                          void* const noticeContext) {
+using syncProcess::Status;
+using syncProcess::StepId;
+
+struct Listener {
+  dating::NoticeFn notice;
+  void* context;
+  wifiJoin::StopFn stop;
+  void* stopContext;
+};
+
+void onStep(void* const context, const StepId step, const syncProcess::Report& report) {
+  const auto& listener = *static_cast<const Listener*>(context);
+  if (step != StepId::CLOCK || (listener.stop && listener.stop(listener.stopContext))) return;
+  switch (report[step].status) {
+    case Status::RUNNING:
+      return listener.notice(listener.context, dating::Notice::GETTING_TIME);
+    case Status::UNFINISHED:
+      return listener.notice(listener.context, dating::Notice::TIMED_OUT);
+    case Status::DONE:
+      return listener.notice(listener.context, dating::Notice::READY);
+    case Status::PENDING:
+    case Status::SKIPPED:
+    case Status::FAILED:
+      return;
+  }
+}
+
+}  // namespace
+
+StatsPull::State StatsNetSession::refresh(GfxRenderer& renderer, const dating::NoticeFn notice,
+                                          void* const noticeContext, const wifiJoin::StopFn stop,
+                                          void* const stopContext) {
   const StatsPull::State gate = StatsPull::precheck();
-  if (gate != StatsPull::State::OK) return gate;
+  // Held sessions may fill an empty log once they are dated.
+  const bool waitsForDating = gate == StatsPull::State::NO_SESSIONS && heldSessions::count() > 0;
+  if (gate != StatsPull::State::OK && !waitsForDating) return gate;
 
-  const bool ownsWifi = WiFi.status() != WL_CONNECTED;
-  if (ownsWifi) {
-    // The last network used, then the first other saved one; no scan, battery check or popup. The
-    // WifiPowerSaveGuard below does the job of the sleep join's setSleep(false).
-    const wifiJoin::Result joined = wifiJoin::join({.pick = wifiJoin::Pick::LAST_THEN_OTHER, .logTag = "RSN"});
-    if (joined == wifiJoin::Result::NO_NETWORK) LOG_INF("RSN", "Refresh: no saved Wi-Fi network");
-    if (joined != wifiJoin::Result::JOINED) {
-      WiFi.disconnect(false);
-      WiFi.mode(WIFI_OFF);
-      return StatsPull::State::FAILED;
-    }
-  }
-
-  // Before the power-save guard, the render lock and the loan: it waits and uses the SD card.
-  (void)dating::dateBeforeUpload(notice, noticeContext);
-
-  StatsPull::State state;
-  {
-    // Modem sleep can stall TLS for seconds; the previous mode comes back after the requests.
-    WifiPowerSaveGuard psGuard;
-#if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
-    RenderLock lock;
-    GfxRenderer::FrameBufferLoan loan(renderer);
-#endif
-    SyncRequest sync;
-    state = StatsPull::refresh(sync);
-  }
-  LOG_INF("RSN", "Refresh: state=%d", static_cast<int>(state));
-
-  if (ownsWifi) {
-    WiFi.disconnect(false);
-    WiFi.mode(WIFI_OFF);
-  }
-  return state;
+  Listener listener{notice, noticeContext, stop, stopContext};
+  const manualSync::Result result = manualSync::run({.renderer = renderer,
+                                                     .onStep = notice ? onStep : nullptr,
+                                                     .context = &listener,
+                                                     .stop = stop,
+                                                     .stopContext = stopContext});
+  if (result.outcome == manualSync::Outcome::CANCELLED) return StatsPull::state();
+  if (result.downloaded != StatsPull::State::NEVER_SYNCED) return result.downloaded;
+  // The sessions that were held could not be dated.
+  const bool stillEmpty = result.report[StepId::STATS_DOWN].skip == syncProcess::Skip::NOTHING_TO_DO;
+  return stillEmpty ? StatsPull::State::NO_SESSIONS : StatsPull::State::FAILED;
 }
 
 #endif

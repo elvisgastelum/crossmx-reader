@@ -30,6 +30,8 @@ struct Context {
   StatsSyncClient::Mode mode = StatsSyncClient::Mode::SLEEP;
   // What the probe of the up step answered, so the down step does not send it again.
   StatsPull::State offer = StatsPull::State::NEVER_SYNCED;
+  // What the download of the down step ended with; NEVER_SYNCED when it did not run.
+  StatsPull::State downloaded = StatsPull::State::NEVER_SYNCED;
   // Why there is nothing to do, found by up() or down().
   StatsPull::State gate = StatsPull::State::OK;
 };

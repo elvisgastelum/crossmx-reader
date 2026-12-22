@@ -25,8 +25,10 @@
 #include "fontIds.h"
 #include "network/WifiPowerSaveGuard.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-#include "readingstats/dating/UploadDating.h"
-#include "readingstats/sync/StatsNetSession.h"
+#include "readingstats/sync/BackCancel.h"
+#include "readingstats/sync/ManualSync.h"
+#include "readingstats/sync/PendingPosition.h"
+#include "readingstats/sync/StatsSteps.h"
 #endif
 #include "sync/SyncEngine.h"
 #include "util/PluginEvents.h"
@@ -89,11 +91,21 @@ void KOReaderSyncActivity::saveProgressAndReturn(int spineIndex, int page) {
   }
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   syncEngine::rememberHandled(remoteProgress);
+  // An older "Go back" would return to a page from before this move.
+  if (!pendingPosition::moveUsed(documentHash)) LOG_ERR("KOSync", "Old Go back entry not removed");
 #endif
   returnToReader();
 }
 
-void KOReaderSyncActivity::returnToReader() { activityManager.goToReader(epubPath); }
+void KOReaderSyncActivity::returnToReader() {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (cancel) {
+    leaveAfterRun = true;
+    return;
+  }
+#endif
+  activityManager.goToReader(epubPath);
+}
 
 bool KOReaderSyncActivity::smartSyncEnabled() const {
   return KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART;
@@ -146,8 +158,107 @@ void KOReaderSyncActivity::onWifiSelectionComplete(const bool success) {
   requestUpdate(true);
 
   // KOSync requests from CrossPoint do not include a client timestamp.
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  runManualSync();         // performSync() is its book step
+#else
   performSync();
+#endif
 }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void KOReaderSyncActivity::runManualSync() {
+  BackCancel back(mappedInput);
+  {
+    RenderLock lock(*this);
+    cancel = &back;
+  }
+  const manualSync::Result result = manualSync::run({.renderer = renderer,
+                                                     .book = syncBook,
+                                                     .onStep = onSyncStep,
+                                                     .context = this,
+                                                     .stop = BackCancel::stop,
+                                                     .stopContext = &back});
+  back.waitForRelease();
+
+  const bool cancelled = result.outcome == manualSync::Outcome::CANCELLED;
+  if (state == SHOWING_RESULT && !cancelled) ensureEpubLoaded();
+  {
+    RenderLock lock(*this);
+    cancel = nullptr;
+    runLine = nullptr;
+    if (cancelled) {
+      state = SYNCING;  // the compare screen would draw the closed book
+      leaveAfterRun = true;
+    } else if (result.outcome == manualSync::Outcome::NO_ACCOUNT) {
+      state = NO_CREDENTIALS;
+    } else if (state == SYNCING && !leaveAfterRun) {
+      // The connection was lost before the book step.
+      state = SYNC_FAILED;
+      statusMessage = KOReaderSyncClient::errorString(KOReaderSyncClient::NETWORK_ERROR);
+    } else if (state == SHOWING_RESULT && !epub) {
+      state = SYNC_FAILED;
+      statusMessage = "";
+    }
+  }
+  if (leaveAfterRun) {
+    returnToReader();
+    return;
+  }
+  // The two questions may still upload; every other end needs no radio.
+  if (state != SHOWING_RESULT && state != NO_REMOTE_PROGRESS) esp_wifi_stop();
+  if (autoReturnAt != 0) markAutoReturn();
+  requestUpdate(true);
+}
+
+syncProcess::StepResult KOReaderSyncActivity::syncBook(void* const context, const syncProcess::StepInput&) {
+  auto& self = *static_cast<KOReaderSyncActivity*>(context);
+  {
+    RenderLock lock(self);
+    self.runLine = nullptr;
+  }
+  self.performSync();
+  // The next step needs the heap for TLS.
+  self.epub.reset();
+  return {self.state == SYNC_FAILED ? syncProcess::Status::FAILED : syncProcess::Status::DONE};
+}
+
+void KOReaderSyncActivity::onSyncStep(void* const context, const syncProcess::StepId step,
+                                      const syncProcess::Report& report) {
+  using syncProcess::Status;
+  using syncProcess::StepId;
+  auto& self = *static_cast<KOReaderSyncActivity*>(context);
+  const bool starts = report[step].status == Status::RUNNING;
+  const bool noTime = report[StepId::CLOCK].status == Status::UNFINISHED;
+  const char* line = nullptr;
+  if (step == StepId::CLOCK) {
+    line = starts ? tr(STR_RS_CLOCK_GETTING_TIME) : noTime ? tr(STR_RS_CLOCK_TIME_TIMEOUT) : nullptr;
+  } else if (step == StepId::STATS_UP) {
+    // The timeout line stays until the book.
+    if (starts && !noTime && StatsPull::precheck() == StatsPull::State::OK) line = tr(STR_RS_SYNCING);
+  } else if (step == StepId::STATS_DOWN) {
+    if (starts && !statsSteps::lineHidden(report)) line = tr(STR_RS_SYNCING);
+  }
+  if (!line || self.cancel->requested()) return;
+  {
+    RenderLock lock(self);
+    self.runLine = line;
+  }
+  self.requestUpdateAndWait();
+}
+
+void KOReaderSyncActivity::renderRun() {
+  // The end of the book step is shown when the whole run is over.
+  if (!runLine && state != SYNCING && state != UPLOADING) return;
+  renderer.clearScreen();
+  const Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  GUI.drawHeader(renderer, UITheme::getInstance().getHeaderRect(renderer, true, false), tr(STR_KOREADER_SYNC));
+  UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, screen.y + screen.height / 2 - 40,
+                            runLine ? runLine : statusMessage.c_str(), true, EpdFontFamily::BOLD);
+  const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  renderer.displayBuffer();
+}
+#endif
 
 void KOReaderSyncActivity::performSync() {
   WifiPowerSaveGuard psGuard;
@@ -158,38 +269,11 @@ void KOReaderSyncActivity::performSync() {
   }
   requestUpdateAndWait();
 
-#if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Before the loan and the pull: network time (up to 10 s), then date and append the held sessions,
-  // so the upload in the pull sends them.
-  {
-    (void)dating::dateBeforeUpload(
-        [](void* self, const dating::Notice notice) {
-          auto* const activity = static_cast<KOReaderSyncActivity*>(self);
-          {
-            RenderLock lock(*activity);
-            if (notice == dating::Notice::GETTING_TIME) {
-              activity->statusMessage = tr(STR_RS_CLOCK_GETTING_TIME);
-            } else if (notice == dating::Notice::TIMED_OUT) {
-              activity->statusMessage = tr(STR_RS_CLOCK_TIME_TIMEOUT);
-            } else {
-              activity->statusMessage =
-                  KOREADER_STORE.getSyncClippings() ? tr(STR_SYNCING_CLIPPINGS) : tr(STR_FETCH_PROGRESS);
-            }
-          }
-          activity->requestUpdateAndWait();
-        },
-        this);
-  }
-#endif
-
   syncEngine::Pull pull;
   {
 #if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
-#endif
-#if CROSSMX_READING_STATS                            // crossmx: reading-stats
-    StatsNetSession::ManualSyncScope downloadStats;  // the stats GETs run in this pull
 #endif
     pull = syncEngine::pull(epubPath, smartSyncEnabled());
   }
@@ -260,6 +344,10 @@ void KOReaderSyncActivity::performSync() {
     remotePosition = compared.position;
   }
 
+#if CROSSMX_READING_STATS                     // crossmx: reading-stats
+  if (cancel && cancel->requested()) return;  // Back: neither move the page nor upload
+#endif
+
   if (smartSyncEnabled()) {
     LOG_DBG("KOSync", "Smart decision: doc=%s result=%d local=%.6f remote=%.6f remoteXpath=%s mapped=%d/%d",
             primaryHash.c_str(), static_cast<int>(comparison), localProgress.percentage, remoteProgress.percentage,
@@ -321,7 +409,10 @@ void KOReaderSyncActivity::performUpload() {
   }
 
   // Drop the radio while user reads the result; full teardown happens at silent reboot.
-  esp_wifi_stop();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (!cancel)             // the last step of the run still needs it
+#endif
+    esp_wifi_stop();
 
   if (result != KOReaderSyncClient::OK) {
     {
@@ -557,6 +648,12 @@ void KOReaderSyncActivity::buildResultScreen(UiScreen& screen) {
 }
 
 void KOReaderSyncActivity::render(RenderLock&&) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (cancel) {
+    renderRun();
+    return;
+  }
+#endif
   renderer.clearScreen();
 
   Rect screen = UITheme::getInstance().getScreenSafeArea(renderer, true, false);

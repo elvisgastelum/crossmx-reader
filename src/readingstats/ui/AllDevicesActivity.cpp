@@ -15,6 +15,7 @@
 #include "components/icons/listIcons.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
+#include "readingstats/sync/BackCancel.h"
 #include "readingstats/sync/StatsNetSession.h"
 #include "sync/SyncRequest.h"
 
@@ -131,6 +132,7 @@ void AllDevicesActivity::refresh() {
   }
   // The progress line must reach the panel before the framebuffer is lent.
   requestUpdateAndWait();
+  BackCancel back(mappedInput);
   const StatsPull::State result = StatsNetSession::refresh(
       renderer,
       [](void* self, const dating::Notice notice) {
@@ -143,7 +145,8 @@ void AllDevicesActivity::refresh() {
         }
         activity->requestUpdateAndWait();
       },
-      this);
+      this, BackCancel::stop, &back);
+  back.waitForRelease();
   settingsVisited = false;
   load(result);
   requestUpdate();

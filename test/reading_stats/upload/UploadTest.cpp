@@ -145,6 +145,13 @@ std::string storedCounterId() {
 
 UploadState::LastUpload lastResult() { return UploadState::lastUpload(SyncRequest::account()); }
 
+// The upload as the sync at sleep calls it: marked endpoints are skipped.
+void uploadAtSleep() {
+  SyncRequest sync;
+  StatsSyncClient client(sync, true, StatsSyncClient::Mode::SLEEP);
+  StatsUploader::upload(sync, client);
+}
+
 class StatsUpload : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -228,12 +235,11 @@ TEST_F(StatsUpload, CheckedManualRecordWithTheChipNotYetWrittenSendsTheNetworkDa
   EXPECT_EQ(globalAnchorDay(), DAY_2 + 5);
 }
 
-TEST_F(StatsUpload, SyncHookSendsAnEstimatedToday) {
+TEST_F(StatsUpload, SleepUploadSendsAnEstimatedToday) {
   writeX4Log();
   ackAll();
   fake::rawTime = at(DAY_2 + 5, 9);
-  SyncRequest sync;
-  StatsUploader::uploadAfterSessions(sync);
+  uploadAtSleep();
   EXPECT_EQ(globalAnchorDay(), DAY_2 + 5);
 }
 
@@ -451,23 +457,21 @@ TEST_F(StatsUpload, CutOffReplaceIsReadFromTheBackup) {
   EXPECT_EQ(fake::nextRandom, UploadState::COUNTER_ID_BYTES);
 }
 
-TEST_F(StatsUpload, SyncHookSkipsMarkedEndpointsWithoutWork) {
+TEST_F(StatsUpload, SleepUploadSkipsMarkedEndpointsWithoutWork) {
   writeX4Log();
   ASSERT_TRUE(
       StatsSyncClient::Unsupported::save((1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_GLOBAL)) |
                                          (1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_BOOKS))));
-  SyncRequest sync;
-  StatsUploader::uploadAfterSessions(sync);
+  uploadAtSleep();
   EXPECT_TRUE(fakehttp::requests.empty());
   EXPECT_FALSE(Storage.exists(StatsCache::PATH));
   EXPECT_FALSE(Storage.exists(UploadState::PATH));
 }
 
-TEST_F(StatsUpload, SyncHookUploadsWhenOffered) {
+TEST_F(StatsUpload, SleepUploadSendsBothSnapshots) {
   writeX4Log();
   ackAll();
-  SyncRequest sync;
-  StatsUploader::uploadAfterSessions(sync);
+  uploadAtSleep();
   EXPECT_EQ(requestsTo(GLOBAL_URL), 1u);
   EXPECT_EQ(requestsTo(BOOKS_URL), 1u);
 }
@@ -508,8 +512,7 @@ TEST_F(StatsUpload, ResultIsKeptWhenNoEndpointIsTried) {
   ASSERT_TRUE(
       StatsSyncClient::Unsupported::save((1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_GLOBAL)) |
                                          (1u << static_cast<uint8_t>(StatsSyncClient::Endpoint::COUNTERS_BOOKS))));
-  SyncRequest sync;
-  StatsUploader::uploadAfterSessions(sync);
+  uploadAtSleep();
   EXPECT_TRUE(fakehttp::requests.empty());
   EXPECT_EQ(lastResult().result, UploadState::Result::FAILED);
   EXPECT_EQ(lastResult().at, 1234u);
@@ -525,11 +528,10 @@ TEST_F(StatsUpload, ResultIsKeptWhenBothEndpointsAnswerNotFound) {
   EXPECT_EQ(lastResult().at, 1234u);
 }
 
-TEST_F(StatsUpload, SyncHookRecordsUploaded) {
+TEST_F(StatsUpload, SleepUploadRecordsUploaded) {
   writeX4Log();
   ackAll();
-  SyncRequest sync;
-  StatsUploader::uploadAfterSessions(sync);
+  uploadAtSleep();
   EXPECT_EQ(lastResult().result, UploadState::Result::UPLOADED);
 }
 
