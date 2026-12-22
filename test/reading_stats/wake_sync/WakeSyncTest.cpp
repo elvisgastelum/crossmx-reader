@@ -831,13 +831,14 @@ TEST_F(WakeSyncTest, NoUsablePositionOrNoBookSendsNoProgressRequestAndTheReading
   struct Case {
     const char* name;
     std::function<void()> arrange;
+    Result result = Result::DONE;
   };
   const Case cases[] = {
       {"no file", [] { fake::files.erase(fake_epub::cachePath + "/progress.bin"); }},
       {"empty file", [] { saveProgress({}); }},
       {"5 bytes", [] { saveProgress({1, 0, 2, 0, 3}); }},
       {"3 bytes", [] { saveProgress({1, 0, 2}); }},
-      {"book does not load", [] { fake_epub::loads = false; }},
+      {"book does not load", [] { fake_epub::loads = false; }, Result::FAILED},
       {"book without chapters", [] { fake_epub::spineCount = 0; }},
   };
   for (const Case& c : cases) {
@@ -848,7 +849,7 @@ TEST_F(WakeSyncTest, NoUsablePositionOrNoBookSendsNoProgressRequestAndTheReading
     c.arrange();
     Probe probe;
 
-    EXPECT_EQ(runWake(probe), Result::DONE);
+    EXPECT_EQ(runWake(probe), c.result);
 
     const auto sent = trace();
     EXPECT_EQ(sent, (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS, STATS_GLOBAL, STATS_BOOKS}));
@@ -2019,5 +2020,61 @@ TEST_F(WakeSyncTest, NoOutcomeOfTheBookStepChangesTheSessionLogOrTheCounterId) {
     if (c.kind == Kind::ASK) EXPECT_TRUE(wakeSync::continueThere(BOOK, done.continuation));
     EXPECT_EQ(fake::contents(LOG), log);
     EXPECT_EQ(counterId(), id);
+  }
+}
+
+TEST_F(WakeSyncTest, ASecondMoveNeverLeavesTheGoBackOfTheFirstOneWhateverIsCut) {
+  // The first move, 3/7 to 5/3, is still open; the server then goes on to 6/1.
+  const auto arrange = [this] {
+    SetUp();
+    serverFurther();
+    ASSERT_EQ(process().continuation.kind, Kind::MOVED);
+    localPercentage = 0.75f;
+    server.remoteProgress = "z";
+    server.remotePercentage = 0.9f;
+    server.remoteTimestamp = 9;
+    remoteMapped = at(6, 1);
+    fake::resetCut();
+  };
+  const std::string newPage = bytes({6, 0, 1, 0, 0, 0});
+
+  arrange();
+  ASSERT_EQ(wakeNow().continuation.kind, Kind::MOVED);
+  pendingPosition::Move move;
+  ASSERT_TRUE(pendingPosition::loadMove(documentId, move));
+  EXPECT_EQ(move.spineIndex, 5);
+  EXPECT_EQ(move.newPercentage, 0.9f);
+  const int mutations = fake::mutations;
+
+  for (int cut = 0; cut <= mutations; ++cut) {
+    SCOPED_TRACE("cut after " + std::to_string(cut));
+    arrange();
+    fake::cutAfter = cut;
+    wakeNow();
+    fake::resetCut();
+    if (progressBin() == newPage && pendingPosition::loadMove(documentId, move)) {
+      EXPECT_EQ(move.spineIndex, 5) << "the way back from this move, not from the first one";
+    }
+  }
+}
+
+TEST_F(WakeSyncTest, AnUploadOrARecordTheManualSyncHandledEndsAKeptQuestion) {
+  for (const bool upload : {true, false}) {
+    SCOPED_TRACE(upload);
+    SetUp();
+    setSmart(false);
+    serverFurther();
+    const Processed kept = process({.canAsk = false});
+    ASSERT_EQ(kept.continuation.kind, Kind::KEPT);
+    if (upload) {
+      KOReaderProgress progress;
+      progress.document = documentId;
+      progress.progress = LOCAL_XPATH;
+      progress.percentage = 0.5f;
+      ASSERT_EQ(syncEngine::push(progress), KOReaderSyncClient::OK);
+    } else {
+      syncEngine::rememberHandled(kept.continuation.remote);
+    }
+    EXPECT_FALSE(hasPendingFile());
   }
 }

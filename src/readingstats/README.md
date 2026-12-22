@@ -512,8 +512,8 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
     bookmark is missing or doubled on the server, the server's progress moved back.
 22. **Smart Sync at wake.** With Smart Sync, sync the book on the X4 first, read further on another device and sync it
     there, then wake with an untrusted time. Expected: "Moved from ... to ...", and the book opens on that page. Then
-    delete `/.crosspoint/sync_seen_v1.bin`, repeat: Smart Sync asks first, as the reader has no record of an earlier
-    sync of the book.
+    delete `/.crosspoint/sync_seen_v1.bin`, go back to an earlier page and repeat: it moves again, without a
+    question.
 23. **Ask Every Time at wake.** The same with Ask Every Time. Expected: a question with both positions; "Continue from
     there" opens that page, "Stay here" keeps yours, and with no answer until auto-sleep the next wake opens the book on
     your page.

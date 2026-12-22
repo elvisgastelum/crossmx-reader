@@ -8,7 +8,7 @@
 #include <string>
 
 // What a sync left open for one book: the newest remote position that was fetched but not yet applied or asked
-// about, and the position from before an automatic move ("Go back").
+// about, and the position from before a move ("Go back").
 //
 // Call from the loop task only. The file holds one book: a write for another book replaces everything. The store does
 // not watch the reader, so the caller must report pageRead() and bookLeft(); otherwise Go back never ends. The

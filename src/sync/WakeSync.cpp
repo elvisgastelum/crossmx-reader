@@ -43,19 +43,29 @@ struct Local {
   bool finished;
 };
 
-// The position saved by the reader. Nothing when the book has no valid saved position. Frees the book before it
-// returns: the request needs the memory.
-std::optional<Local> readLocal(const std::string& bookPath) {
+// The position saved by the reader. Nothing when the book has no valid saved position, or, with `failed` set, when
+// the book or the position could not be read. Frees the book before it returns: the request needs the memory.
+std::optional<Local> readLocal(const std::string& bookPath, bool& failed) {
+  failed = true;
   const auto epub = loadBook(bookPath);
   if (!epub) return std::nullopt;
 
   // Layout: EpubReaderUtils::saveProgress.
   uint8_t data[10];
   HalFile file;
-  if (!Storage.openFileForRead("SYNC", epub->getCachePath() + "/progress.bin", file)) return std::nullopt;
+  const std::string path = epub->getCachePath() + "/progress.bin";
+  if (!Storage.openFileForRead("SYNC", path, file)) {
+    failed = Storage.exists(path.c_str());
+    return std::nullopt;
+  }
   const size_t size = file.size();
-  if ((size != 4 && size != 6 && size != 10) || file.read(data, size) != static_cast<int>(size)) return std::nullopt;
+  if (size != 4 && size != 6 && size != 10) {
+    failed = false;
+    return std::nullopt;
+  }
+  if (file.read(data, size) != static_cast<int>(size)) return std::nullopt;
   file.close();
+  failed = false;
 
   CrossPointPosition position{data[0] + (data[1] << 8), data[2] + (data[3] << 8),
                               size >= 6 ? data[4] + (data[5] << 8) : 0};
@@ -124,10 +134,12 @@ bool savePage(const Epub& epub, const CrossPointPosition& position) {
   return EpubReaderUtils::saveProgress(epub, position.spineIndex, position.pageNumber, 0, offset);
 }
 
-// Saves the server's page and stores the old one for "Go back". False: the page could not be saved, nothing changed.
-// The page goes first: a failed or cut write then never leaves a "Go back" for a move that did not happen. The handled
-// record goes last: a power cut before it only means that both sides are equal at the next sync.
+// Saves the server's page and stores the old one for "Go back". False: the page could not be saved.
+// The order is safe at every power cut. An older "Go back" goes first: it must not outlive this move. The page comes
+// before the new "Go back", so there is none for a move that did not happen. The handled record goes last: a cut
+// before it only means that both sides are equal at the next sync.
 bool move(const Epub& epub, const Continuation& continuation) {
+  pendingPosition::moveUsed(continuation.book);
   if (!savePage(epub, continuation.position)) return false;
   const CrossPointPosition& old = continuation.local;
   pendingPosition::Move record{.spineIndex = static_cast<uint16_t>(old.spineIndex),
@@ -136,8 +148,10 @@ bool move(const Epub& epub, const Continuation& continuation) {
                                .oldPercentage = continuation.localPercentage,
                                .newPercentage = continuation.remote.percentage};
   if (old.hasVisibleTextOffset) record.visibleTextOffset = old.visibleTextOffset;
-  // Without the record only "Go back" is missing.
-  if (!pendingPosition::recordMove(continuation.book, record)) LOG_ERR("SYNC", "No way back stored for the move");
+  if (!pendingPosition::recordMove(continuation.book, record)) {
+    LOG_ERR("SYNC", "No way back stored for the move");
+    pendingPosition::clearRemote(continuation.book);  // recordMove does it too; removing the file needs no free space
+  }
   syncEngine::rememberHandled(continuation.remote);
   return true;
 }
@@ -161,8 +175,10 @@ bool keepQuestion(const Continuation& continuation) {
 // it. Otherwise `why` is DONE or FAILED.
 bool syncProgress(const Options& options, const Gate& gate, const std::string& documentHash, Continuation& continuation,
                   Result& why) {
-  std::optional<Local> local = readLocal(options.bookPath);
+  bool failed = false;
+  std::optional<Local> local = readLocal(options.bookPath, failed);
   if (!local) {
+    if (failed) why = Result::FAILED;
     LOG_INF("SYNC", "Wake sync: no saved position to sync");
     return true;
   }
@@ -174,7 +190,7 @@ bool syncProgress(const Options& options, const Gate& gate, const std::string& d
   pull.documentHash = documentHash;
   syncEngine::fetchProgress(options.bookPath, smart, pull);
 
-  bool failed = pull.result != KOReaderSyncClient::OK && pull.result != KOReaderSyncClient::NOT_FOUND;
+  failed = pull.result != KOReaderSyncClient::OK && pull.result != KOReaderSyncClient::NOT_FOUND;
   Action action = Action::KEEP;
   {
     std::shared_ptr<Epub> epub;
