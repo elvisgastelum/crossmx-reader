@@ -18,16 +18,16 @@ keeps its values 0..8.
 | src/activities/boot_sleep/SleepActivity.cpp | 992 | Band styles: draw the band into the B/W image frame before any refresh. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1050 | Band styles: keep the band black and white in each gray-plane pass. |
 | src/activities/boot_sleep/SleepActivity.cpp | 1183 | Cover + band: without a cover, only cleans to white so the band page follows. |
-| src/main.cpp | 572 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
-| src/main.cpp | 583 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
-| src/main.cpp | 708 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
-| src/main.cpp | 742 | A silent start (timer wake, or the restart after a crash in a silent wake) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
-| src/main.cpp | 763 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
-| src/main.cpp | 798 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
+| src/main.cpp | 570 | `sleepNow`: asks `clockSleep::plan()` how this sleep treats the clock, and puts a probed panel back to sleep when its power stays on (APC-10). |
+| src/main.cpp | 581 | `sleepNow`: holds the pins and arms the timer the plan asks for, after the last use of the SD card (APC-10). |
+| src/main.cpp | 706 | First in `setup()`: drives GPIO13 high before its sleep hold is released (APC-10). |
+| src/main.cpp | 740 | A silent start (timer wake, or the restart after a crash in a silent wake) starts without the panel probe; any other start first releases the pins the sleep held (APC-10, APC-11). |
+| src/main.cpp | 761 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
+| src/main.cpp | 796 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
 | src/SilentRestart.h | 23 | Declares the silent restart that keeps the picture on the panel, for the end of the "Syncing device" page (APC-13). |
-| src/main.cpp | 234 | The silent restart to the book or Home without the loading popup (APC-13). |
-| src/main.cpp | 986 | X4: a "Syncing device" page that ended in a crash or a reset is not shown again, and the wake target opens instead of the crash screen (APC-13). |
-| src/main.cpp | 1015 | X4: after the silent-restart targets and before Home or the book, shows the "Syncing device" page when the time is not trusted (APC-13). |
+| src/main.cpp | 232 | The silent restart to the book or Home without the loading popup (APC-13). |
+| src/main.cpp | 984 | A "Syncing device" page that ended in a crash or a reset is not shown again, and the wake target opens instead of the crash screen (APC-13). |
+| src/main.cpp | 1013 | After the silent-restart targets and before Home or the book, shows the "Syncing device" page when a sync is due (APC-13, SV2-18). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
 | src/activities/util/BmpViewerActivity.cpp | 437 | "Set as sleep screen": Statistics or Cover + Statistics becomes Custom + Statistics before upstream sets Custom. |
 
@@ -134,26 +134,37 @@ Host tests: `test/reading_stats/silent_sync`, `test/reading_stats/wake_route`.
 
 ## "Syncing device" page at wake (APC-13)
 
-When the reader wakes an X4 whose time is not trusted, a short page corrects the clock, and then the book or Home
-opens by itself. There is no Skip button. With the clock policy off none of it runs: no page, no marker file, no
-extra SD card access.
+When the last sync is 3 hours old or more, a wake shows a short page that syncs, and then the book or Home opens by
+itself. There is no Skip button.
 
-`power/SplashRule.h` decides. The page shows only when every line is true:
+`power/SplashRule.h` decides, with the same rule for every board (SV2-18). The page is due only when every line is
+true:
 
 - The start is a power-button wake. A silent restart, a flash, a crash and a timer wake never show it.
-- "Keep clock during sleep" is on and the board is a confirmed X4.
-- The time is drifting, estimated, set by hand or never synced (`timeState::now()`).
-- The last page was 3 hours ago or more (`splashRule::INTERVAL_S`), whether it worked or not. Failed silent syncs do
-  not count. The record is in RTC memory and belongs to one power-on span, so a wake after a battery cut always tries.
+- Automatic Sync is on (`automaticSync::allowsWifi()`). A settings file that cannot be read counts as off.
+- The last sync is 3 hours ago or more (`splashRule::INTERVAL_S`), whatever the clock state. A board with a clock chip
+  compares with the chip, an X4 that keeps its clock with the system clock. An X4 that does not keep its clock cannot
+  know how long it slept, so every wake is due.
+- With no sync account, only when the clock needs its time: the chip is not set, the X4 does not keep its clock, or it
+  keeps it but had no network time since the power came on.
 - A Wi-Fi network is saved.
 - The battery has 5% or more, its level is unknown, or USB is plugged in (`sleepPolicy::wifiAllowed()`).
 
 The saved networks and the battery are read only when the other lines are true.
 
+`power/SyncAge.h` keeps the time of the last sync in `/.crosspoint/sync_age.bin`. Two things set it: a run of
+`syncProcess::run()` of any trigger that leaves nothing for the next one, and the start of the page. So a device with no
+network in range does not wait at every wake. A silent clock sync does not count: it syncs no books. Without a clock
+chip the time belongs to one power-on span, so the first wake after a battery cut is due.
+
+Until SV2-23 and SV2-24, only a confirmed X4 opens the page, and it runs the clock sync and the book sync below, not the shared
+process. The page ends with a restart, which the other boards must not do, so `startSyncSplash()` opens their wake target
+directly, before it asks the rule: they join no Wi-Fi and write no file.
+
 The order:
 
 1. `setup()` chooses the target, the book or Home, with the usual rule.
-2. `splashRun::start()` writes the marker file `/.crosspoint/sync_splash.run` and notes the attempt. When the file
+2. `splashRun::start()` writes the marker file `/.crosspoint/sync_splash.run` and restarts the 3 hours. When the file
    cannot be written, the page is skipped.
 3. `SyncSplashActivity` draws the statistics page without cover or heat map: figures, book, sync icon and
    "Syncing device". Waking to Home leaves the book out. When the statistics cannot be read, only the last line shows.
@@ -164,8 +175,8 @@ The order:
    Plugin events they queue wait for the next delivery. The clock log gets its sync line at the next sleep.
 6. Book sync (APC-14), only when the time sync ended with `SYNCED`, the wake opens a book
    (`APP_STATE.openEpubPath`), it is an EPUB and a sync account exists. The page keeps Wi-Fi on and runs
-   `wakeSync::run`: progress, then clippings, bookmarks and reading sessions, also when Sync On Sleep is
-   off. It shares the same 20 s. Then the radio is turned off. The details are in
+   `wakeSync::run`: progress, then clippings, bookmarks and reading sessions.
+   It shares the same 20 s. Then the radio is turned off. The details are in
    [sync.md](sync.md#book-sync-at-wake-apc-14). It can move the book to a further page of another device, or ask first;
    see [sync.md](sync.md#continue-from-another-device-apc-15). A question shows with Wi-Fi off and has no time limit
    of its own.

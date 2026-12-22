@@ -31,6 +31,7 @@ rs_add_test(PolicyOffTest
           ${REPO_ROOT}/src/readingstats/power/SilentSync.cpp
           ${REPO_ROOT}/src/readingstats/power/SleepPolicy.cpp
           ${REPO_ROOT}/src/readingstats/power/SplashRun.cpp
+          ${REPO_ROOT}/src/readingstats/power/SyncAge.cpp
           ${REPO_ROOT}/src/readingstats/session/SessionStamp.cpp
           ${REPO_ROOT}/src/readingstats/time/ClockPolicy.cpp
           ${REPO_ROOT}/src/readingstats/time/DeviceTime.cpp

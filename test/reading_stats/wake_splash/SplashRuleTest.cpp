@@ -1,5 +1,4 @@
-// When the "Syncing device" page shows: one row that shows, and one row per condition that turns it off. The real
-// SleepPolicy answers the Wi-Fi part.
+// When a wake shows the splash, on every kind of board. The real SleepPolicy answers the Wi-Fi part.
 #include <gtest/gtest.h>
 
 #include <functional>
@@ -8,86 +7,111 @@
 
 namespace {
 
-using sleepPolicy::Board;
-using timeState::State;
+using splashRule::Inputs;
+constexpr uint32_t JUST_BEFORE = 2 * 3600 + 59 * 60;
 
-splashRule::Inputs base() {
-  splashRule::Inputs in;
+Inputs base() {
+  Inputs in;
   in.userWake = true;
-  in.keepClockSetting = true;
-  in.board = Board::X4;
-  in.time = State::Drifting;
-  in.secondsSinceAttempt = sleepPolicy::NEVER;
+  in.automaticSync = true;
+  in.account = true;
   in.savedWifi = true;
   in.battery = {true, 50};
-  in.usbPower = false;
+  return in;
+}
+Inputs chipBoard(const bool timeSet) {
+  Inputs in = base();
+  in.clockChip = true;
+  in.chipTimeSet = timeSet;
+  return in;
+}
+Inputs keptX4(const bool networkTime) {
+  Inputs in = base();
+  in.keepsClock = true;
+  in.networkTime = networkTime;
+  return in;
+}
+Inputs cutX4() {
+  Inputs in = base();
+  in.networkTime = true;  // SNTP may have run since the last start; the next sleep loses it
   return in;
 }
 
-struct Row {
+struct Board {
   const char* name;
-  std::function<void(splashRule::Inputs&)> change;
-  bool shows;
+  Inputs in;
+  bool measuresSleep;
+  bool dueWithoutAccount;
+};
+const Board BOARDS[] = {
+    {"chip board, time set", chipBoard(true), true, false},
+    {"chip board, time not set", chipBoard(false), true, true},
+    {"X4, clock kept", keptX4(true), true, false},
+    {"X4, clock kept, but no network time since the power came on", keptX4(false), true, true},
+    {"X4, clock not kept", cutX4(), false, true},
 };
 
 }  // namespace
 
-TEST(SplashRuleTest, EachConditionTurnsTheSplashOnOrOff) {
+TEST(SplashRuleTest, DueThreeHoursAfterTheLastSyncOrAlwaysWithoutAClockThatRunsInSleep) {
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    Inputs in = board.in;
+    for (const uint32_t seconds : {0u, JUST_BEFORE, splashRule::INTERVAL_S - 1}) {
+      in.secondsSinceSync = seconds;
+      EXPECT_EQ(splashRule::due(in), !board.measuresSleep) << seconds;
+    }
+    for (const uint32_t seconds : {splashRule::INTERVAL_S, splashRule::INTERVAL_S + 1, sleepPolicy::NEVER}) {
+      in.secondsSinceSync = seconds;
+      EXPECT_TRUE(splashRule::due(in)) << seconds;
+    }
+  }
+}
+
+TEST(SplashRuleTest, WithoutAnAccountOnlyAClockThatNeedsSettingMakesItDue) {
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    Inputs in = board.in;
+    in.account = false;
+    EXPECT_EQ(splashRule::due(in), board.dueWithoutAccount);
+    in.secondsSinceSync = JUST_BEFORE;
+    EXPECT_EQ(splashRule::due(in), board.dueWithoutAccount && !board.measuresSleep);
+  }
+}
+
+TEST(SplashRuleTest, EachOtherConditionTurnsItOffOnEveryBoard) {
+  struct Row {
+    const char* name;
+    std::function<void(Inputs&)> change;
+    bool due;
+  };
   const Row rows[] = {
-      {"base", [](auto&) {}, true},
-      {"not a user wake", [](auto& in) { in.userWake = false; }, false},
-      {"X3 or another board", [](auto& in) { in.board = Board::Other; }, false},
-      {"board not sure", [](auto& in) { in.board = Board::Unsure; }, false},
-      {"setting off", [](auto& in) { in.keepClockSetting = false; }, false},
-      {"no saved Wi-Fi", [](auto& in) { in.savedWifi = false; }, false},
+      {"base", [](Inputs&) {}, true},
+      {"not a user wake", [](Inputs& in) { in.userWake = false; }, false},
+      {"Automatic Sync off", [](Inputs& in) { in.automaticSync = false; }, false},
+      {"no saved Wi-Fi", [](Inputs& in) { in.savedWifi = false; }, false},
       {"no saved Wi-Fi on USB",
-       [](auto& in) {
+       [](Inputs& in) {
          in.savedWifi = false;
          in.usbPower = true;
        },
        false},
-      {"battery 4%", [](auto& in) { in.battery = {true, 4}; }, false},
-      {"battery 5%", [](auto& in) { in.battery = {true, 5}; }, true},
+      {"battery 4%", [](Inputs& in) { in.battery = {true, 4}; }, false},
+      {"battery 5%", [](Inputs& in) { in.battery = {true, 5}; }, true},
       {"battery 4% on USB",
-       [](auto& in) {
+       [](Inputs& in) {
          in.battery = {true, 4};
          in.usbPower = true;
        },
        true},
-      {"battery unknown", [](auto& in) { in.battery = {false, 0}; }, true},
-      {"time trusted", [](auto& in) { in.time = State::Trusted; }, false},
-      {"time drifting", [](auto& in) { in.time = State::Drifting; }, true},
-      {"time estimated", [](auto& in) { in.time = State::Estimated; }, true},
-      {"time never synced", [](auto& in) { in.time = State::NeverSynced; }, true},
-      {"attempt 3 h - 1 s ago", [](auto& in) { in.secondsSinceAttempt = splashRule::INTERVAL_S - 1; }, false},
-      {"attempt exactly 3 h ago", [](auto& in) { in.secondsSinceAttempt = splashRule::INTERVAL_S; }, true},
-      {"attempt never", [](auto& in) { in.secondsSinceAttempt = sleepPolicy::NEVER; }, true},
+      {"battery unknown", [](Inputs& in) { in.battery = {false, 0}; }, true},
   };
-  for (const Row& row : rows) {
-    SCOPED_TRACE(row.name);
-    splashRule::Inputs in = base();
-    row.change(in);
-    EXPECT_EQ(splashRule::shows(in), row.shows);
-  }
-}
-
-TEST(SplashRuleTest, WithTheSettingOffNothingShowsWhateverElseSays) {
-  for (const bool userWake : {false, true}) {
-    for (const Board board : {Board::Unsure, Board::X4, Board::Other}) {
-      for (const State time : {State::Trusted, State::Drifting, State::Estimated, State::NeverSynced}) {
-        for (const uint32_t since : {0u, splashRule::INTERVAL_S, sleepPolicy::NEVER}) {
-          for (const bool usb : {false, true}) {
-            splashRule::Inputs in = base();
-            in.userWake = userWake;
-            in.board = board;
-            in.time = time;
-            in.secondsSinceAttempt = since;
-            in.usbPower = usb;
-            in.keepClockSetting = false;
-            EXPECT_FALSE(splashRule::shows(in));
-          }
-        }
-      }
+  for (const Board& board : BOARDS) {
+    for (const Row& row : rows) {
+      SCOPED_TRACE(std::string(board.name) + ", " + row.name);
+      Inputs in = board.in;
+      row.change(in);
+      EXPECT_EQ(splashRule::due(in), row.due);
     }
   }
 }
