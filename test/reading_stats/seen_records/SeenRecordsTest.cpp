@@ -74,6 +74,20 @@ TEST_F(SeenRecordsTest, MatchesOnlyTheRecordRemembered) {
   EXPECT_EQ(sr::match(DOC_B, first), Match::NONE);
 }
 
+TEST_F(SeenRecordsTest, HandledReturnsTheRecordOfTheBookAndNothingForAnotherOne) {
+  EXPECT_FALSE(sr::handled(DOC_A).has_value());
+  const Record first = sr::make(POSITION, 0.5f, TS);
+  ASSERT_TRUE(sr::remember(DOC_A, first));
+
+  const auto known = sr::handled(DOC_A);
+  ASSERT_TRUE(known.has_value());
+  EXPECT_EQ(known->timestamp, TS);
+  EXPECT_EQ(known->position, first.position);
+  EXPECT_EQ(known->percentage, first.percentage);
+  EXPECT_FALSE(sr::handled(DOC_B).has_value());
+  EXPECT_FALSE(sr::handled("not an id").has_value());
+}
+
 TEST_F(SeenRecordsTest, ZeroTimestampOnEitherSideLeavesThePositionToDecide) {
   EXPECT_TRUE(sr::same(sr::make(POSITION, 0.5f, 0), sr::make(POSITION, 0.5f, TS)));
   EXPECT_FALSE(sr::same(sr::make(POSITION, 0.5f, 0), sr::make(OTHER_POSITION, 0.5f, TS)));

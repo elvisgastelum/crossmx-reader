@@ -7,11 +7,13 @@ also downloads the stats (RST-44).
 | --- | --- | --- |
 | src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook and the handled server records (APC-15). |
 | src/sync/SyncEngine.cpp | 47 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
-| src/sync/SyncEngine.cpp | 96 | `push()` stores each accepted upload as the handled server record of its book (APC-15) and ends its kept question. |
-| src/sync/SyncEngine.cpp | 110 | Stores a server record whose page was taken over, or is already the local one, as handled (APC-15) and ends the question kept under its id. |
+| src/sync/SyncEngine.cpp | 103 | `push()` stores each accepted upload as the handled server record of its book (APC-15) and ends its kept question. |
+| src/sync/SyncEngine.cpp | 117 | Stores a server record whose page was taken over, or is already the local one, as handled (APC-15) and ends the question kept under its id. |
+| src/sync/SyncEngine.cpp | 87 | Notes when the server gave no answer for the other match method, so the fetch of a wake with no screen does not drop the record it kept from there (SV2-16). |
+| src/sync/SyncEngine.h | 34 | Declares the field for it (SV2-16). |
 | src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the book sync does with the server's record (APC-15). |
-| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the shared process. |
-| src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run` and `wakeSync::bookStep`: progress first, then `syncEngine::syncExtensions`, under one `SyncDeadline` when the run has a limit (APC-14). |
+| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the shared process; also `wakeSync::fetchStep` and `wakeSync::applyKept`, for a wake with no screen (SV2-16). |
+| src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run` and `wakeSync::bookStep`: progress first, then `syncEngine::syncExtensions`, under one `SyncDeadline` when the run has a limit (APC-14). Also implements `wakeSync::fetchStep` and `wakeSync::applyKept` (SV2-16). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 90 | Stores the server record whose page the manual sync applied as handled (APC-15). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 161 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
@@ -197,6 +199,35 @@ question never holds up the steps that follow. Nothing in the firmware calls it 
 
 Host tests: `test/reading_stats/wake_sync`.
 
+## Book step without a screen (SV2-16)
+
+A silent wake cannot find the page of a server position: that needs the book, the renderer and the framebuffer. So the
+work has two parts. Nothing in the firmware calls them yet.
+
+**Fetch.** `wakeSync::fetchStep` is the book step for that wake. It needs Wi-Fi and the path of the last open book. It
+sends the same progress GET as the book sync (two with Smart Sync, one per match method), and keeps the record in the
+pending-position file. It does not load the book: the document id comes from the file name or from raw bytes of the
+file. It uploads nothing and syncs no clippings, bookmarks or reading data. The answer to the GET is collected on the
+heap, so the step borrows no framebuffer, also on a C3.
+
+- Not kept: a record that was handled before, or that is older than the handled or the kept one (server times, when both
+  are known).
+- An older kept record is removed when the server has none, answers 0%, or its record was handled before. A failed
+  request leaves it. If only the request for the other match method fails, its kept record counts as that answer.
+- With records under both match methods, the higher percentage is kept.
+- After a change to another server, a kept record with a later time stays until a sync with a screen, or an answer of the
+  user, ends it. The first apply can then still move to it; Go back undoes that.
+- The caller must load `KOREADER_STORE` first. The limit and a stop are not checked between the two requests; each request
+  has at most 5 s, but a DNS lookup or a connect can take longer.
+- The step does not know whether the record is further than our page. A record behind it can be kept; the second part
+  removes it.
+
+**Apply.** `wakeSync::applyKept` decides at the next user wake, without Wi-Fi, with the rules of the next section: Smart
+Sync moves and stores Go back, Ask Every Time returns the question (or leaves it kept with `canAsk` off), and a record
+that is not further, was handled before or belongs to a book finished here is removed. Call it before the reader reads
+`progress.bin`, and draw the whole screen afterwards: it borrows the framebuffer. The record stays for the next time if
+the book or its saved page cannot be read, if there is no valid saved page, or if the pages cannot be compared.
+
 ## Continue from another device (APC-15)
 
 `wakeSync::decide` (`src/sync/WakeDecision.h`) picks one action for the server's record. The page comparison is
@@ -217,15 +248,15 @@ sync, that Smart Sync also looks for a record under the other document match met
 the last line says "Moved from 12.34% to 45.67%". The old position and both percentages go to the pending-position file
 (`pendingPosition::recordMove`) for Go back; "Continue from there" does the same. The page is saved first, then the old
 position, then the handled record. An older Go back of the book ends before that; if it cannot
-be removed, the page stays and the next sync tries again. When only the old position cannot be stored, the move stays and there is no Go back. The reader menu does not offer Go back yet
-(SV2-9); until then use Go to %.
+be removed, the page stays and the next sync tries again. When only the old position cannot be stored, the move stays and there is no Go back. The reader menu
+offers Go back ([reader.md](reader.md#go-back-sv2-9)).
 
 **Kept question.** With `canAsk` off the server's position goes to the same file (`pendingPosition::keepRemote`) and the
 record does not count as handled. A later sync removes it when the server is no longer further, when it moves the page,
 or when the question is answered; a sync without an answer from the server leaves it. So do `syncEngine::push()` and
 `rememberHandled()` (Sync On Sleep, the manual sync), but only for a record under the configured document id: a record
 applied from the other match method leaves the question. Whoever asks a kept question must therefore first check that
-`seenRecords::match` does not say `SAME`.
+`seenRecords::match` does not say `SAME`; `applyKept()` does.
 
 **Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue from there" and "Stay here".
 It takes input only after it is drawn and Confirm and Back were up for 150 ms, so a press made during the sync does

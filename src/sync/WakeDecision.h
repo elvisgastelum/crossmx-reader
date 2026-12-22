@@ -10,7 +10,8 @@
 #include "readingstats/sync/SeenRecords.h"
 
 // What the book sync does with the server's progress record. Sync Behavior changes only the case of a further server
-// record that this device has not handled yet: Smart Sync moves, Ask Every Time asks.
+// record that this device has not handled yet: Smart Sync moves, Ask Every Time asks. A wake with no screen first keeps
+// the record (keepFetched() in WakeSync.cpp, which also looks at its age); this decision then follows in applyKept().
 namespace wakeSync {
 
 enum class Action : uint8_t {
