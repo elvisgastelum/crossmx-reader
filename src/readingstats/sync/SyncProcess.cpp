@@ -7,6 +7,7 @@
 #include <WiFi.h>
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 
 #include "network/WifiPowerSaveGuard.h"
@@ -14,6 +15,7 @@
 #include "readingstats/power/ClockSyncRun.h"
 #include "readingstats/power/SilentSync.h"
 #include "readingstats/power/SplashRun.h"
+#include "readingstats/power/SyncAge.h"
 #include "readingstats/time/NetworkTime.h"
 #include "readingstats/time/StepLog.h"
 
@@ -47,6 +49,7 @@ class Run {
     if (joinTried) clockSyncRun::radioOff();
     // Network time that came in after the clock step gave up is still queued in RTC memory.
     if (online) stepLog::save();
+    if (synced()) syncAge::restart();
     LOG_INF(LOG_TAG, "Sync trigger %d outcome %d after %lu ms", static_cast<int>(context.trigger),
             static_cast<int>(report.outcome), static_cast<unsigned long>(elapsed()));
     return report;
@@ -158,6 +161,12 @@ class Run {
     // A stop during the last step counts too.
     stopRequested();
     set(id, result);
+  }
+
+  // Nothing is left for the next run, and something was done.
+  bool synced() const {
+    return report.outcome == Outcome::DONE && std::any_of(std::begin(report.steps), std::end(report.steps),
+                                                          [](const auto& step) { return step.status == Status::DONE; });
   }
 
   Outcome outcome() const {

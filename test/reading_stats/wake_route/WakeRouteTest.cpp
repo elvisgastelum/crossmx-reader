@@ -382,6 +382,27 @@ TEST_F(WakeRouteTest, PowerPressDuringATimerWakeBootsWithThePanel) {
   EXPECT_LT(indexOf(fake_hw::ops, "probe"), indexOf(fake_hw::ops, "spi"));
 }
 
+// setup() offers the splash only to a start that goes on and whose reason is the power button
+// (test/test_sleep_paths.py). A timer wake never is one: it sleeps again, unless power is pressed.
+TEST_F(WakeRouteTest, ATimerWakeNeverRoutesToTheSplash) {
+  const auto splashOffered = [](const bool boots) {
+    return boots && gpio.getWakeupReason() == HalGPIO::WakeupReason::PowerButton;
+  };
+  for (const bool usb : {false, true}) {
+    for (const uint32_t mv : {MV_20, MV_50}) {
+      fake_hw::usb = usb;
+      battery(mv);
+      EXPECT_FALSE(splashOffered(timerWake())) << usb << mv;
+      EXPECT_EQ(gpio.getWakeupReason(), HalGPIO::WakeupReason::Timer) << usb << mv;
+    }
+  }
+  fake_hw::usb = false;
+  battery(MV_50);
+  EXPECT_TRUE(splashOffered(start(ESP_RST_DEEPSLEEP, ESP_SLEEP_WAKEUP_GPIO)));
+  fake_hw::powerPressed = true;
+  EXPECT_TRUE(splashOffered(timerWake()));
+}
+
 TEST_F(WakeRouteTest, OtherWakeReasonsStayTheSame) {
   struct Case {
     int reset, cause;

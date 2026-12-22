@@ -15,6 +15,7 @@
 #include "SilentRestart.h"
 #include "activities/ActivityManager.h"
 #include "readingstats/power/SplashRun.h"
+#include "readingstats/time/ClockPolicy.h"
 #include "readingstats/ui/SleepStyleFull.h"
 #include "util/PowerButtonClickInput.h"
 
@@ -201,6 +202,8 @@ void SyncSplashActivity::leave() {
 }
 
 bool startSyncSplash(GfxRenderer& renderer, MappedInputManager& mappedInput, const bool userWake, const bool toBook) {
+  // An X3 has the same firmware, but the page must not end with a restart there.
+  if (clockPolicy::board() == sleepPolicy::Board::Other) return false;
   if (!splashRun::start(userWake)) return false;
   auto activity = makeUniqueNoThrow<SyncSplashActivity>(renderer, mappedInput, toBook);
   if (!activity) {

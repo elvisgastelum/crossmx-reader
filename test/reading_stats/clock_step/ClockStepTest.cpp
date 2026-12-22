@@ -21,6 +21,7 @@
 #include "TimeSource.h"
 #include "readingstats/held/HeldSessions.h"
 #include "readingstats/power/ClockSyncRun.h"
+#include "readingstats/power/SyncAge.h"
 #include "readingstats/sync/AutomaticSync.h"
 #include "readingstats/sync/ClockStep.h"
 #include "readingstats/time/StepLog.h"
@@ -305,7 +306,9 @@ TEST_F(ClockStepTest, TheSessionLogAndTheCounterIdKeepTheirBytes) {
   fake::add("/.crosspoint/reading_stats_upload.bin", "RSU1counter-id-bytes");
   const auto snapshot = [] {
     std::vector<std::pair<std::string, std::string>> all;
-    for (const auto& file : fake::files) all.emplace_back(file.first, fake::contents(file.first));
+    for (const auto& file : fake::files) {
+      if (file.first != syncAge::PATH) all.emplace_back(file.first, fake::contents(file.first));
+    }
     return all;
   };
   const auto before = snapshot();

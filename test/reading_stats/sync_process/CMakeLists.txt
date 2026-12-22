@@ -11,6 +11,7 @@ rs_add_test(SyncProcessTest
 rs_add_test(StatsStepsTest
   SOURCES StatsStepsTest.cpp
           ${REPO_ROOT}/src/readingstats/sync/SyncProcess.cpp
+          ${REPO_ROOT}/src/readingstats/power/SyncAge.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsSteps.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsPull.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsParsers.cpp

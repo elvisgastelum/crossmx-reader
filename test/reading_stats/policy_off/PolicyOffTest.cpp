@@ -30,9 +30,11 @@
 #include "readingstats/power/ClockSyncRun.h"
 #include "readingstats/power/SilentSync.h"
 #include "readingstats/power/SleepPolicy.h"
-#include "readingstats/power/SplashRule.h"
 #include "readingstats/power/SplashRun.h"
+#include "readingstats/power/SyncAge.h"
 #include "readingstats/power/WakeRoute.h"
+#include "readingstats/sync/AutomaticSync.h"
+#include "readingstats/sync/ClockStep.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/StepLog.h"
@@ -41,7 +43,12 @@
 
 namespace {
 int syncRuns = 0;
+bool automaticSyncOn = false;
 }  // namespace
+
+// The setting and the clock step have their own tests (clock_step/).
+bool automaticSync::allowsWifi(syncProcess::Trigger) { return automaticSyncOn; }
+bool clockStep::chipTimeSet() { return false; }
 
 // The clock sync has its own test (silent_sync/, wake_splash/). Here it only must not be asked.
 clockSyncRun::Result clockSyncRun::run(const Options&) {
@@ -166,7 +173,7 @@ class PolicyOffNow : public ::testing::Test {
     fake_store::saved.clear();
     fake_store::loads = 0;
     silentSync::detail::rtc = silentSync::Record{};
-    splashRun::detail::rtc = splashRun::Record{};
+    automaticSyncOn = false;
     syncRuns = 0;
     fake::keepsClock = false;
     SETTINGS = CrossPointSettings{};
@@ -395,75 +402,22 @@ TEST_F(PolicyOffNow, TheClockLogAndTheCorrectionFileAreNeverUsed) {
   EXPECT_GT(fake::mutations, 0);
 }
 
-// The pure rule. TheSplashRunDoesNothing checks the guard the device runs first.
-TEST_F(PolicyOffNow, TheSplashNeverShows) {
-  using timeState::State;
-  size_t combinations = 0;
-  for (const bool userWake : {false, true}) {
-    for (const auto board : {sleepPolicy::Board::Unsure, sleepPolicy::Board::X4, sleepPolicy::Board::Other}) {
-      for (const State time : {State::Trusted, State::Estimated, State::NeverSynced}) {
-        for (const uint32_t seconds : {0u, splashRule::INTERVAL_S - 1, splashRule::INTERVAL_S, sleepPolicy::NEVER}) {
-          for (const bool wifi : {false, true}) {
-            for (const uint8_t percent : {0, 4, 5, 20, 100}) {
-              for (const bool usb : {false, true}) {
-                splashRule::Inputs in;
-                in.userWake = userWake;
-                in.keepClockSetting = false;
-                in.board = board;
-                in.time = time;
-                in.secondsSinceAttempt = seconds;
-                in.savedWifi = wifi;
-                in.battery = {true, percent};
-                in.usbPower = usb;
-                ++combinations;
-                if (splashRule::shows(in)) {
-                  ADD_FAILURE() << "shows: wake " << userWake << " board " << static_cast<int>(board) << " time "
-                                << static_cast<int>(time) << " seconds " << seconds << " wifi " << wifi << " battery "
-                                << static_cast<int>(percent) << " usb " << usb;
-                  return;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-  EXPECT_GT(combinations, 1000u);
-  // With the setting on the rule shows for one of them, so the loop above is not empty.
-  splashRule::Inputs in;
-  in.userWake = true;
-  in.keepClockSetting = true;
-  in.board = sleepPolicy::Board::X4;
-  in.time = State::Estimated;
-  in.savedWifi = true;
-  in.battery = {true, 100};
-  EXPECT_TRUE(splashRule::shows(in));
-}
-
-TEST_F(PolicyOffNow, TheSplashRunDoesNothing) {
+// Without the kept clock the X4 cannot tell how long it slept, so Automatic Sync alone decides.
+TEST_F(PolicyOffNow, TheSplashFollowsAutomaticSyncAndNotesNoSyncTime) {
   estimatedTime();
   saveNetwork();
   fake_adc::feed({FULL});
-  ASSERT_EQ(timeState::now().state, timeState::State::Estimated);
+  automaticSyncOn = false;
   EXPECT_FALSE(splashRun::start(/*userWake=*/true));
   EXPECT_EQ(fake::files.count(splashRun::MARKER_PATH), 0u) << "no marker file";
-  EXPECT_EQ(splashRun::detail::rtc.magic, 0u) << "no attempt noted";
   expectQuiet();
 
-  // A marker left by an earlier run stays where it is and is not reported as a crash.
-  fake::add(splashRun::MARKER_PATH, "\x01");
-  EXPECT_FALSE(splashRun::takeMarker());
-  EXPECT_EQ(fake::contents(splashRun::MARKER_PATH), "\x01");
-
-  // The same inputs with the setting on do start the page and see the marker, so the cases above are real.
-  fake::keepsClock = true;
-  EXPECT_TRUE(splashRun::start(/*userWake=*/true));
-  EXPECT_EQ(fake::files.count(splashRun::MARKER_PATH), 1u);
-  EXPECT_GT(fake_adc::reads, 0);
-  splashRun::ended();
-  fake::add(splashRun::MARKER_PATH, "\x01");
-  EXPECT_TRUE(splashRun::takeMarker());
-  EXPECT_EQ(fake::files.count(splashRun::MARKER_PATH), 0u);
+  automaticSyncOn = true;
+  for (int wake = 0; wake < 2; ++wake) {
+    EXPECT_TRUE(splashRun::start(/*userWake=*/true)) << "due at every wake";
+    EXPECT_EQ(fake::files.count(syncAge::PATH), 0u);
+    EXPECT_TRUE(splashRun::takeMarker());
+    EXPECT_FALSE(splashRun::takeMarker());
+  }
   EXPECT_EQ(syncRuns, 0) << "starting the page does not sync; the page does";
 }

@@ -63,6 +63,7 @@
 #include "readingstats/power/ClockLog.h"
 #include "readingstats/power/ClockSleep.h"
 #include "readingstats/power/SilentSync.h"
+#include "readingstats/power/SplashRun.h"
 #include "readingstats/power/WakeRoute.h"
 #include "readingstats/session/SessionEvent.h"
 #include "readingstats/sync/SleepSync.h"
@@ -71,11 +72,8 @@
 #include "readingstats/time/DeviceTime.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
-#include "sync/ReadingSessionLog.h"
-#if FREEINK_DEVICE_X4
-#include "readingstats/power/SplashRun.h"
 #include "readingstats/ui/SyncSplashActivity.h"
-#endif
+#include "sync/ReadingSessionLog.h"
 #endif
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
@@ -983,7 +981,7 @@ void setup() {
   const bool wakeToHome = APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
                           (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
                           APP_STATE.readerActivityLoadCount > 0;
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   // The last "Syncing device" page ended in a crash or a reset: open the wake target, without the page or the crash
   // screen (crash_report.txt is written).
   const bool splashDied = splashRun::takeMarker();
@@ -1012,7 +1010,7 @@ void setup() {
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   } else if (!splashDied && readingstats::startSyncSplash(renderer, mappedInputManager, isSleepWake, !wakeToHome)) {
     // The page opens the target chosen here after its sync, through a silent restart.
 #endif

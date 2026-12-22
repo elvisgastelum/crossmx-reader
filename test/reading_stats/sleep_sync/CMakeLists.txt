@@ -27,6 +27,7 @@ rs_add_test(SleepSyncTest
           ${REPO_ROOT}/src/readingstats/StatsCache.cpp
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
           ${REPO_ROOT}/src/readingstats/power/ClockSyncRun.cpp
+          ${REPO_ROOT}/src/readingstats/power/SyncAge.cpp
           ${REPO_ROOT}/src/network/WifiJoin.cpp
           ${REPO_ROOT}/src/readingstats/dating/Dating.cpp
           ${REPO_ROOT}/src/readingstats/time/NetworkTime.cpp
