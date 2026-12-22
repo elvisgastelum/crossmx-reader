@@ -46,7 +46,8 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   DocumentMatchMethod matchMethod = DocumentMatchMethod::FILENAME;  // Default to filename for compatibility
   bool sendMetadata = true;                                         // Send document metadata with progress sync
   bool syncClippings = false;                                       // Opt-in crosspoint-sync extension
-  bool syncOnSleep = false;                                         // Sync the open book when the device sleeps
+  bool syncOnSleep;  // Automatic Sync: on sleep and on wake. New installs: on for the X4 only
+  bool autoSyncSet;  // This file had its one-time switch-on of the X4; kept by every board
   KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::SMART;
   KOReaderServerType serverType = KOReaderServerType::CROSSPOINT;
 
@@ -54,8 +55,8 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   // name marks an unused slot.
   std::array<HttpHeader, KOREADER_MAX_CUSTOM_HEADERS> customHeaders;
 
-  // Private constructor for singleton
-  KOReaderCredentialStore() = default;
+  // Private constructor for singleton. It asks for the board: first use after gpio.begin().
+  KOReaderCredentialStore();
   ~KOReaderCredentialStore() = default;
 
   friend class PersistableStore<KOReaderCredentialStore>;
@@ -106,6 +107,7 @@ class KOReaderCredentialStore : public PersistableStore<KOReaderCredentialStore>
   bool getSyncClippings() const { return syncClippings; }
 
   void setSyncOnSleep(bool enabled) { syncOnSleep = enabled; }
+  // The saved choice only after loadFromFile() returned true. Otherwise an X4 answers on, also when a file exists.
   bool getSyncOnSleep() const { return syncOnSleep; }
 
   // Sync behavior

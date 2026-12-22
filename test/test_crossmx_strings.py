@@ -219,6 +219,7 @@ BASELINE_SYNC_KEYS = set("""
     cfgVersion headers matchMethod password_obf sendMetadata serverType serverUrl syncBehavior syncClippings
     syncOnSleep username
 """.split())
+NEW_SYNC_KEYS = {"autoSyncSet"}  # the one-time switch-on of Automatic Sync on the X4
 BASELINE_STORES = set("""
     CrossPointSettings CrossPointState KOReaderCredentialStore LcpPassphraseStore OpdsServerStore OpdsTokenStore
     RecentBooksStore WifiCredentialStore
@@ -427,7 +428,7 @@ class NewSettingTest(unittest.TestCase):
 
     def test_sync_keys_match_baseline_and_keep_sync_behavior(self):
         current = to_json_keys(read("lib/KOReaderSync/KOReaderCredentialStore.cpp"))
-        self.assertEqual(set(current), BASELINE_SYNC_KEYS)
+        self.assertEqual(set(current), BASELINE_SYNC_KEYS | NEW_SYNC_KEYS)
         self.assertIn("syncBehavior", BASELINE_SYNC_KEYS)
 
     def test_persistable_stores_match_baseline(self):
