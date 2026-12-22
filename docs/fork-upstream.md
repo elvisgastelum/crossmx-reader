@@ -222,9 +222,10 @@ images; each takes a few minutes.
 
 ## Fork fixes to upstream code
 
-A few fixes and small additions change upstream code in place, with no crossmx flag and no hook,
-because the code lives in `lib/` and cannot see the fork flag. They are never
-sent upstream. `scripts/check_crossmx_hooks.sh` still passes; the fix adds no
+A few fixes, small additions and the CrossMX logo and name change upstream code
+in place, with no crossmx flag and no hook: code in `lib/` cannot see the fork
+flag, and every fork build shows the CrossMX logo and name. These changes are
+never sent upstream. `scripts/check_crossmx_hooks.sh` still passes; they add no
 hook.
 
 | Fix | Where | Effect |
@@ -242,6 +243,7 @@ hook.
 | Remote position mapping moved | `src/sync/RemotePosition.cpp`, `src/activities/reader/KOReaderSyncActivity.cpp` | The mapping of a remote position to a page moved out of the activity into one function; the activity calls it. |
 | Sync-wide request time limit | `lib/KOReaderSync/SyncDeadline.h`, `src/sync/SyncRequest.cpp` | `SyncDeadline::send` caps one sync run. Without a deadline a request behaves as upstream. |
 | One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
+| CrossMX logo and name | `src/activities/boot_sleep/BootActivity.cpp`, `src/activities/boot_sleep/SleepActivity.cpp`, `scripts/generate_userguide_epub.py`, `USER_GUIDE.md` | The boot screen, the default sleep screen and the user guide cover show the CrossMX logo and name. Flag-off builds show them too. |
 
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
 The pinned framework returns `COMPLETED` once and then sets the status back to
@@ -256,6 +258,22 @@ line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
 
 Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
 `COMPLETED` once and then `RESET`.
+
+### CrossMX logo bitmap
+
+`src/images/CrossmxLogo120.h` is built from `src/images/crossmx-logo.svg`;
+`src/images/CrossmxLogo120.png` is the same picture for the user guide cover.
+The upstream `Logo120.h`, `Logo120.png` and `logo.svg` stay as they are, unused
+by the firmware. To rebuild after a change to the drawing, install resvg-py
+0.5.0 and Pillow 13.0.0 in a throwaway Python environment outside the
+repository, then:
+
+1. Render the SVG at 120 x 120, flatten it on white, and make a pixel black
+   when the drawing covers 50 percent or more of it (grey below 128). Save it as
+   the 1-bit `CrossmxLogo120.png`.
+2. Turn that image 90 degrees counter-clockwise.
+3. Write its 1800 bytes (most significant bit first, 0 = black) as the
+   `CrossmxLogo120` array.
 
 ### `trustedtime::init()` option
 

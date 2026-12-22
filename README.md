@@ -1,3 +1,5 @@
+![CrossMX Reader banner](docs/images/crossmx-banner.svg)
+
 # CrossMX Reader
 
 A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). It adds a few features I want on my own Xteink devices. It is meant to stay in sync with upstream CrossPoint: upstream changes are pulled in regularly, and fork changes are kept small and easy to merge.
@@ -14,7 +16,7 @@ A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/cros
 
 All rows show on every board. The X4 has no clock chip: its day figures are dated by Wi-Fi time or by a time set by hand on the Clock screen, and are marked "Estimated" until a Wi-Fi sync.
 
-Reading statistics sit behind the build flag `CROSSMX_READING_STATS` ([src/readingstats/README.md](src/readingstats/README.md)). Updates from this fork sit behind `CROSSMX_FORK_OTA` ([docs/fork-upstream.md](docs/fork-upstream.md#updates-on-the-device)). Builds with both flags off behave like upstream.
+Reading statistics sit behind the build flag `CROSSMX_READING_STATS` ([src/readingstats/README.md](src/readingstats/README.md)). Updates from this fork sit behind `CROSSMX_FORK_OTA` ([docs/fork-upstream.md](docs/fork-upstream.md#updates-on-the-device)). Builds with both flags off behave like upstream, apart from the logo and name.
 
 ## Branches
 
