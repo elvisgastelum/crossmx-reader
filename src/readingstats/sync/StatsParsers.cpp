@@ -114,6 +114,20 @@ void copyText(char* out, const size_t size, const JsonVariantConst value) {
   out[length] = '\0';
 }
 
+// copyText for book metadata a reader sees: a cut text ends with "…".
+template <size_t N>
+void copyMetadata(char (&out)[N], const JsonVariantConst value) {
+  constexpr char ELLIPSIS[] = "\xE2\x80\xA6";
+  static_assert(N > sizeof(ELLIPSIS));
+  const char* text = value.as<const char*>();
+  if (!text || strnlen(text, N) < N) {
+    copyText(out, N, value);
+    return;
+  }
+  copyText(out, N - (sizeof(ELLIPSIS) - 1), value);
+  strcat(out, ELLIPSIS);
+}
+
 bool isDocumentChar(const char c) {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
 }
@@ -495,6 +509,8 @@ Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBook
   JsonObject item = filter["items"].add<JsonObject>();
   item["device_id"] = true;
   item["document"] = true;
+  item["title"] = true;
+  item["author"] = true;
   JsonObject stats = item["stats"].to<JsonObject>();
   for (const char* key : {"sessions", "seconds", "pages"}) stats[key] = true;
   std::string path =
@@ -527,6 +543,8 @@ Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBook
     DeviceBook& book = out.books[out.count++];
     memset(&book, 0, sizeof(book));
     strcpy(book.document, document);
+    copyMetadata(book.title, entry["title"]);
+    copyMetadata(book.author, entry["author"]);
     book.sessions = count(in["sessions"]);
     book.seconds = count(in["seconds"]);
     book.pages = count(in["pages"]);

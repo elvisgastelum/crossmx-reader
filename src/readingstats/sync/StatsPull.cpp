@@ -50,7 +50,7 @@ static_assert(sizeof(Overview) == 100, "Overview layout changed: bump StatsPull:
 static_assert(sizeof(Activity) == 3084, "Activity layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(BookActivity) == 1388, "BookActivity layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(DeviceStats) == 472, "DeviceStats layout changed: bump StatsPull::VERSION");
-static_assert(sizeof(DeviceBooks) == 2596, "DeviceBooks layout changed: bump StatsPull::VERSION");
+static_assert(sizeof(DeviceBooks) == 5924, "DeviceBooks layout changed: bump StatsPull::VERSION");
 
 constexpr size_t MAX_ACCOUNT = 512;
 constexpr size_t SECTIONS = 3;  // SUMMARY, OVERVIEW, ACTIVITY
@@ -176,7 +176,11 @@ bool valid(const DeviceBooks& d) {
     return false;
   }
   for (size_t i = 0; i < d.count; i++) {
-    if (!terminated(d.books[i].document, sizeof(d.books[i].document))) return false;
+    const statsParsers::DeviceBook& b = d.books[i];
+    if (!terminated(b.document, sizeof(b.document)) || !terminated(b.title, sizeof(b.title)) ||
+        !terminated(b.author, sizeof(b.author))) {
+      return false;
+    }
   }
   return true;
 }
@@ -701,7 +705,7 @@ void fetchDevices(StatsSyncClient& client, Writer& writer, const uint32_t now, c
 }
 
 // One device's book rows being fetched, with the two page cursors: one heap block for the step
-// (about 2.9 KB) instead of 258 bytes more on the task stack.
+// (about 6 KB) instead of 258 bytes more on the task stack.
 struct BookRows {
   DeviceBooks rows;
   char cursor[statsParsers::CURSOR_SIZE];  // sent with the page being fetched

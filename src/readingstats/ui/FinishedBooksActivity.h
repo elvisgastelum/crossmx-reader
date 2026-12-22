@@ -25,7 +25,7 @@ class FinishedBooksActivity final : public UiListActivity {
   // Rows are built once in onEnter, in one block sized to the finished-book
   // count (at most finished::kMaxRows x 136 bytes; fewer of the newest when that
   // block does not fit), and freed with the activity. The server books (about
-  // 3.4 KB) are held only while the rows are built. The row provider only
+  // 6.5 KB) are held only while the rows are built. The row provider only
   // hands out pointers into them, so a repaint never allocates.
   std::unique_ptr<readingstats::finished::ListRow[]> rows;
   size_t rowCount = 0;

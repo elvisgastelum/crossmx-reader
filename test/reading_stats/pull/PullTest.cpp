@@ -21,6 +21,7 @@
 #include "StatsPull.h"
 #include "StatsSyncClient.h"
 #include "StatsUploader.h"
+#include "UploadState.h"
 #include "sync/SyncRequest.h"
 
 namespace {
@@ -711,6 +712,94 @@ TEST_F(StatsPullTest, OldVersionTwoCacheReadsAsNoCache) {
   auto rows = std::make_unique<statsParsers::DeviceBooks>();
   EXPECT_FALSE(StatsPull::readDeviceBooks(0, *rows));
   EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+}
+
+TEST_F(StatsPullTest, VersionThreeCacheIsIgnoredAndRebuilt) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001"}, {DOC_A, DOC_B});
+  // The file as version 3 wrote it: DEVICE_BOOKS payloads of 2,596 bytes, 80 a row, without texts.
+  constexpr size_t OLD_ROWS = 2596;
+  const std::string bytes = fake::contents(StatsPull::PATH);
+  const auto u16 = [&bytes](const size_t p) {
+    return static_cast<size_t>(static_cast<uint8_t>(bytes[p]) | static_cast<uint8_t>(bytes[p + 1]) << 8);
+  };
+  size_t at = StatsPull::HEADER_SIZE + u16(4);
+  std::string old = bytes.substr(0, at);
+  old[0] = 3;
+  bool rowsFound = false;
+  while (at < bytes.size()) {
+    size_t size = 0;
+    switch (static_cast<StatsPull::Kind>(bytes[at])) {
+      case StatsPull::Kind::SUMMARY:
+        size = sizeof(statsParsers::Summary);
+        break;
+      case StatsPull::Kind::OVERVIEW:
+        size = sizeof(statsParsers::Overview);
+        break;
+      case StatsPull::Kind::ACTIVITY:
+        size = sizeof(statsParsers::Activity);
+        break;
+      case StatsPull::Kind::BOOK_ACTIVITY:
+        size = sizeof(statsParsers::BookActivity);
+        break;
+      case StatsPull::Kind::STATE:
+        size = StatsPull::STATE_SIZE;
+        break;
+      case StatsPull::Kind::DEVICE:
+        size = sizeof(statsParsers::DeviceStats);
+        break;
+      case StatsPull::Kind::DEVICE_BOOKS:
+        size = sizeof(statsParsers::DeviceBooks);
+        break;
+    }
+    ASSERT_GT(size, 0u);
+    std::string payload = bytes.substr(at + StatsPull::RECORD_HEADER_SIZE, size);
+    std::string header = bytes.substr(at, StatsPull::RECORD_HEADER_SIZE);
+    if (static_cast<StatsPull::Kind>(bytes[at]) == StatsPull::Kind::DEVICE_BOOKS) {
+      rowsFound = true;
+      payload.resize(OLD_ROWS);
+      uint32_t hash = 2166136261u;
+      for (const char c : payload) hash = (hash ^ static_cast<uint8_t>(c)) * 16777619u;
+      for (int i = 0; i < 4; i++) header[8 + i] = static_cast<char>(hash >> (8 * i));
+    }
+    old += header + payload;
+    at += StatsPull::RECORD_HEADER_SIZE + size;
+  }
+  ASSERT_TRUE(rowsFound);
+  fake::add(StatsPull::PATH, old);
+
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  EXPECT_FALSE(StatsPull::readDeviceBooks(0, *rows));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+
+  replyThroughDevices({"DEV00001"}, false);
+  replyBookRows({"DEV00001"}, {DOC_A, DOC_B});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fake::contents(StatsPull::PATH), bytes);
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
+  EXPECT_STREQ(rows->books[0].title, "T");
+}
+
+TEST_F(StatsPullTest, FetchedBookRowsLeaveTheLogAndCounterIdAlone) {
+  writeLog();
+  fullRefresh();
+  const std::string log = fake::contents(LOG);
+  const std::string upload = fake::contents(UploadState::PATH);
+  ASSERT_FALSE(upload.empty());
+  replyThroughDevices({"DEV00001"}, false);
+  replyBookRows({"DEV00001"}, {DOC_A, docId(7)});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
+  EXPECT_STREQ(rows->books[1].title, "T");
+  EXPECT_EQ(fake::contents(LOG), log);
+  EXPECT_EQ(fake::contents(UploadState::PATH), upload);  // holds counter_id
 }
 
 TEST_F(StatsPullTest, OtherAccountReadsAsNoCache) {

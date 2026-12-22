@@ -29,9 +29,9 @@ constexpr uint16_t kChartHeight = 130;
 // Merges the book at bookIndex with the server cache. Returns nullptr, or the error state.
 // localSessions: this reader's own sessions, 0 for a book only the server knows. days: the server's
 // per-book days of a local book, when cached.
-// Heap: for a local book, the 3 KB Activity freed, the Summary + DeviceBooks block (about 3.4 KB)
+// Heap: for a local book, the 3 KB Activity freed, the Summary + DeviceBooks block (about 6.5 KB)
 // freed, then one 1.4 KB BookActivity the caller holds until the chart is built; for a SERVER_ROW
-// book, the 3.2 KB ServerBooks while loadServerBooks' blocks are allocated.
+// book, the 6.5 KB ServerBooks while loadServerBooks' blocks are allocated.
 const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, uint32_t& localSessions,
                      std::unique_ptr<statsParsers::BookActivity>& days) {
   localSessions = 0;
@@ -86,7 +86,9 @@ void BookStatsActivity::onEnter() {
   } else {
     const bool known = readingstats::datesKnown(state);
     StatsMerge::buildBookStats(book, known, content);
-    bookStats::buildHead(book.book, book.finished, findAuthor(book.book), head);
+    const char* author = findAuthor(book.book);
+    if (author[0] == '\0') author = book.author;
+    bookStats::buildHead(book.book, book.finished, author, head);
     bookStats::buildChart(book.book, localSessions, days.get(), content, known, chart);
   }
   days.reset();

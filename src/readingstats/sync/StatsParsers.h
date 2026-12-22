@@ -14,7 +14,7 @@
 // fields into a fixed-size struct the caller owns. The parsed JSON lives on the heap only inside
 // the call and takes about the endpoint's *_MAX_HEAP at most (plus a small header per block):
 // past it the parse fails. Activity is about 3 KB and BookActivity about 1.4 KB, too big for a
-// small task stack; DeviceStats is about 0.5 KB and DeviceBooks about 2.6 KB.
+// small task stack; DeviceStats is about 0.5 KB and DeviceBooks about 5.8 KB.
 //
 // Outcomes are the client's. A 200 whose body lacks a required field, or has it with the wrong
 // type, returns TRANSIENT like any other unusable answer: the caller keeps its data and retries.
@@ -52,6 +52,10 @@ constexpr size_t DEVICE_ID_SIZE = 33;
 constexpr size_t DEVICE_NAME_SIZE = 32;
 // docs/API.md "Document identity": up to 64 chars of [A-Za-z0-9._-].
 constexpr size_t DOCUMENT_SIZE = 65;
+// Title and author bytes kept per book row, with the terminator: 107 bytes a row, 3.3 KB in a full
+// DeviceBooks. A longer text is cut at a UTF-8 character boundary and ends with "…".
+constexpr size_t BOOK_TITLE_SIZE = 64;
+constexpr size_t BOOK_AUTHOR_SIZE = 43;
 constexpr size_t MAX_DEVICES = 8;
 constexpr size_t MAX_ACTIVITY_BOOKS = 32;
 constexpr size_t MAX_BOOK_DAYS = 64;
@@ -68,7 +72,9 @@ constexpr size_t MAX_DEVICE_BOOKS = MAX_ACTIVITY_BOOKS;
 // a day; since= does not trim it), which the filter drops. A page fits DEVICE_BOOKS_MAX_BODY while
 // its books average up to about 100 reading days on that device; past that the page is TRANSIENT
 // and the device's old rows stay. Fewer items a page would mean more GETs on every Refresh.
-// The kept fields take a few hundred bytes of heap per item.
+// The kept fields take a few hundred bytes of heap per item, plus the whole title and author before
+// they are cut: up to 512 characters each on the server. A page whose texts average about 1.7 KB an
+// item, possible only in non-ASCII scripts, passes DEVICE_BOOKS_MAX_HEAP and is TRANSIENT too.
 constexpr uint8_t DEVICE_BOOKS_PAGE = 8;
 // The opaque next cursor of /stats/books ("<document>:<device id>" today), with its terminator.
 // A longer one cannot be sent back: the fetch returns TRANSIENT.
@@ -182,12 +188,14 @@ struct DeviceStats {
 // One other device's row of a book, from GET /api/v1/stats/books?device_id=.
 struct DeviceBook {
   char document[DOCUMENT_SIZE];  // the hash the device uploaded the row with
+  char title[BOOK_TITLE_SIZE];   // the server's metadata; empty when it has none
+  char author[BOOK_AUTHOR_SIZE];
   uint32_t sessions;
   uint32_t seconds;
   uint32_t pages;
 };
 
-// Every book row of one other device, filled page by page. About 2.6 KB: allocate it.
+// Every book row of one other device, filled page by page. About 5.8 KB: allocate it.
 struct DeviceBooks {
   char deviceId[DEVICE_ID_SIZE];
   uint8_t count;  // rows kept, in the server's order (by document)
@@ -214,8 +222,8 @@ StatsSyncClient::Outcome fetchDeviceStats(StatsSyncClient& client, const char* d
 // One page of GET /api/v1/stats/books?device_id=&limit=DEVICE_BOOKS_PAGE[&cursor=]. cursor: the
 // previous page's next, or "" for the first page; sent percent-encoded. Required: an items array
 // whose every item has a document and a stats object with sessions and seconds. Items without
-// out.deviceId as device_id are skipped. stats.daily is not read. Appends each item to out, which
-// the caller cleared and named (deviceId): a document out already holds (either case) is skipped,
+// out.deviceId as device_id are skipped. title and author may be null or absent. stats.daily is not read. Appends each
+// item to out, which the caller cleared and named (deviceId): a document out already holds (either case) is skipped,
 // and an item past MAX_DEVICE_BOOKS sets out.cut. next receives the answer's next cursor, or ""
 // when it is null or absent (the last page).
 // Unlike the other fetches, out is not cleared on a failure: the caller drops the whole fill. An
