@@ -6,13 +6,14 @@
 #include <cstdint>
 
 #include "StatsParsers.h"
+#include "StatsSyncClient.h"
 
 class SyncRequest;
 
 // The stats refresh, and the SD cache of what it fetched from CrossPoint Sync. The All
 // Devices Sync button and a manual CrossPoint Sync (StatsNetSession::afterSessions under
-// a ManualSyncScope) run it. refresh() is the only code that sends the stats GETs: they
-// never run on sleep sync or in the background. StatsNetSession wraps it with Wi-Fi and the
+// a ManualSyncScope) run refresh(); the shared sync process runs its two halves as steps
+// (StatsSteps.h). StatsNetSession wraps refresh() with Wi-Fi and the
 // framebuffer loan; screens call that, then read the cache with the functions below,
 // which work offline.
 //
@@ -134,6 +135,18 @@ State precheck();
 // summary GET to the end of the device-book GETs, and one block of the device book rows
 // (about 2.6 KB plus two page cursors, under 3 KB) during those GETs.
 State refresh(SyncRequest& sync);
+
+// The probe of refresh() alone: precheck()'s states, FAILED when sync is not ready, else what the
+// server answered: OK, UNSUPPORTED, SIGN_IN_FAILED or FAILED. Records nothing.
+State probe(SyncRequest& sync);
+
+// True once the caller's time limit or stop keeps further requests from being sent.
+using CutFn = bool (*)();
+
+// refresh() without its two uploads, for a caller that ran them. offer: what probe() answered
+// earlier in the same run, so it is not asked again; with NEVER_SYNCED or FAILED it is asked here.
+// When cut (may be null) ended it before any answer, the cache keeps the state it had.
+State download(SyncRequest& sync, StatsSyncClient::Mode mode, State offer, CutFn cut);
 
 // Header and STATE record. False when there is no valid cache for the configured account.
 bool loadInfo(Info& out);

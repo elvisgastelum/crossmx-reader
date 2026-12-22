@@ -57,6 +57,9 @@ class StatsSyncClient {
   // acknowledges counter ids, as docs/API.md requires; response then holds "until".
   Outcome put(Endpoint endpoint, const std::string& path, size_t length, JsonDocument& response);
 
+  // The Unsupported bits of the endpoints this client answers without a request.
+  uint8_t skipped() const { return mode == Mode::SLEEP ? marks : 0; }
+
  private:
   bool skip(Endpoint endpoint, Outcome& outcome) const;
   Outcome finish(Endpoint endpoint, int status, bool acknowledged);
