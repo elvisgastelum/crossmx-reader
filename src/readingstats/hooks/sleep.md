@@ -134,7 +134,7 @@ Host tests: `test/reading_stats/silent_sync`, `test/reading_stats/wake_route`.
 
 ## "Syncing device" page at wake (APC-13)
 
-When the last sync is 3 hours old or more, a wake shows a short page that syncs, and then the book or Home opens by
+When the last sync is 3 hours old or more, a wake shows a short page, titled "Catching up", that syncs, and then the book or Home opens by
 itself. There is no Skip button, but a power press ends the sync.
 
 `power/SplashRule.h` decides, with the same rule for every board (SV2-18). The page is due only when every line is
@@ -208,8 +208,10 @@ the main loop runs again only ends the sync, also when a click means sleep.
   step, a tick is done. The statistics have two steps, before and after the book: their square is empty again while the
   book syncs. A failed step gets an empty square. A clock chip that holds the time gets a tick.
 - The book line is hidden when there is no book to sync, the statistics line when `statsSteps::lineHidden()` says so.
-- The page is drawn when it opens, at each end of a step, and for the result, which stands for the end of the last step.
-  Steps that end together with the run (no network, the 20 s limit, a power press) are not drawn one by one.
+- The page is drawn when it opens, when the next step starts after one that ended, and for the result, which stands for
+  the end of the last step. Nothing is drawn when no mark or line changed, such as for a skipped step without a line, or
+  for steps that fail one after the other without a network.
+- After each drawing the font cache is freed: the requests need the heap.
 
 The result:
 
@@ -223,7 +225,8 @@ The result:
 A wake to Home opens no book: its footer is empty, or "Wi-Fi not connected" (`STR_CLOCK_SYNC_NO_WIFI`). After a power
 press nothing more is drawn, except a move.
 
-The question: "You read further", with "Continue at 44%" and "Stay at 38%". Under the first stands when the other
+The question: "You read further", with "Continue at 44%" and "Stay at 38%", or with two decimals when both round to the
+same percent. Under the first stands when the other
 position was saved: "Last read yesterday, 22:14", or the date for an older day and while the time is not known for sure.
 Without a time from the server there is no such line. Back and a tap outside the box mean "Stay".
 

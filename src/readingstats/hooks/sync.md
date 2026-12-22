@@ -281,7 +281,7 @@ applied from the other match method leaves the question. Whoever asks a kept que
 `seenRecords::match` does not say `SAME`; `applyKept()` does.
 
 **Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue at 44%" and "Stay at 38%"
-(`ui/AskBox`). It takes input only after it is drawn and nothing was held for 150 ms, neither a button except power nor
+(`ui/AskBox`). It takes input only after it is drawn and nothing was held for 150 ms, neither a button nor
 a finger on the screen, so a press made during the sync does not answer it. Back is "Stay". So is no answer: the
 question stays until auto-sleep, and `prepareForSleep()` then stores the record as handled. "Stay" uploads nothing, and
 the next wake still opens the book. A power press during the sync opens the book without the question; a question that

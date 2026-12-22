@@ -11,6 +11,7 @@
 
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
+#include "PositionText.h"
 #include "WrapText.h"
 #include "fontIds.h"
 #include "readingstats/DateFormat.h"
@@ -77,9 +78,10 @@ int AskBox::layoutOption(const GfxRenderer& renderer, const Option& option, cons
 }
 
 void AskBox::open(const GfxRenderer& renderer, const Area& area, const Question& question) {
-  snprintf(options_[0].label, sizeof(options_[0].label), tr(STR_RS_CONTINUE_AT), wholePercent(question.there));
+  const PositionText positions(question.here, question.there);
+  snprintf(options_[0].label, sizeof(options_[0].label), tr(STR_RS_CONTINUE_AT), positions.to);
   lastReadText(options_[0].note, sizeof(options_[0].note), question);
-  snprintf(options_[1].label, sizeof(options_[1].label), tr(STR_RS_STAY_AT), wholePercent(question.here));
+  snprintf(options_[1].label, sizeof(options_[1].label), tr(STR_RS_STAY_AT), positions.from);
   snprintf(options_[1].note, sizeof(options_[1].note), "%s", tr(STR_RS_WHERE_YOU_LEFT_IT));
 
   box_.width = std::min(MAX_WIDTH, area.width - 2 * SIDE_GAP);

@@ -1,6 +1,7 @@
 #if CROSSMX_READING_STATS
 #include "SyncSplashActivity.h"
 
+#include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
 #include <I18n.h>
@@ -63,7 +64,7 @@ void SyncSplashActivity::onExit() {
 void SyncSplashActivity::prepareForSleep() {
   // enterDeepSleep() set this from isReaderActivity() and saves it after this call.
   if (toBook_) APP_STATE.lastSleepFromReader = true;
-  // No answer until the device sleeps means "Stay here".
+  // No answer until the device sleeps means "Stay".
   if (state_ == State::Question) {
     wakeSync::stayHere(result_.continuation);
     result_.continuation.kind = wakeSync::Continuation::Kind::NONE;
@@ -81,6 +82,8 @@ void SyncSplashActivity::render(RenderLock&&) {
   // The first paint replaces the sleep picture; later ones change little.
   renderer.displayBuffer(firstPaint_ ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstPaint_ = false;
+  // The sync needs the heap that the decompressed fonts hold.
+  if (FontCacheManager* fonts = renderer.getFontCacheManager()) fonts->clearCache();
 }
 
 void SyncSplashActivity::loop() {
@@ -182,6 +185,7 @@ bool SyncSplashActivity::inputQuiet() {
                               Button::PageBack, Button::PageForward}) {
     if (mappedInput.isPressed(button)) lastHeld_ = millis();
   }
+  if (mappedInput.isPowerHeld()) lastHeld_ = millis();  // its release can count as Confirm
   int x = 0;
   int y = 0;
   if (mappedInput.isScreenTouchHeld(x, y)) lastHeld_ = millis();

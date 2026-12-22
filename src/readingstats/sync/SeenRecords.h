@@ -8,7 +8,7 @@
 #include <string>
 
 // The last progress record of the sync server that this device handled, per book: one it uploaded, one whose page it
-// took over or already had, or one answered with "Stay here". The book sync moves the page or asks only for another
+// took over or already had, or one answered with "Stay". The book sync moves the page or asks only for another
 // record. A record that was only seen is not stored.
 //
 // File /.crosspoint/sync_seen_v1.bin, written as sync_seen_v1.tmp and then moved over the old file

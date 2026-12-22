@@ -27,9 +27,9 @@ class SyncSplashModel {
   // toBook: the wake opens the book. withBook: splashSync::syncsBook().
   void start(bool toBook, bool withBook, const char* bookTitle);
 
-  // For splashSync::Options::onStep. True when the page must be drawn again: a step ended. Not for a step that the
-  // limit or a power press cut, or that failed without a network: all others then end with it, and the result follows.
-  // Not for the last step either: its picture is the result.
+  // For splashSync::Options::onStep. True when the page must be drawn again: steps ended, the next one starts and a
+  // mark or line changed. So nothing is drawn after a power press, at the limit, or for the last step, where the result
+  // follows, nor for steps that fail one after the other because there is no network.
   bool stepChanged(syncProcess::StepId step, const splashSync::Result& result, bool online);
 
   // The book was moved to the position of another device, or that failed.
@@ -54,6 +54,10 @@ class SyncSplashModel {
   const char* title_ = "";
   const char* footer_ = "";
   Row rows_[LINES];
+  struct {
+    Mark mark = Mark::PENDING;
+    bool hidden = false;
+  } drawn_[LINES];  // the last picture
   char bookText_[160] = "";
   char movedText_[64] = "";
 };

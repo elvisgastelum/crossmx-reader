@@ -58,9 +58,11 @@ class SyncSplashModelTest : public ::testing::Test {
     redraws += redraw;
     return redraw;
   }
-  void end(const StepId step, const Status status, const Skip skip = Skip::NONE, const bool online = true) {
-    EXPECT_FALSE(set(step, Status::RUNNING)) << "only the end of a step draws";
-    set(step, status, skip, online);
+  // The next step shows how the one before it ended.
+  void begin(const StepId step, const bool online = true) { set(step, Status::RUNNING, Skip::NONE, online); }
+  void end(const StepId step, const Status status, const bool online = true) {
+    begin(step, online);
+    EXPECT_FALSE(set(step, status, Skip::NONE, online)) << "drawn when the next step starts, or as the result";
   }
   void allDone() {
     for (const StepId step : ORDER) end(step, Status::DONE);
@@ -83,35 +85,90 @@ TEST_F(SyncSplashModelTest, StartsWithTheClockAndTheThreeLines) {
 
 TEST_F(SyncSplashModelTest, EachEndOfAStepMovesTheFilledSquare) {
   end(StepId::CLOCK, Status::DONE);
-  EXPECT_EQ(lines(page), (Marks{"tick Clock", "empty Your place in Jane Eyre", "filled Reading statistics"}));
+  EXPECT_EQ(redraws, 0);
   end(StepId::STATS_UP, Status::DONE);
+  EXPECT_EQ(redraws, 1);
+  EXPECT_EQ(lines(page), (Marks{"tick Clock", "empty Your place in Jane Eyre", "filled Reading statistics"}));
+  end(StepId::BOOK, Status::DONE);
+  EXPECT_EQ(redraws, 2);
   EXPECT_EQ(lines(page), (Marks{"tick Clock", "filled Your place in Jane Eyre", "empty Reading statistics"}))
       << "the statistics line has a second step";
-  end(StepId::BOOK, Status::DONE);
+  begin(StepId::STATS_DOWN);
   EXPECT_EQ(lines(page), (Marks{"tick Clock", "tick Your place in Jane Eyre", "filled Reading statistics"}));
   EXPECT_STREQ(page.title(), "Catching up");
-  end(StepId::STATS_DOWN, Status::DONE);
+  set(StepId::STATS_DOWN, Status::DONE);
   EXPECT_EQ(redraws, 3) << "the last of the four pictures is the result";
 }
 
 TEST_F(SyncSplashModelTest, AClockThatHoldsTheTimeGetsATick) {
   set(StepId::CLOCK, Status::SKIPPED, Skip::TIME_SET);
+  begin(StepId::STATS_UP, /*online=*/false);  // the join comes after this
   EXPECT_EQ(redraws, 1);
   EXPECT_EQ(lines(page), (Marks{"tick Clock", "empty Your place in Jane Eyre", "filled Reading statistics"}));
 }
 
 TEST_F(SyncSplashModelTest, AFailedStepLosesItsSquareWhileTheOthersGoOn) {
-  end(StepId::CLOCK, Status::FAILED);
-  EXPECT_EQ(redraws, 1);
-  EXPECT_EQ(lines(page), (Marks{"empty Clock", "empty Your place in Jane Eyre", "filled Reading statistics"}));
+  for (const Status status : {Status::FAILED, Status::UNFINISHED}) {
+    start();
+    end(StepId::CLOCK, status);
+    begin(StepId::STATS_UP);
+    EXPECT_EQ(redraws, 1);
+    EXPECT_EQ(lines(page), (Marks{"empty Clock", "empty Your place in Jane Eyre", "filled Reading statistics"}));
+  }
 }
 
 TEST_F(SyncSplashModelTest, StepsThatEndTogetherWithTheRunAreNotDrawnOneByOne) {
-  for (const StepId step : ORDER) end(step, Status::FAILED, Skip::NONE, /*online=*/false);
+  for (const bool withBook : {true, false}) {
+    // No network.
+    start(true, withBook);
+    end(StepId::CLOCK, Status::FAILED, false);
+    end(StepId::STATS_UP, Status::FAILED, false);
+    if (withBook) {
+      end(StepId::BOOK, Status::FAILED, false);
+    } else {
+      set(StepId::BOOK, Status::SKIPPED, Skip::NO_BOOK, false);
+    }
+    end(StepId::STATS_DOWN, Status::FAILED, false);
+    EXPECT_EQ(redraws, 0);
+    // A power press or the limit in the first step: no other step starts.
+    start(true, withBook);
+    end(StepId::CLOCK, Status::UNFINISHED);
+    set(StepId::STATS_UP, Status::UNFINISHED);
+    set(StepId::BOOK, withBook ? Status::UNFINISHED : Status::SKIPPED, withBook ? Skip::NONE : Skip::NO_BOOK);
+    set(StepId::STATS_DOWN, Status::UNFINISHED);
+    EXPECT_EQ(redraws, 0);
+  }
+}
+
+TEST_F(SyncSplashModelTest, TheSamePictureIsNotDrawnAgain) {
+  // No book: the statistics line stays the current one.
+  start(true, false);
+  end(StepId::CLOCK, Status::DONE);
+  end(StepId::STATS_UP, Status::DONE);
+  set(StepId::BOOK, Status::SKIPPED, Skip::NO_BOOK);
+  begin(StepId::STATS_DOWN);
+  EXPECT_EQ(redraws, 1);
+  EXPECT_EQ(lines(page), (Marks{"tick Clock", "filled Reading statistics"}));
+
+  // No account: only the clock runs, and the result follows it.
+  start(true, false);
+  end(StepId::CLOCK, Status::DONE);
+  set(StepId::STATS_UP, Status::SKIPPED, Skip::NO_STEP);
+  set(StepId::BOOK, Status::SKIPPED, Skip::NO_BOOK);
+  set(StepId::STATS_DOWN, Status::SKIPPED, Skip::NO_STEP);
   EXPECT_EQ(redraws, 0);
-  start();
-  for (const StepId step : ORDER) set(step, Status::UNFINISHED);
-  EXPECT_EQ(redraws, 0);
+}
+
+TEST_F(SyncSplashModelTest, AfterADropInTheMiddleThePageFollowsOnceTheNetworkIsBack) {
+  end(StepId::CLOCK, Status::DONE);
+  begin(StepId::STATS_UP);
+  set(StepId::STATS_UP, Status::FAILED, Skip::NONE, false);
+  begin(StepId::BOOK, false);
+  EXPECT_EQ(redraws, 1);
+  set(StepId::BOOK, Status::DONE);
+  begin(StepId::STATS_DOWN);
+  EXPECT_EQ(redraws, 2);
+  EXPECT_EQ(lines(page), (Marks{"tick Clock", "tick Your place in Jane Eyre", "filled Reading statistics"}));
 }
 
 TEST_F(SyncSplashModelTest, AllDoneSaysAllCaughtUp) {
@@ -138,7 +195,7 @@ TEST_F(SyncSplashModelTest, AMoveIsToldUnderTheBook) {
 }
 
 TEST_F(SyncSplashModelTest, WithoutANetworkItIsNotSynced) {
-  for (const StepId step : ORDER) end(step, Status::FAILED, Skip::NONE, false);
+  for (const StepId step : ORDER) end(step, Status::FAILED, false);
   finish(Outcome::NO_WIFI);
   EXPECT_STREQ(page.title(), "Not synced");
   EXPECT_STREQ(page.footer(), "No Wi-Fi. Opening your book.");
@@ -170,13 +227,14 @@ TEST_F(SyncSplashModelTest, WithoutABookOrStatisticsTheirLinesAreHidden) {
   EXPECT_EQ(lines(page), (Marks{"filled Clock", "empty Reading statistics"}));
   end(StepId::CLOCK, Status::DONE);
   set(StepId::STATS_UP, Status::SKIPPED, Skip::UNSUPPORTED);
+  begin(StepId::STATS_DOWN);
   EXPECT_EQ(lines(page), (Marks{"tick Clock"}));
 
   start();
   end(StepId::CLOCK, Status::DONE);
   set(StepId::STATS_UP, Status::SKIPPED, Skip::UNSUPPORTED);
-  EXPECT_EQ(lines(page), (Marks{"tick Clock", "filled Your place in Jane Eyre"}));
   end(StepId::BOOK, Status::DONE);
+  EXPECT_EQ(lines(page), (Marks{"tick Clock", "filled Your place in Jane Eyre"}));
   set(StepId::STATS_DOWN, Status::SKIPPED, Skip::UNSUPPORTED);
   finish(Outcome::DONE);
   EXPECT_EQ(lines(page), (Marks{"tick Clock", "tick Your place in Jane Eyre"}));

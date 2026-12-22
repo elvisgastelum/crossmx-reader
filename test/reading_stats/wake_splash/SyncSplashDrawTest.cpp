@@ -122,7 +122,8 @@ TEST_F(SyncSplashDrawTest, EachMarkLooksDifferentAndALateNoteMovesNothing) {
   splashSync::Result result;
   result.bookLineHidden = false;
   result.report.steps[0].status = syncProcess::Status::DONE;
-  ASSERT_TRUE(page.stepChanged(syncProcess::StepId::CLOCK, result, true));
+  result.report.steps[1].status = syncProcess::Status::RUNNING;
+  ASSERT_TRUE(page.stepChanged(syncProcess::StepId::STATS_UP, result, true));
   drawSyncSplash(renderer, page);
   EXPECT_EQ(renderer.lines.size(), 2u) << "one tick";
   ASSERT_EQ(renderer.shapes.size(), 2u);
@@ -138,6 +139,13 @@ TEST_F(SyncSplashDrawTest, EachMarkLooksDifferentAndALateNoteMovesNothing) {
 TEST_F(SyncSplashDrawTest, TheBoxNamesBothPositions) {
   EXPECT_EQ(texts(), (std::vector<std::string>{"You read further", "Continue at 44%", "Last read yesterday, 22:14",
                                                "Stay at 38%", "Where you left it here"}));
+}
+
+TEST_F(SyncSplashDrawTest, TwoPositionsInOnePercentShowDecimals) {
+  question.here = 0.4361f;
+  question.there = 0.4389f;
+  EXPECT_TRUE(has(texts(), "Continue at 43.89%"));
+  EXPECT_TRUE(has(texts(), "Stay at 43.61%"));
 }
 
 TEST_F(SyncSplashDrawTest, TheTimeOfTheOtherPositionFollowsTheClock) {

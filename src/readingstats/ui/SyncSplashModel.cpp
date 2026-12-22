@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "AskBox.h"
+#include "PositionText.h"
 #include "readingstats/sync/StatsSteps.h"
 
 namespace readingstats {
@@ -33,15 +33,23 @@ void SyncSplashModel::start(const bool toBook, const bool withBook, const char* 
   rows_[BOOK].hidden = !withBook;
   rows_[STATISTICS].text = tr(STR_RS_READING_STATISTICS);
   setMarks({}, true);
+  for (size_t i = 0; i < LINES; i++) drawn_[i] = {rows_[i].mark, rows_[i].hidden};
 }
 
 bool SyncSplashModel::stepChanged(const StepId step, const splashSync::Result& result, const bool online) {
-  const Status status = result.report[step].status;
-  if (step == StepId::STATS_DOWN || !ended(status) || status == Status::UNFINISHED) return false;
-  if (status == Status::FAILED && !online) return false;
   rows_[BOOK].hidden = result.bookLineHidden;
+  if (result.report[step].status != Status::RUNNING) return false;
+  bool failed = false;
+  for (const auto& entry : result.report.steps) failed |= entry.status == Status::FAILED;
+  if (failed && !online) return false;
   setMarks(result.report, true);
-  return true;
+  bool changed = false;
+  for (size_t i = 0; i < LINES; i++) {
+    if (rows_[i].hidden && drawn_[i].hidden) continue;
+    changed |= rows_[i].mark != drawn_[i].mark || rows_[i].hidden != drawn_[i].hidden;
+    drawn_[i] = {rows_[i].mark, rows_[i].hidden};
+  }
+  return changed;
 }
 
 void SyncSplashModel::setMarks(const syncProcess::Report& report, const bool running) {
@@ -66,20 +74,8 @@ void SyncSplashModel::setMarks(const syncProcess::Report& report, const bool run
 }
 
 void SyncSplashModel::moved(const wakeSync::Continuation& continuation) {
-  const float from = continuation.localPercentage;
-  const float to = continuation.remote.percentage;
-  // A short move inside one percent would read "from 44% to 44%".
-  const bool samePercent = wholePercent(from) == wholePercent(to);
-  char fromText[12];
-  char toText[12];
-  if (samePercent) {
-    snprintf(fromText, sizeof(fromText), "%.2f%%", static_cast<double>(from * 100));
-    snprintf(toText, sizeof(toText), "%.2f%%", static_cast<double>(to * 100));
-  } else {
-    snprintf(fromText, sizeof(fromText), "%d%%", wholePercent(from));
-    snprintf(toText, sizeof(toText), "%d%%", wholePercent(to));
-  }
-  snprintf(movedText_, sizeof(movedText_), tr(STR_RS_SYNC_MOVED), fromText, toText);
+  const PositionText text(continuation.localPercentage, continuation.remote.percentage);
+  snprintf(movedText_, sizeof(movedText_), tr(STR_RS_SYNC_MOVED), text.from, text.to);
   rows_[BOOK].note = movedText_;
   moved_ = true;
 }

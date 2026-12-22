@@ -430,6 +430,16 @@ TEST_F(SplashSyncTest, ThePageIsDrawnOnceForEachStepThatEnds) {
   powerAt = fake_arduino::ticks + 100;
   EXPECT_EQ(wake().report.outcome, Outcome::STOPPED);
   EXPECT_EQ(redraws, 0u);
+
+  // Without a book: the statistics line stays the current one after the clock.
+  nextWake();
+  powerAt = NO_STEP;
+  EXPECT_EQ(wake(true, "").report.outcome, Outcome::DONE);
+  EXPECT_EQ(redraws, 1u);
+  nextWake();
+  outOfRange();
+  EXPECT_EQ(wake(true, "").report.outcome, Outcome::NO_WIFI);
+  EXPECT_EQ(redraws, 0u);
 }
 
 TEST_F(SplashSyncTest, AfterTwentySecondsNothingStartsAndTheNextRunSendsWhatWasLeft) {

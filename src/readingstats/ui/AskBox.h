@@ -2,9 +2,7 @@
 
 #if CROSSMX_READING_STATS
 
-#include <algorithm>
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 
 class GfxRenderer;
@@ -12,13 +10,9 @@ class MappedInputManager;
 
 namespace readingstats {
 
-// 44 for 0.437: the whole percent that the question and the "Syncing device" page show.
-inline int wholePercent(const float fraction) {
-  return static_cast<int>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * 100.0f));
-}
-
 // The question "You read further" over the current screen: continue at the position of another device, or stay. The
-// caller draws the button hints, shows the framebuffer and acts on the answer. Text and layout are fixed members.
+// caller draws the button hints, shows the framebuffer and acts on the answer. Text and layout are fixed members. The
+// look is the same in every theme.
 class AskBox {
  public:
   enum class Answer : uint8_t { NONE, CONTINUE, STAY };
@@ -45,7 +39,8 @@ class AskBox {
   void close() { open_ = false; }  // under the render lock
   bool isOpen() const { return open_; }
 
-  // Loop task. Back and a tap outside the box mean STAY. `redraw` is set when the selection changed.
+  // Loop task. Call it only when no button or finger was held for a moment: a release from before the box answers it.
+  // Back and a tap outside the box mean STAY. `redraw` is set when the selection changed.
   Answer handleInput(const MappedInputManager& input, bool& redraw);
   void render(const GfxRenderer& renderer) const;
 
