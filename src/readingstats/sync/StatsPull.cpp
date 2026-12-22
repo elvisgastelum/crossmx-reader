@@ -622,6 +622,14 @@ State probeFailure(SyncRequest& sync, const char* document) {
   return State::FAILED;
 }
 
+// Asks the server whether it offers the stats: OK, UNSUPPORTED, SIGN_IN_FAILED or FAILED.
+State askOffer(SyncRequest& sync, const char* document) {
+  if (StatsSyncClient::offered(sync, document)) return State::OK;
+  const State failure = probeFailure(sync, document);
+  LOG_INF("RSP", "Extensions not offered: state=%d", static_cast<int>(failure));
+  return failure;
+}
+
 // Failed GETs in a row after which the rest are not sent: each may have waited out the HTTP
 // client's timeout, with the screen blocked. One failure alone continues, so an /stats/activity
 // answer too big to parse does not stop the per-book GETs.
@@ -832,39 +840,64 @@ StatsPull::State StatsPull::state() {
   return precheck() == State::NO_SESSIONS ? State::NO_SESSIONS : State::NEVER_SYNCED;
 }
 
-StatsPull::State StatsPull::refresh(SyncRequest& sync) {
-  char doc[SessionLogReader::DOC_ID_LENGTH + 1];
+namespace {
+// The gate and the heap check every run starts with. OK: doc names the book to probe with.
+State start(const SyncRequest& sync, char doc[SessionLogReader::DOC_ID_LENGTH + 1]) {
   const State gated = gate(doc);
   if (gated != State::OK) return gated;
-  if (!sync.ready()) {
-    LOG_ERR("RSP", "Refresh skipped: insufficient heap");
-    return State::FAILED;
-  }
+  if (sync.ready()) return State::OK;
+  LOG_ERR("RSP", "Refresh skipped: insufficient heap");
+  return State::FAILED;
+}
+
+State run(SyncRequest& sync, const bool upload, const StatsSyncClient::Mode mode, State offer,
+          const StatsPull::CutFn cut) {
+  char doc[SessionLogReader::DOC_ID_LENGTH + 1];
+  const State started = start(sync, doc);
+  if (started != State::OK) return started;
 
   const auto writer = makeUniqueNoThrow<Writer>();
   if (!writer) return State::FAILED;
   const bool writable = writer->begin(SyncRequest::account());
   if (!writable) LOG_ERR("RSP", "Server stats cache not writable");
+  const auto cutShort = [cut](const State state) { return state == State::FAILED && cut && cut(); };
 
-  if (!StatsSyncClient::offered(sync, doc)) {
-    const State failure = probeFailure(sync, doc);
-    LOG_INF("RSP", "Extensions not offered: state=%d", static_cast<int>(failure));
-    return writable ? recordStopped(*writer, failure) : failure;
-  }
-  // Sessions first, so the server figures below count the newest ones.
-  if (!readingSessionLog::upload(sync)) LOG_ERR("RSP", "Reading session upload failed");
-  StatsSyncClient client(sync, true, StatsSyncClient::Mode::REFRESH);
-  const Outcome uploaded = StatsUploader::upload(sync, client);
-  LOG_INF("RSP", "Stats upload: outcome=%d", static_cast<int>(uploaded));
-  if (uploaded == Outcome::SIGN_IN_FAILED) {
-    return writable ? recordStopped(*writer, State::SIGN_IN_FAILED) : State::SIGN_IN_FAILED;
+  if (offer == State::NEVER_SYNCED || offer == State::FAILED) offer = askOffer(sync, doc);
+  if (offer != State::OK) return writable && !cutShort(offer) ? recordStopped(*writer, offer) : offer;
+
+  StatsSyncClient client(sync, true, mode);
+  if (upload) {
+    // Sessions first, so the server figures below count the newest ones.
+    if (!readingSessionLog::upload(sync)) LOG_ERR("RSP", "Reading session upload failed");
+    const Outcome uploaded = StatsUploader::upload(sync, client);
+    LOG_INF("RSP", "Stats upload: outcome=%d", static_cast<int>(uploaded));
+    if (uploaded == Outcome::SIGN_IN_FAILED) {
+      return writable ? recordStopped(*writer, State::SIGN_IN_FAILED) : State::SIGN_IN_FAILED;
+    }
   }
   if (!writable) return State::FAILED;
 
   const uint32_t now = clockNow();
   const State fetched = fetchAll(client, *writer, now);
+  if (cutShort(fetched)) return fetched;
   // A failed write keeps the old file.
   return writer->ok() && writer->finish(fetched, now) ? fetched : State::FAILED;
+}
+}  // namespace
+
+StatsPull::State StatsPull::refresh(SyncRequest& sync) {
+  return run(sync, true, StatsSyncClient::Mode::REFRESH, State::NEVER_SYNCED, nullptr);
+}
+
+StatsPull::State StatsPull::probe(SyncRequest& sync) {
+  char doc[SessionLogReader::DOC_ID_LENGTH + 1];
+  const State started = start(sync, doc);
+  return started == State::OK ? askOffer(sync, doc) : started;
+}
+
+StatsPull::State StatsPull::download(SyncRequest& sync, const StatsSyncClient::Mode mode, const State offer,
+                                     const CutFn cut) {
+  return run(sync, false, mode, offer, cut);
 }
 
 bool StatsPull::loadInfo(Info& out) {
