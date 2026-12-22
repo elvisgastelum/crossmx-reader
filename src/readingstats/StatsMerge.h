@@ -25,7 +25,7 @@
 //
 // The Book Stats chart, per day or per week, takes for each bar the larger of the local seconds and the
 // account's cached per-book days (BOOK_ACTIVITY, which hold this device's uploads too). It is at
-// least this device's figure and at most the account's; the rows carry no days.
+// least this device's figure and at most the account's; the rows' days (DEVICE_DAYS) are not read here.
 //
 // A screen merges only when everything it needs is cached; otherwise it shows the local data
 // unchanged and its scope is this device. It needs the whole activity (the parser keeps

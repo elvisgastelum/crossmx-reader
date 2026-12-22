@@ -31,6 +31,7 @@ developer machine, not on the device.
   of the same scenarios on commit 69c6f563 (from before the setting). `record_baseline.sh` made that file from that
   commit only. When the test fails, the code changed behavior: fix the code, not the file.
 - `book_stats/` tests the Book Stats chart, title block and rows, and runs the real screen over stub UI headers.
+- `timeline/` tests the timeline store: days, caps, truncation, heap, and that it writes nothing.
 - `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.
 
 ## Add a test

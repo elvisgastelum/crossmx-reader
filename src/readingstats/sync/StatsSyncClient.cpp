@@ -111,6 +111,8 @@ StatsSyncClient::Outcome StatsSyncClient::get(const Endpoint endpoint, const std
   return finish(endpoint, status, true);
 }
 
+const char* StatsSyncClient::body() const { return sync.body(); }
+
 StatsSyncClient::Outcome StatsSyncClient::put(const Endpoint endpoint, const std::string& path, const size_t length,
                                               JsonDocument& response) {
   Outcome outcome;
