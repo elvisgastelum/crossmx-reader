@@ -1,7 +1,7 @@
 # The book sync, called by the "Syncing device" page and as the book step of the shared process. Real: WakeSync,
 # SyncProcess, SyncEngine, SyncOnSleep, SyncRequest, RemotePosition, ProgressComparison, SeenRecords, PendingPosition,
 # KOReaderSyncClient, ReadingSessionLog, StatsUploader
-# (with what it needs), SplashRun, ClockSyncRun, WifiJoin, Dating, the held store and the time files. Faked at link
+# (with what it needs), ClockSyncRun, WifiJoin, Dating, the held store and the time files. Faked at link
 # level in the test: clippingSync, bookmarkSync, KOReaderDocumentId, ProgressMapper (toSavedProgress, toCrossPoint and
 # fromRichPosition) and StatsPull::refresh. stubs/ comes first: the heap, the book, the renderer and its loan, the
 # render lock and the SD card reads and writes of this test. The other stubs come from the neighbouring folders.
@@ -25,7 +25,6 @@ rs_add_test(WakeSyncTest
           ${REPO_ROOT}/src/readingstats/sync/StatsDeviceId.cpp
           ${REPO_ROOT}/src/readingstats/StatsCache.cpp
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
-          ${REPO_ROOT}/src/readingstats/power/SplashRun.cpp
           ${REPO_ROOT}/src/readingstats/power/SyncAge.cpp
           ${REPO_ROOT}/src/readingstats/sync/AutomaticSync.cpp
           ${REPO_ROOT}/src/readingstats/sync/ClockStep.cpp

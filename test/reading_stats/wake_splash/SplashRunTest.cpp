@@ -1,6 +1,6 @@
-// The work behind the "Syncing device" page: when it starts, what its marker file says after a crash, and the clock
-// sync with its 20 s limit. SplashRun, ClockSyncRun, WifiJoin, NetworkTime, TimeSource, TimeState, Dating and the held
-// store are real; the radio, the clock, SNTP, the SD card, the battery and USB are fakes.
+// The start of the "Syncing device" page: when it is due, what its marker file says after a crash, and what counts as
+// an attempt. Its sync is in SplashSyncTest.cpp. SplashRun, SyncAge, TimeSource and TimeState are real; the clock, the
+// SD card, the battery and USB are fakes.
 #include <Arduino.h>
 #include <CrossPointSettings.h>
 #include <HalClock.h>
@@ -14,16 +14,10 @@
 #include <esp_sntp.h>
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <cstdio>
-#include <memory>
 #include <string>
-#include <vector>
 
 #include "Dating.h"
-#include "SessionLogReader.h"
 #include "WifiCredentialStore.h"
-#include "readingstats/held/HeldSessions.h"
 #include "readingstats/power/SilentSync.h"
 #include "readingstats/power/SleepPolicy.h"
 #include "readingstats/power/SplashRule.h"
@@ -31,70 +25,14 @@
 #include "readingstats/power/SyncAge.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/ManualClock.h"
-#include "readingstats/time/StepLog.h"
 #include "readingstats/time/TimeSource.h"
 #include "readingstats/time/TimeState.h"
 
 namespace {
-using clockSyncRun::Result;
-
 constexpr unsigned long START = 100000;
 constexpr int64_t FLOOR = 1760000000;  // the raw clock after a power-on with a restored floor
 constexpr int64_t TRUE_TIME = 1780000000;
-constexpr int64_t DELTA = TRUE_TIME - (FLOOR + 1000);  // the step: the raw clock reads FLOOR + 1000 before it
 constexpr int64_t HOUR = 3600;
-constexpr unsigned long NO_STEP = ~0UL;
-constexpr unsigned long POLL = wifiJoin::POLL_MS;
-
-unsigned long stepAt = NO_STEP;  // the SNTP task answers when the fake clock reaches this tick
-void sntpTask(const unsigned long ticks) {
-  if (stepAt != NO_STEP && ticks >= stepAt) {
-    stepAt = NO_STEP;
-    const int64_t before = fake::rawTime;
-    timeSource::beginStep();
-    fake::now = TRUE_TIME;
-    fake::rawTime = TRUE_TIME;
-    timeSource::recordStep(before, TRUE_TIME);
-  }
-}
-
-// A stop that is requested once the clock reaches `at`.
-struct StopAt {
-  unsigned long at = ~0UL;
-};
-bool stopWhenDue(void* context) {
-  const auto* stop = static_cast<const StopAt*>(context);
-  return stop->at != ~0UL && fake_arduino::ticks >= stop->at;
-}
-
-heldSessions::Held make(const int64_t raw, const uint32_t span) {
-  heldSessions::Held held;
-  held.rawStart = raw;
-  held.span = span;
-  held.generation = 0;
-  held.rawEnd = raw + 60;
-  held.seconds = 60;
-  held.pages = 5;
-  held.startBp = 10;
-  held.endBp = 20;
-  char hex[33];
-  snprintf(hex, sizeof(hex), "%016llx%016llx", static_cast<unsigned long long>(span),
-           static_cast<unsigned long long>(raw));
-  heldSessions::docFromHex(hex, held.logDoc);
-  snprintf(held.title, sizeof(held.title), "Book");
-  snprintf(held.path, sizeof(held.path), "/books/a.epub");
-  return held;
-}
-
-std::vector<int64_t> loggedStarts() {
-  std::vector<int64_t> out;
-  SessionLogReader reader;
-  if (!reader.open(0)) return out;
-  SessionLogReader::Session session;
-  while (reader.next(session)) out.push_back(session.start);
-  std::sort(out.begin(), out.end());
-  return out;
-}
 
 class SplashRunTest : public ::testing::Test {
  protected:
@@ -124,39 +62,23 @@ class SplashRunTest : public ::testing::Test {
     SETTINGS = CrossPointSettings{};
     syncCredentials = SyncCredentials{};
     fake_arduino::ticks = START;
-    fake_arduino::onDelay = sntpTask;
     fake_sntp::enabled = true;
     fake_sntp::restarts = 0;
     fake_sntp::onRestart = nullptr;
     fake::startSyncCalls = 0;
-    stepAt = NO_STEP;
   }
-  void TearDown() override {
-    fake::keepsClock = false;
-    fake_arduino::onDelay = nullptr;
-  }
+  void TearDown() override { fake::keepsClock = false; }
 
   static void saveAndSee(const std::string& ssid) {
     fake_store::saved.push_back({ssid, "pw-" + ssid});
     fake_wifi::inRange.push_back({ssid, -50});
   }
-  static Result sync(const unsigned long startedAt = START, const wifiJoin::StopFn stop = nullptr,
-                     void* context = nullptr) {
-    return splashRun::sync(static_cast<uint32_t>(startedAt), stop, context);
-  }
-  static unsigned long spent() { return fake_arduino::ticks - START; }
-  static bool radioOff() { return WiFi.getMode() == WIFI_MODE_NULL; }
   static bool markerExists() { return fake::files.count(splashRun::MARKER_PATH) != 0; }
   static void later(const int64_t seconds) { fake::rawTime += seconds; }
-  static void holdOne() {
-    ASSERT_EQ(heldSessions::append(make(FLOOR + 100, timeSource::snapshot().span)), heldSessions::Added::ADDED);
-  }
-  // A visit that tries and finds no network: the attempt counts.
+  // A visit whose sync does nothing: the attempt counts.
   static void failedVisit() {
     saveAndSee("Far");
-    fake_wifi::inRange.clear();
     ASSERT_TRUE(splashRun::start(true));
-    EXPECT_EQ(sync(), Result::NO_NETWORK);
     splashRun::ended();
   }
 };
@@ -219,7 +141,10 @@ TEST_F(SplashRunTest, AChipBoardComparesWithTheChipTimeAlsoAfterAPowerCut) {
 
   syncCredentials.credentials = false;
   fake::chipNow = 946684800;  // 2000-01-01: the chip lost its power
-  EXPECT_TRUE(splashRun::start(true)) << "the chip needs its time";
+  for (int wake = 0; wake < 2; ++wake) {
+    EXPECT_TRUE(splashRun::start(true)) << "the chip needs its time, and nothing can measure the three hours";
+    splashRun::ended();
+  }
 }
 
 TEST_F(SplashRunTest, ADamagedSyncTimeCountsAsNone) {
@@ -231,104 +156,6 @@ TEST_F(SplashRunTest, ADamagedSyncTimeCountsAsNone) {
     fake::add(syncAge::PATH, bad);
     EXPECT_EQ(syncAge::seconds(), sleepPolicy::NEVER);
   }
-}
-
-TEST_F(SplashRunTest, ASyncDatesTheHeldSessionsAndLeavesTheClockTrustedAndTheRadioOff) {
-  saveAndSee("A");
-  fake_wifi::joinAfter["A"] = 500;
-  stepAt = START + 4000;
-  holdOne();
-  ASSERT_EQ(heldSessions::count(), 1u);
-  ASSERT_NE(timeState::now().state, timeState::State::Trusted);
-
-  ASSERT_TRUE(splashRun::start(true));
-  EXPECT_TRUE(markerExists());
-  EXPECT_EQ(sync(), Result::SYNCED);
-
-  EXPECT_TRUE(radioOff());
-  EXPECT_EQ(heldSessions::count(), 0u);
-  EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA}));
-  auto log = std::make_unique<stepLog::Corrections>();
-  ASSERT_TRUE(stepLog::load(*log));
-  ASSERT_EQ(log->count, 1u);
-  EXPECT_EQ(log->items[0].after, TRUE_TIME);
-  EXPECT_EQ(timeState::now().state, timeState::State::Trusted);
-
-  splashRun::ended();
-  EXPECT_FALSE(markerExists());
-  // The sync moved the clock by months. The three hours still count from the sync, not from before that step.
-  EXPECT_FALSE(splashRun::start(true));
-  later(HOUR * 3);
-  ASSERT_EQ(timeState::now().state, timeState::State::Trusted);
-  EXPECT_TRUE(splashRun::start(true)) << "whatever the clock state";
-}
-
-TEST_F(SplashRunTest, NoNetworkInRangeDatesNothingAndTriesAgainOnlyAfterThreeHours) {
-  saveAndSee("A");
-  fake_wifi::inRange.clear();
-  holdOne();
-
-  ASSERT_TRUE(splashRun::start(true));
-  EXPECT_EQ(sync(), Result::NO_NETWORK);
-  splashRun::ended();
-  EXPECT_TRUE(radioOff());
-  EXPECT_EQ(heldSessions::count(), 1u);
-  EXPECT_EQ(fake::files.count(SessionLogReader::LOG_PATH), 0u);
-
-  EXPECT_FALSE(splashRun::start(true));
-  later(splashRule::INTERVAL_S - 1);
-  EXPECT_FALSE(splashRun::start(true));
-  later(1);
-  EXPECT_TRUE(splashRun::start(true));
-}
-
-TEST_F(SplashRunTest, JoinedButNoTimeGivesUpAfterAboutFiveSeconds) {
-  saveAndSee("A");
-  fake_wifi::joinAfter["A"] = 300;
-  ASSERT_TRUE(splashRun::start(true));
-  EXPECT_EQ(sync(), Result::NO_TIME);
-  EXPECT_TRUE(radioOff());
-  EXPECT_GE(spent(), splashRun::TIME_WAIT_MS);
-  EXPECT_LT(spent(), 1000 + 100 + 300 + splashRun::TIME_WAIT_MS + 300);
-}
-
-TEST_F(SplashRunTest, NetworksThatNeverAnswerEndAtTheLimitCountedFromThePageStart) {
-  for (const unsigned long before : {0ul, 3000ul}) {
-    SCOPED_TRACE(before);
-    SetUp();
-    saveAndSee("A");
-    saveAndSee("B");
-    const unsigned long startedAt = START - before;
-
-    EXPECT_EQ(sync(startedAt), Result::TIME_LIMIT);
-    EXPECT_TRUE(radioOff());
-    EXPECT_GE(fake_arduino::ticks - startedAt, splashRun::LIMIT_MS);
-    EXPECT_LE(fake_arduino::ticks - startedAt, splashRun::LIMIT_MS + POLL + 100);
-  }
-}
-
-TEST_F(SplashRunTest, ALimitAlreadyPassedEndsWithoutTouchingTheRadio) {
-  saveAndSee("A");
-  holdOne();
-  EXPECT_EQ(sync(START - splashRun::LIMIT_MS), Result::TIME_LIMIT);
-  EXPECT_EQ(fake_wifi::touches, 0);
-  EXPECT_TRUE(fake_wifi::calls.empty());
-  EXPECT_EQ(fake_arduino::ticks, START);
-  EXPECT_EQ(heldSessions::count(), 1u);
-}
-
-TEST_F(SplashRunTest, APowerPressStopsWithinOnePollWithTheRadioOffAndTheSessionsStillHeld) {
-  saveAndSee("A");
-  fake_wifi::joinAfter["A"] = 300;
-  holdOne();
-  StopAt stop{START + 3000};
-
-  EXPECT_EQ(sync(START, stopWhenDue, &stop), Result::STOPPED);
-  EXPECT_GE(spent(), 3000u);
-  EXPECT_LT(spent(), 3000 + 150);
-  EXPECT_TRUE(radioOff());
-  EXPECT_EQ(heldSessions::count(), 1u);
-  EXPECT_EQ(fake::files.count(SessionLogReader::LOG_PATH), 0u);
 }
 
 TEST_F(SplashRunTest, APowerCutMeansTheNextVisitTriesAtOnce) {
