@@ -94,14 +94,15 @@ std::optional<Local> readLocal(const std::string& bookPath, bool& failed) {
 
 // Checked before each phase, never during one: a live TLS connection would make the heap check fail for no reason.
 struct Gate {
-  const Options& options;
+  uint32_t startedAt;
+  uint32_t limitMs;  // 0 = none
+  wifiJoin::StopFn stop;
+  void* context;
 
-  bool outOfTime() const {
-    return options.limitMs != 0 && static_cast<uint32_t>(millis()) - options.startedAt >= options.limitMs;
-  }
+  bool outOfTime() const { return limitMs != 0 && static_cast<uint32_t>(millis()) - startedAt >= limitMs; }
 
   bool pass(Result& why) const {
-    if (options.stop && options.stop(options.context)) {
+    if (stop && stop(context)) {
       why = Result::STOPPED;
     } else if (outOfTime()) {
       why = Result::TIME_LIMIT;
@@ -114,6 +115,8 @@ struct Gate {
     return false;
   }
 };
+
+Gate gateOf(const Options& options) { return {options.startedAt, options.limitMs, options.stop, options.context}; }
 
 void notify(const Options& options, const Phase phase) {
   if (options.onPhase) options.onPhase(options.context, phase);
@@ -155,8 +158,7 @@ bool move(const Epub& epub, const Continuation& continuation) {
   return true;
 }
 
-bool keepQuestion(const Continuation& continuation) {
-  const KOReaderProgress& remote = continuation.remote;
+bool keepRecord(const std::string& book, const KOReaderProgress& remote) {
   pendingPosition::RemotePosition kept{.document = remote.document,
                                        .progress = remote.progress,
                                        .percentage = remote.percentage,
@@ -167,7 +169,97 @@ bool keepQuestion(const Continuation& continuation) {
                                             .totalPages = remote.position->totalPages,
                                             .paragraphIndex = remote.position->paragraphIndex};
   }
-  return pendingPosition::keepRemote(continuation.book, kept);
+  return pendingPosition::keepRemote(book, kept);
+}
+
+// The reverse of keepRecord().
+KOReaderProgress recordOf(const pendingPosition::RemotePosition& kept) {
+  KOReaderProgress remote{};
+  remote.document = kept.document;
+  remote.progress = kept.progress;
+  remote.percentage = kept.percentage;
+  remote.timestamp = kept.timestamp;
+  if (kept.hints) {
+    auto& position = remote.position.emplace();
+    position.pctQ = static_cast<uint32_t>(kept.percentage * 1000000.0f + 0.5f);
+    position.spineIndex = kept.hints->spineIndex;
+    position.pageNumber = kept.hints->pageNumber;
+    position.totalPages = kept.hints->totalPages;
+    position.paragraphIndex = kept.hints->paragraphIndex;
+    position.xpath = kept.progress;  // the same text: the mapper then uses the hints without a second search
+  }
+  return remote;
+}
+
+// Compares the saved position with the record in `pull` and does everything that follows but the upload: UPLOAD is
+// left to the caller. The caller holds the render lock and the framebuffer loan. `failed` is set when a file could not
+// be read or written, or the pull failed.
+Action settle(GfxRenderer& renderer, const std::string& bookPath, const Local& local, const bool canAsk,
+              syncEngine::Pull& pull, Continuation& continuation, bool& failed) {
+  const bool smart = KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART;
+  failed = pull.result != KOReaderSyncClient::OK && pull.result != KOReaderSyncClient::NOT_FOUND;
+  Action action = Action::KEEP;
+  {
+    std::shared_ptr<Epub> epub;
+    auto comparison = ProgressComparison::Unknown;
+    auto seen = seenRecords::Match::NONE;
+    if (pull.result == KOReaderSyncClient::OK) epub = loadBook(bookPath);
+    if (epub) {
+      const auto compared = syncEngine::compareRemote(epub, renderer, local.position, local.progress.percentage,
+                                                      pull.remote, pull.alternate);
+      comparison = compared.decision;
+      continuation.position = compared.position;
+      if (comparison == ProgressComparison::RemoteAhead) {
+        seen = matchHandled(pull.documentHash, pull.remote);
+      }
+    } else if (pull.result == KOReaderSyncClient::OK) {
+      failed = true;
+    }
+    action = decide(pull.result, comparison, local.finished, seen, smart);
+    LOG_INF("SYNC", "Wake sync: result=%d comparison=%d seen=%d action=%d local=%.4f remote=%.4f", pull.result,
+            static_cast<int>(comparison), static_cast<int>(seen), static_cast<int>(action), local.progress.percentage,
+            pull.remote.percentage);
+
+    // The server's newest answer is known and is not a question: an older kept one is out of date.
+    const bool answered = pull.result == KOReaderSyncClient::NOT_FOUND || comparison != ProgressComparison::Unknown;
+    if (answered && action != Action::MOVE && action != Action::ASK) pendingPosition::clearRemote(pull.documentHash);
+
+    if (action == Action::MOVE || action == Action::ASK) {
+      continuation.localPercentage = local.progress.percentage;
+      continuation.local = local.position;
+      continuation.book = pull.documentHash;
+      continuation.remote = std::move(pull.remote);
+      continuation.remote.device.clear();
+      continuation.remote.deviceId.clear();
+    }
+    if (action == Action::MOVE) {
+      if (move(*epub, continuation)) {
+        continuation.kind = Continuation::Kind::MOVED;
+      } else {
+        failed = true;
+      }
+    }
+  }
+
+  switch (action) {
+    case Action::REMEMBER:
+      syncEngine::rememberHandled(pull.remote);
+      break;
+    case Action::ASK:
+      if (canAsk) {
+        continuation.kind = Continuation::Kind::ASK;
+      } else if (keepRecord(continuation.book, continuation.remote)) {
+        continuation.kind = Continuation::Kind::KEPT;
+      } else {
+        failed = true;
+      }
+      break;
+    case Action::UPLOAD:
+    case Action::MOVE:
+    case Action::KEEP:
+      break;
+  }
+  return action;
 }
 
 // The progress phase. The caller holds the render lock and the framebuffer loan. False: the gate closed, `why` says
@@ -189,75 +281,14 @@ bool syncProgress(const Options& options, const Gate& gate, const std::string& d
   pull.documentHash = documentHash;
   syncEngine::fetchProgress(options.bookPath, smart, pull);
 
-  failed = pull.result != KOReaderSyncClient::OK && pull.result != KOReaderSyncClient::NOT_FOUND;
-  Action action = Action::KEEP;
-  {
-    std::shared_ptr<Epub> epub;
-    auto comparison = ProgressComparison::Unknown;
-    auto seen = seenRecords::Match::NONE;
-    if (pull.result == KOReaderSyncClient::OK) epub = loadBook(options.bookPath);
-    if (epub) {
-      const auto compared = syncEngine::compareRemote(epub, options.renderer, local->position,
-                                                      local->progress.percentage, pull.remote, pull.alternate);
-      comparison = compared.decision;
-      continuation.position = compared.position;
-      if (comparison == ProgressComparison::RemoteAhead) {
-        seen = matchHandled(documentHash, pull.remote);
-      }
-    } else if (pull.result == KOReaderSyncClient::OK) {
-      failed = true;
-    }
-    action = decide(pull.result, comparison, local->finished, seen, smart);
-    LOG_INF("SYNC", "Wake sync: result=%d comparison=%d seen=%d action=%d local=%.4f remote=%.4f", pull.result,
-            static_cast<int>(comparison), static_cast<int>(seen), static_cast<int>(action), local->progress.percentage,
-            pull.remote.percentage);
-
-    // The server's newest answer is known and is not a question: an older kept one is out of date.
-    const bool answered = pull.result == KOReaderSyncClient::NOT_FOUND || comparison != ProgressComparison::Unknown;
-    if (answered && action != Action::MOVE && action != Action::ASK) pendingPosition::clearRemote(documentHash);
-
-    if (action == Action::MOVE || action == Action::ASK) {
-      continuation.localPercentage = local->progress.percentage;
-      continuation.local = local->position;
-      continuation.book = documentHash;
-      continuation.remote = std::move(pull.remote);
-      continuation.remote.device.clear();
-      continuation.remote.deviceId.clear();
-    }
-    if (action == Action::MOVE) {
-      if (move(*epub, continuation)) {
-        continuation.kind = Continuation::Kind::MOVED;
-      } else {
-        failed = true;
-      }
-    }
-  }
-
-  switch (action) {
-    case Action::UPLOAD: {
-      // The book was loaded again for the comparison.
-      if (!gate.pass(why)) return false;
-      local->progress.document = documentHash;
-      const KOReaderSyncClient::Error uploaded = syncEngine::push(local->progress);
-      LOG_INF("SYNC", "Progress upload result=%d", uploaded);
-      failed = uploaded != KOReaderSyncClient::OK;
-      break;
-    }
-    case Action::REMEMBER:
-      syncEngine::rememberHandled(pull.remote);
-      break;
-    case Action::ASK:
-      if (options.canAsk) {
-        continuation.kind = Continuation::Kind::ASK;
-      } else if (keepQuestion(continuation)) {
-        continuation.kind = Continuation::Kind::KEPT;
-      } else {
-        failed = true;
-      }
-      break;
-    case Action::MOVE:
-    case Action::KEEP:
-      break;
+  const Action action = settle(options.renderer, options.bookPath, *local, options.canAsk, pull, continuation, failed);
+  if (action == Action::UPLOAD) {
+    // The book was loaded again for the comparison.
+    if (!gate.pass(why)) return false;
+    local->progress.document = documentHash;
+    const KOReaderSyncClient::Error uploaded = syncEngine::push(local->progress);
+    LOG_INF("SYNC", "Progress upload result=%d", uploaded);
+    failed = uploaded != KOReaderSyncClient::OK;
   }
   why = failed ? Result::FAILED : Result::DONE;
   return true;
@@ -280,10 +311,83 @@ syncProcess::StepResult runBookStep(void* context, const syncProcess::StepInput&
                         .canAsk = step.canAsk};
   const Result result = run(options, step.continuation);
   // A limit or a stop during a request looks like a failed request, or like unsent reading data, which is only logged.
-  if (result == Result::STOPPED || Gate{options}.outOfTime() || input.stop(input.stopContext)) {
+  if (result == Result::STOPPED || gateOf(options).outOfTime() || input.stop(input.stopContext)) {
     return {Status::UNFINISHED};
   }
   return {result == Result::DONE ? Status::DONE : Status::FAILED};
+}
+
+// Only when both times are known.
+bool olderThan(const KOReaderProgress& remote, const int64_t timestamp) {
+  return remote.timestamp != 0 && timestamp != 0 && remote.timestamp < timestamp;
+}
+
+// Keeps the fetched record for applyKept(). False: the file could not be read or written, or the text does not fit.
+bool keepFetched(syncEngine::Pull& pull, bool& kept) {
+  KOReaderProgress& remote = pull.remote;
+  pendingPosition::RemotePosition stored;
+  const bool hasStored = pendingPosition::loadRemote(pull.documentHash, stored);
+  // No answer for the other match method: its kept record is still the newest one known.
+  if (pull.alternateFailed && hasStored && stored.document != pull.documentHash) {
+    if (pull.result == KOReaderSyncClient::NOT_FOUND) {
+      remote = recordOf(stored);
+      pull.result = KOReaderSyncClient::OK;
+    } else {
+      pull.alternate = recordOf(stored);
+    }
+  }
+  // Without the book only the percentages can tell which record is further.
+  if (pull.alternate &&
+      selectRemoteRecord({}, remote.percentage, {}, pull.alternate->percentage) == RemoteRecordChoice::Alternate) {
+    remote = std::move(*pull.alternate);
+  }
+  // The server's newest answer leaves nothing to continue from: an older kept record is out of date. Some servers
+  // answer an unknown book with an empty record.
+  if (pull.result == KOReaderSyncClient::NOT_FOUND || !(remote.percentage > 0.0f) ||
+      matchHandled(pull.documentHash, remote) == seenRecords::Match::SAME) {
+    return pendingPosition::clearRemote(pull.documentHash);
+  }
+  const auto handled = seenRecords::handled(remote.document);
+  if (handled && olderThan(remote, handled->timestamp)) return true;
+  if (hasStored && olderThan(remote, stored.timestamp)) {
+    kept = true;
+    return true;
+  }
+  kept = keepRecord(pull.documentHash, remote);
+  return kept;
+}
+
+// KOReaderSyncClient collects the answer on the heap, so this step borrows no framebuffer, also on a C3. Only
+// SyncRequest does, and it is not used here.
+syncProcess::StepResult runFetchStep(void* context, const syncProcess::StepInput& input) {
+  using syncProcess::Skip;
+  using syncProcess::Status;
+  auto& step = *static_cast<FetchStep*>(context);
+  step.kept = false;
+  if (!KOREADER_STORE.hasCredentials()) return {Status::SKIPPED, Skip::NO_ACCOUNT};
+  if (!wanted(step.bookPath)) return {Status::SKIPPED, Skip::NOTHING_TO_DO};
+
+  const Gate gate{static_cast<uint32_t>(millis()), input.limitMs, input.stop, input.stopContext};
+  std::optional<SyncDeadline> deadline;
+  if (input.limitMs != 0) deadline.emplace(millis, input.limitMs);
+
+  syncEngine::Pull pull;
+  pull.documentHash = syncEngine::documentId(step.bookPath);
+  if (pull.documentHash.empty()) {
+    LOG_ERR("SYNC", "Fetch: no document id");
+    return {Status::FAILED};
+  }
+  Result why = Result::DONE;
+  if (!gate.pass(why)) return {why == Result::LOW_MEMORY ? Status::FAILED : Status::UNFINISHED};
+
+  syncEngine::fetchProgress(step.bookPath, KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART, pull);
+  const bool answered = pull.result == KOReaderSyncClient::OK || pull.result == KOReaderSyncClient::NOT_FOUND;
+  const bool done = answered && keepFetched(pull, step.kept);
+  LOG_INF("SYNC", "Fetch: result=%d kept=%d remote=%.4f", pull.result, step.kept,
+          pull.result == KOReaderSyncClient::OK ? pull.remote.percentage : 0.0f);
+  // As in runBookStep: a request that was cut looks like a failed one.
+  if (gate.outOfTime() || input.stop(input.stopContext)) return {Status::UNFINISHED};
+  return {done ? Status::DONE : Status::FAILED};
 }
 }  // namespace
 
@@ -310,7 +414,7 @@ Result run(const Options& options, Continuation& continuation) {
     return Result::NO_DOCUMENT;
   }
 
-  const Gate gate{options};
+  const Gate gate = gateOf(options);
   Result why = Result::DONE;
   if (!gate.pass(why)) return why;
 
@@ -337,6 +441,32 @@ Result run(const Options& options, Continuation& continuation) {
 
 syncProcess::Step bookStep(BookStep& step) {
   return {runBookStep, &step, syncProcess::NEED_WIFI | syncProcess::NEED_RENDERER | syncProcess::NEED_BOOK};
+}
+
+syncProcess::Step fetchStep(FetchStep& step) {
+  return {runFetchStep, &step, syncProcess::NEED_WIFI | syncProcess::NEED_BOOK};
+}
+
+bool applyKept(GfxRenderer& renderer, const std::string& bookPath, const bool canAsk, Continuation& continuation) {
+  continuation = Continuation{};
+  // Most books open without the file, and the document id can cost reads across the whole book.
+  if (!Storage.exists(pendingPosition::PATH) && !Storage.exists(pendingPosition::BACKUP_PATH)) return true;
+  if (!wanted(bookPath)) return true;
+  syncEngine::Pull pull;
+  pull.documentHash = syncEngine::documentId(bookPath);
+  pendingPosition::RemotePosition kept;
+  if (pull.documentHash.empty()) return false;
+  if (!pendingPosition::loadRemote(pull.documentHash, kept)) return true;
+  pull.remote = recordOf(kept);
+
+  RenderLock lock;
+  GfxRenderer::FrameBufferLoan loan(renderer);
+  bool failed = false;
+  const std::optional<Local> local = readLocal(bookPath, failed);
+  if (!local) return !failed;
+  // Our page being further (UPLOAD) waits for the next sync.
+  settle(renderer, bookPath, *local, canAsk, pull, continuation, failed);
+  return !failed;
 }
 
 bool continueThere(const std::string& bookPath, const Continuation& continuation) {

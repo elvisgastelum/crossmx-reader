@@ -59,7 +59,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
 | `sync_seen_v1.bin` | `seenRecords::VERSION` (`sync/SeenRecords.h`) | 1 | Per book, the last server progress record this device handled ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)). If deleted or another version: started over; the next book sync then moves or asks once more per book when the server is further. At most 256 books, the oldest goes first. |
-| `pending_position.bin` | `pendingPosition::VERSION` (`sync/PendingPosition.h`) | 1 | One book: a fetched remote position not yet applied or asked about, and the position before a move, written by the book sync ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)); the reader menu offers the position before the move as "Go back to 38%" ([hooks/reader.md](hooks/reader.md#go-back-sv2-9)). A damaged file or another version is removed. Then, or if it is deleted, the question is not asked until the next sync and Go back is not offered. |
+| `pending_position.bin` | `pendingPosition::VERSION` (`sync/PendingPosition.h`) | 1 | One book: a fetched remote position not yet applied or asked about, and the position before a move, written by the book sync ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)) and by the fetch of a wake with no screen ([hooks/sync.md](hooks/sync.md#book-step-without-a-screen-sv2-16)); the reader menu offers the position before the move as "Go back to 38%" ([hooks/reader.md](hooks/reader.md#go-back-sv2-9)). A damaged file or another version is removed. Then, or if it is deleted, the question is not asked until the next sync and Go back is not offered. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
 `reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin`, `reading_steps.bin`, `sync_seen_v1.bin` and `pending_position.bin` also have a `.bak`
@@ -427,7 +427,9 @@ within one poll in the scan, the join and the wait. `wake_splash` proves when th
 limit, that it dates the held sessions, what a power press and a crash leave behind, and that with the policy off it
 touches neither the SD card nor the radio. `wake_sync` proves the book sync of that page: the order of its phases, the
 shared limit, the stop and memory checks before each phase, that unsent data stays queued, and when the page moves to
-another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. `seen_records` proves the file of handled records and
+another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. It also proves that a wake with no screen
+only fetches and keeps the position, with no renderer, framebuffer or book, and that the next wake applies it without
+Wi-Fi. `seen_records` proves the file of handled records and
 `credential_default` the start value of Sync Behavior.
 
 `policy_off` covers the whole flow in one test with the setting off: sleep, wake, clock text, sessions, the clock log

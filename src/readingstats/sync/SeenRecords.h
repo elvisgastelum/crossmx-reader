@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 // The last progress record of the sync server that this device handled, per book: one it uploaded, one whose page it
@@ -42,6 +43,9 @@ Record make(const std::string& position, float percentage, int64_t timestamp);
 
 // The timestamps count only when both are known; then the position alone decides.
 bool same(const Record& a, const Record& b);
+
+// The record the device handled last for the book. documentHash: 32 hex digits.
+std::optional<Record> handled(const std::string& documentHash);
 
 // Is this the record the device handled last for the book? NONE: none is stored. documentHash: 32 hex digits.
 Match match(const std::string& documentHash, const Record& record);

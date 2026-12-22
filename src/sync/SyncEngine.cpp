@@ -80,8 +80,15 @@ void syncEngine::fetchProgress(const std::string& bookPath, const bool smartSync
         documentIdFor(bookPath, method == DocumentMatchMethod::FILENAME ? DocumentMatchMethod::BINARY
                                                                         : DocumentMatchMethod::FILENAME);
     KOReaderProgress alternate;
-    if (!alternateHash.empty() && alternateHash != pull.documentHash &&
-        KOReaderSyncClient::getProgress(alternateHash, alternate) == KOReaderSyncClient::OK) {
+    KOReaderSyncClient::Error alternateResult = KOReaderSyncClient::NOT_FOUND;
+    if (!alternateHash.empty() && alternateHash != pull.documentHash) {
+      alternateResult = KOReaderSyncClient::getProgress(alternateHash, alternate);
+    }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    pull.alternateFailed = alternateHash.empty() || (alternateResult != KOReaderSyncClient::OK &&
+                                                     alternateResult != KOReaderSyncClient::NOT_FOUND);
+#endif
+    if (alternateResult == KOReaderSyncClient::OK) {
       if (pull.result == KOReaderSyncClient::NOT_FOUND) {
         pull.remote = std::move(alternate);
         pull.result = KOReaderSyncClient::OK;

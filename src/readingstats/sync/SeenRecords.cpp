@@ -118,21 +118,27 @@ bool same(const Record& a, const Record& b) {
   return a.position == b.position && apart <= PERCENTAGE_TOLERANCE;
 }
 
-Match match(const std::string& documentHash, const Record& record) {
+std::optional<Record> handled(const std::string& documentHash) {
   uint8_t doc[DOC_BYTES];
-  if (!docFromHex(documentHash, doc)) return Match::NONE;
+  if (!docFromHex(documentHash, doc)) return std::nullopt;
   HalFile file;
   uint32_t count = 0;
-  if (openRecords(file, count) != Opened::READY) return Match::NONE;
+  if (openRecords(file, count) != Opened::READY) return std::nullopt;
   uint8_t raw[RECORD_SIZE];
-  Match result = Match::NONE;
+  std::optional<Record> result;
   for (uint32_t i = 0; i < count && readRecord(file, raw); i++) {
     if (std::memcmp(raw, doc, DOC_BYTES) != 0) continue;
-    result = same(decode(raw), record) ? Match::SAME : Match::DIFFERENT;
+    result = decode(raw);
     break;
   }
   file.close();
   return result;
+}
+
+Match match(const std::string& documentHash, const Record& record) {
+  const auto known = handled(documentHash);
+  if (!known) return Match::NONE;
+  return same(*known, record) ? Match::SAME : Match::DIFFERENT;
 }
 
 bool remember(const std::string& documentHash, const Record& record) {
