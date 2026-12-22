@@ -1,0 +1,6 @@
+{
+  "fact": "dateBeforeUpload/dateAndPublish is called from five places",
+  "id": 942631286133304816,
+  "source": "src/main.cpp:513; StatsNetSession.cpp:33; KOReaderSyncActivity.cpp:165; ClockSync.cpp:21; SplashRun.cpp:107",
+  "topic": "sync"
+}

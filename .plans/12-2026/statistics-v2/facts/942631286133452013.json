@@ -1,0 +1,6 @@
+{
+  "fact": "Overview history is read or not read per day, no minutes. Per-day minutes of other readers come from /stats/global daily (84 days kept) or /stats/books items daily",
+  "id": 942631286133452013,
+  "source": "docs/API.md:694-790; src/readingstats/sync/StatsParsers.h:56",
+  "topic": "stats"
+}

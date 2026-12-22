@@ -1,0 +1,6 @@
+{
+  "fact": "With no account the All Devices button opens the sync settings; local stats still load",
+  "id": 942631746667924550,
+  "source": "AllDevicesActivity.h:71-86; StatsPull.cpp:815-825",
+  "topic": "settings"
+}

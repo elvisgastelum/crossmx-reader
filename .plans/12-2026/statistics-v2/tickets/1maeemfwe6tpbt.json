@@ -1,0 +1,11 @@
+{
+  "done_when": "1. The portrait screen shows the logo (whatever Logo120 holds), the bold title Catching up, and three lines: Clock, Your place in <book title>, Reading statistics. Each line has an empty square while pending, a filled square while current and a tick when done.\n2. The screen redraws only when a step ends (the test counts redraws against step ends); the footer reads Press power to skip.\n3. Smart result: the title becomes All caught up, the book line reads Moved from 38% to 44% (existing STR_RS_SYNC_MOVED), and the footer reads Opening your book.\n4. Ask result: a box titled You read further with two choices, Continue at 44% with the note Last read yesterday, 22:14, and Stay at 38% with the note Where you left it here; no device name. The box is drawn by a new helper src/readingstats/ui/AskBox.h/.cpp so the reader can show the same box when a kept question is asked at book open.\n5. Failed result: the title Not synced and the footer No Wi-Fi. Opening your book.\n6. With no last book the book line is hidden; a skipped statistics step hides its line and the result is not Not synced.\n7. The end follows the action from the splash run: the X4 uses silentRestartKeepingScreen (SyncSplashActivity.cpp:201); the X3 and X4 Pro never call it and open the book or Home directly. A host model test in test/reading_stats/wake_splash checks the line text, states and end action for each result and board.\n8. Flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeemfwe6tpbt",
+  "kind": "story",
+  "outcome": "The splash screen shows the progress of the shared process in plain words, in portrait, on every board, and ends without a soft reset on boards where a reset cycles the power rails.",
+  "size": "P5",
+  "title": "Wake splash screen: Catching up, All caught up, question and failure states",
+  "touches": "src/readingstats/ui/SyncSplashActivity.h, src/readingstats/ui/SyncSplashActivity.cpp, src/readingstats/ui/AskBox.h, src/readingstats/ui/AskBox.cpp, test/reading_stats/wake_splash",
+  "tracker_id": "SV2-23"
+}

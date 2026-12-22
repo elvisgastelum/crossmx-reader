@@ -1,0 +1,11 @@
+{
+  "detail": "100% finished rule is in five places (StatsMath.cpp:210, StatsCache.cpp:225, StatsMerge.cpp:55, AllDevicesActivity.h:52)",
+  "id": 942632081628832100,
+  "kind": "gap",
+  "lens": "design",
+  "recommendation": "One shared rule, StatsCache version bump",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Screens could disagree"
+}

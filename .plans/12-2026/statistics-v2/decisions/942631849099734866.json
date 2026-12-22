@@ -1,0 +1,8 @@
+{
+  "answer": "Yes. A book counts as finished here as soon as local progress reaches 98%, and the server date or manual status wins when known",
+  "decided_by": "recommendation",
+  "id": 942631849099734866,
+  "question": "Does the local rule change too?",
+  "topic": "finished",
+  "why": "Offline and online agree"
+}

@@ -1,0 +1,11 @@
+{
+  "done_when": "1. The X4-only gate (FREEINK_DEVICE_X4) leaves src/sync/WakeDecision.h and WakeSync.h/.cpp; the book step compiles for default and x4pro.\n2. Host test test/reading_stats/wake_sync: Smart Sync with a further remote position moves and writes the old and new positions to the pending-position file; the result carries the old and new percent; the seen-NONE first-time question (WakeDecision.h, the smart && DIFFERENT case) is gone, so Smart Sync never returns ASK.\n3. Ask Every Time: the result is returned only after the other steps ran, with the percent for Continue and Stay and no device name; Stay keeps the local position.\n4. Keep mode: with the context flag can-ask off, an ASK result writes the remote position to the pending-position file and returns Kept instead of a question (test).\n5. Stock KOSync server fixture: progress compare and upload work exactly as before; local-ahead upload behavior is pinned unchanged.\n6. The session log and UploadState counter_id stay byte-identical after each case; flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeem85efj3gh",
+  "kind": "story",
+  "outcome": "The book step of the shared process runs on every board and behaves as decided. Smart Sync always moves by itself, never asks, and reports Moved from 38% to 44%. Ask Every Time runs every other step first, then reports a question with Continue at 44% and Stay at 38%, with no device name. When the trigger cannot ask now (waking to Home with another book, or no screen), the further remote position is kept in the pending-position file to be asked when that book opens.",
+  "size": "P3",
+  "title": "Book step: Smart Sync always moves, Ask Every Time asks last or keeps the question",
+  "touches": "src/sync/WakeDecision.h, src/sync/WakeSync.h, src/sync/WakeSync.cpp, test/reading_stats/wake_sync",
+  "tracker_id": "SV2-8"
+}

@@ -1,0 +1,6 @@
+{
+  "fact": "/stats/activity has days with books and from/to for a timeline, but is unbounded: past about 80 books or 32 KB it always fails on the reader",
+  "id": 942631286133452015,
+  "source": "src/readingstats/sync/StatsParsers.h:27-31; docs/API.md:893-927",
+  "topic": "stats"
+}

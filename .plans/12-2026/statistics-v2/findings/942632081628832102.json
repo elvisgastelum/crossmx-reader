@@ -1,0 +1,11 @@
+{
+  "detail": "Manual sync cancel with Back is undefined during a request",
+  "id": 942632081628832102,
+  "kind": "risk",
+  "lens": "risk",
+  "recommendation": "Story defines cancel points and lock release",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Stuck screen"
+}

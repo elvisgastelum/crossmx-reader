@@ -1,0 +1,6 @@
+{
+  "fact": "/stats/global works without device_id and then returns every reader snapshot with its days, unbounded by reader count",
+  "id": 942631353776067983,
+  "source": "docs/API.md:758-763",
+  "topic": "stats"
+}

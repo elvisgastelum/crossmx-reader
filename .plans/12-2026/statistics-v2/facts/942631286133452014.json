@@ -1,0 +1,6 @@
+{
+  "fact": "/stats/books items already carry title, author and daily seconds; the firmware filter drops them. device_id is optional there",
+  "id": 942631286133452014,
+  "source": "src/readingstats/sync/StatsParsers.cpp:486; docs/API.md:772-790",
+  "topic": "stats"
+}

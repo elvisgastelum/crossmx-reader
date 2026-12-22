@@ -1,0 +1,8 @@
+{
+  "answer": "Follow the server behaviour (finished_at in /stats/activity: at or above 98%, or a manual status or device finish date)",
+  "decided_by": "user",
+  "id": 942631279517837301,
+  "question": "When does a book count as finished?",
+  "topic": "stats",
+  "why": "Reader and website agree"
+}

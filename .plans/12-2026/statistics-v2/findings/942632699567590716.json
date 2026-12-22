@@ -1,0 +1,11 @@
+{
+  "detail": "Wake splash and book step stories hide more than a day",
+  "id": 942632699567590716,
+  "kind": "smell",
+  "lens": "draft",
+  "recommendation": "Split each in two",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Oversized"
+}

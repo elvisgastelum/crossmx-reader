@@ -1,0 +1,8 @@
+{
+  "answer": "Until it is used, the book is closed, or 2 pages are read after the move. A newer move replaces it. This replaces the until-the-next-sync answer",
+  "decided_by": "user",
+  "id": 942632428452448530,
+  "question": "How long does Go back to 38% stay?",
+  "topic": "smart sync",
+  "why": "The next sync can be a minute later"
+}

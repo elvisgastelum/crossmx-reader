@@ -1,0 +1,6 @@
+{
+  "fact": "Statistics screens follow the current orientation and re-layout on width change; only the splash forces portrait. DateNote.h already shows the estimated-date note",
+  "id": 942632435177199589,
+  "source": "PagedStatsView.h:103; SyncSplashActivity.cpp:41; DateNote.h",
+  "topic": "ui"
+}

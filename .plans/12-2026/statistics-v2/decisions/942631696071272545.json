@@ -1,0 +1,8 @@
+{
+  "answer": "Boards without a clock chip sync the clock on every run. Boards with a chip sync it only while the time is not set; once set, the chip is trusted and the clock step does nothing",
+  "decided_by": "user",
+  "id": 942631696071272545,
+  "question": "How does the clock step work per board?",
+  "topic": "clock",
+  "why": "The chip is specialised hardware"
+}

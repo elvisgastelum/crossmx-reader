@@ -1,0 +1,11 @@
+{
+  "detail": "Wi-Fi join already shared in src/network/WifiJoin.cpp; only the callers policies differ",
+  "id": 942632081628832105,
+  "kind": "smell",
+  "lens": "delivery",
+  "recommendation": "Correct the fact",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Avoid redoing work"
+}

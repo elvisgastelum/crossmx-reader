@@ -1,0 +1,11 @@
+{
+  "detail": "No store for a fetched remote position nor for the old position",
+  "id": 942632081628829609,
+  "kind": "gap",
+  "lens": "design",
+  "recommendation": "One small versioned pending-position file",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Needed by silent wake, wake to Home, undo"
+}

@@ -1,0 +1,11 @@
+{
+  "detail": "Go back to 38% ends at the next sync, which can be the sleep sync minutes later",
+  "id": 942632081628699149,
+  "kind": "risk",
+  "lens": "experience",
+  "recommendation": "Keep it until the user goes back, or has read on for some pages, or a newer move replaces it",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Undo disappears before it is noticed"
+}

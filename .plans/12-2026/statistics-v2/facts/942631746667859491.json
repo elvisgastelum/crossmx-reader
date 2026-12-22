@@ -1,0 +1,6 @@
+{
+  "fact": "The fork ships X4 and X3 in one ESP32-C3 image and X4 Pro (ESP32-S3), statistics on; -rs-off twins have it off. X3 and X4 Pro have a clock chip, X4 has none",
+  "id": 942631746667859491,
+  "source": "platformio.fork.ini:12-62; BoardConfig.h:396-400",
+  "topic": "boards"
+}

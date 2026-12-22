@@ -1,0 +1,6 @@
+{
+  "fact": "With Keep Clock in Sleep off the X4 loses power in sleep, so elapsed time since the last sync is unknown without a chip",
+  "id": 942631746667924551,
+  "source": "SleepPolicy.cpp; hooks/sleep.md",
+  "topic": "splash"
+}

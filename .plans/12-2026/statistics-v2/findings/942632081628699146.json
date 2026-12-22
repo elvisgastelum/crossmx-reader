@@ -1,0 +1,11 @@
+{
+  "detail": "syncOnSleep defaults to off (KOReaderCredentialStore.h:49). With Automatic Sync off meaning no Wi-Fi, X4 users lose automatic clock sync after the update",
+  "id": 942632081628699146,
+  "kind": "gap",
+  "lens": "risk",
+  "recommendation": "Default on, and turn it on once at the update; keep the saved key",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Reading dates silently become estimates"
+}

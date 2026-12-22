@@ -1,0 +1,6 @@
+{
+  "fact": "Hub today: menu, This Device, All Devices activities; heat map code is reusable",
+  "id": 942631286133478861,
+  "source": "src/readingstats/ui/ReadingStatsMenuActivity.cpp; ThisDeviceActivity.cpp; AllDevicesActivity.cpp; HeatMap.h",
+  "topic": "ui"
+}

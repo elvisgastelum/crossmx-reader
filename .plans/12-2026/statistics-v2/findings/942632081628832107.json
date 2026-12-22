@@ -1,0 +1,11 @@
+{
+  "detail": "No per-trigger test criteria",
+  "id": 942632081628832107,
+  "kind": "gap",
+  "lens": "delivery",
+  "recommendation": "Host test per trigger for order and limit",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Order or limits could regress"
+}

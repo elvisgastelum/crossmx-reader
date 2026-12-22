@@ -1,0 +1,6 @@
+{
+  "fact": "The server already gives account totals: /api/v1/stats/overview (today, week, streaks, 365-day read bitmap, finished counts, seconds) and /api/v1/stats/summary (tod, dow, totals). The firmware downloads both",
+  "id": 942631286133452012,
+  "source": "crosspoint-sync docs/API.md:694-756; src/readingstats/sync/StatsPull.cpp:777",
+  "topic": "stats"
+}

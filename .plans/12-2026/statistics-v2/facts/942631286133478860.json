@@ -1,0 +1,6 @@
+{
+  "fact": "UploadState counter_id must never be regenerated",
+  "id": 942631286133478860,
+  "source": "src/readingstats/hooks/sync.md:52-59",
+  "topic": "stats"
+}

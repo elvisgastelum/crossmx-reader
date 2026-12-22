@@ -1,0 +1,11 @@
+{
+  "done_when": "1. SplashRun (src/readingstats/power/SplashRun.h/.cpp) loses its X4-only gate (SplashRun.cpp:1) and calls the process instead of its own clockSyncRun::run and dateAndPublish (SplashRun.cpp:99-107); it compiles for default and x4pro.\n2. Host test test/reading_stats/wake_splash: order clock, statistics up, book, statistics down; no new step after 20 s with a fake clock, 5 s per request; a Power press ends the run and the result is opening the book.\n3. Waking to Home runs the book step for the last open book with can-ask off: an Ask Every Time question is kept in the pending-position file, not shown (test); waking into that book asks it on the splash. With no last open book the book step is skipped and the result says the book line is hidden.\n4. The result per step (pending, current, done, skipped, failed) is reported after each step ends, for the screen to redraw.\n5. The run returns the end action: restart keeping the screen on the X4 and open directly (no restart) on the X3 and X4 Pro; the test pins both.\n6. The session log and counter_id are byte-identical after a run; flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maef6mps7ve3g",
+  "kind": "story",
+  "outcome": "When the splash is due, the splash run drives the shared process with the wake-splash trigger: clock, statistics up, book, statistics down, no new work after 20 seconds. Waking to Home also syncs the last open book, and a question for it waits until that book is opened. The run returns how the splash must end on each board.",
+  "size": "P3",
+  "title": "Wake splash run: shared process within 20 seconds, last book on a Home wake, end action per board",
+  "touches": "src/readingstats/power/SplashRun.h, src/readingstats/power/SplashRun.cpp, test/reading_stats/wake_splash",
+  "tracker_id": "SV2-24"
+}

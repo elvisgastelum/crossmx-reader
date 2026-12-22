@@ -1,0 +1,11 @@
+{
+  "detail": "Missing blocks: 98% rule to Timeline store, Timeline store to hub",
+  "id": 942632699567590714,
+  "kind": "gap",
+  "lens": "draft",
+  "recommendation": "Add both blocks",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Wrong order"
+}

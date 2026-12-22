@@ -1,0 +1,11 @@
+{
+  "done_when": "1. scripts/check_crossmx_hooks.sh, python3 test/test_crossmx_strings.py, the test/reading_stats host tests and the full host test suite pass.\n2. One pio build at a time: default, default-rs-off, x4pro and x4pro-rs-off build; the size check passes on default and x4pro with the string bytes and Accepted code growth lines in src/readingstats/hooks/i18n.md set to measured values.\n3. The trigger tests exist and pass: sleep_sync, wake_splash, silent_sync and manual_sync each assert step order and the time limit.\n4. Result numbers are written in the epic branch notes for the owner; no pull request into crossmx-development before the dev build test.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeepb4t8j3dq",
+  "kind": "story",
+  "outcome": "The epic branch is proven ready for a dev build: every check passes and the flag-off size limit is recorded.",
+  "size": "P1",
+  "title": "Epic gate: all checks and size check on default and x4pro",
+  "touches": "src/readingstats/hooks/i18n.md",
+  "tracker_id": "SV2-31"
+}

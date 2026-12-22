@@ -1,0 +1,6 @@
+{
+  "fact": "DeviceBooks is 2,596 bytes for 32 rows; sync needs 40 KB free with TLS; since= does not trim daily lists; pages over 32 KB are dropped",
+  "id": 942632435177199591,
+  "source": "StatsPull.cpp:53; StatsParsers.h:42,66-71",
+  "topic": "stats"
+}

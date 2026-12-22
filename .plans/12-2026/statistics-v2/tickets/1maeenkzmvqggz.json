@@ -1,0 +1,11 @@
+{
+  "done_when": "1. Shows title, author when known, a progress bar, Started, Finished, Days to Finish, Reading Time, Sessions and Avg Session; no scope line and no this-device or all-devices wording in BookStatsActivity.\n2. Chart is per day for short books and per week for long ones; the switch point is a named constant tested at both sides (a new model test in test/reading_stats/book_stats, built with the BarChart code).\n3. Back returns to the caller (host test with a stub caller).\n4. Empty and unknown values (no author, no finish date) have tested text; the estimated-date note shows when dates are estimates.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeenkzmvqggz",
+  "kind": "story",
+  "outcome": "Book Stats shows one book across all readers with no scope line, and a chart per day for short books or per week for long ones.",
+  "size": "P3",
+  "title": "Book Stats screen without scope line, chart per day or per week",
+  "touches": "src/readingstats/ui/BookStatsActivity.h, src/readingstats/ui/BookStatsActivity.cpp, src/readingstats/ui/BarChart.h, src/readingstats/ui/BarChart.cpp, test/reading_stats/book_stats",
+  "tracker_id": "SV2-10"
+}

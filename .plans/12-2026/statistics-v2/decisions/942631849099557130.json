@@ -1,0 +1,8 @@
+{
+  "answer": "X4 only. X3 and X4 Pro sync at sleep and at the wake splash",
+  "decided_by": "user",
+  "id": 942631849099557130,
+  "question": "Which boards wake silently?",
+  "topic": "silent wake",
+  "why": "No battery spent asleep and no new sleep code"
+}

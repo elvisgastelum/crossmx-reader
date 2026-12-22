@@ -1,0 +1,8 @@
+{
+  "answer": "Keep the on-device sum of this reader plus each other reader snapshot (StatsSource, StatsMerge); only the per-device screens and wording go",
+  "decided_by": "user",
+  "id": 942631696071639839,
+  "question": "How are totals worked out?",
+  "topic": "stats",
+  "why": "Tested, offline, per-day minutes"
+}

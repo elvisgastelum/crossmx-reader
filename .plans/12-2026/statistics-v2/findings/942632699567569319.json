@@ -1,0 +1,11 @@
+{
+  "detail": "Hub changes HeatMap while the sleep screens story uses it in the same wave",
+  "id": 942632699567569319,
+  "kind": "risk",
+  "lens": "draft",
+  "recommendation": "Hub keeps fit and draw signatures, or a block",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Sleep screen could break"
+}

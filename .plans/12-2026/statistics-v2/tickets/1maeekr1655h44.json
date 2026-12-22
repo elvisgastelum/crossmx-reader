@@ -1,0 +1,11 @@
+{
+  "done_when": "1. lib/I18n/translations/english.yaml and spanish.yaml (the only files with the STR_RS_ block) gain only these new keys: Catching up; All caught up; Not synced; Your place in %s; Reading statistics; Press power to skip; No Wi-Fi. Opening your book.; Opening your book; You read further; Continue at %d%%; Stay at %d%%; Go back to %d%%; Last read %s; Last read today, %s; Last read yesterday, %s; Where you left it here; Synced %s; Timeline; All time; Untitled book; Yesterday: %s.\n2. Texts that already exist are reused, not added: Clock (STR_CLOCK), Last 12 Weeks (STR_RS_LAST_12_WEEKS), Less (STR_RS_LESS), More (STR_RS_MORE), Finished (STR_RS_FINISHED) and Moved from %s to %s (STR_RS_SYNC_MOVED); git grep shows no second key with the same English text.\n3. Rewords: STR_RS_NO_FINISHED reads No finished books yet. A book counts when you reach 98%.; STR_RS_NEVER_SYNCED drops all devices; STR_SYNC_ON_SLEEP reads Automatic Sync in english.yaml and in each of the 12 translation files that hold it (key name unchanged). Per-device strings stay for now; the screen removal story deletes them.\n4. python3 test/test_crossmx_strings.py passes with the updated key list; the block count and the Total bytes added line in src/readingstats/hooks/i18n.md match a measured build.\n5. scripts/gen_i18n.py generates without error over all 35 files in lib/I18n/translations (languages without a key fall back to English).\n6. Flag-off size check passes on default and x4pro with the new recorded string bytes.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeekr1655h44",
+  "kind": "story",
+  "outcome": "Every new word the screens and splash need exists before the screens are built, so no later story edits the translation files for additions. The setting is called Automatic Sync in every language that translated it.",
+  "size": "P3",
+  "title": "Add the new words and rename Sync On Sleep to Automatic Sync",
+  "touches": "lib/I18n/translations/english.yaml, lib/I18n/translations/spanish.yaml, lib/I18n/translations/*.yaml (35 files; the 12 holding STR_SYNC_ON_SLEEP are edited), src/readingstats/hooks/i18n.md, test/test_crossmx_strings.py",
+  "tracker_id": "SV2-5"
+}

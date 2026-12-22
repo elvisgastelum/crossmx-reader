@@ -1,0 +1,6 @@
+{
+  "fact": "StatsSource already sums local stats plus each other reader snapshot once; it feeds SleepStyleBand.cpp:126, SleepStyleFull.cpp:169, AllDevicesActivity, RhythmActivity. StatsMerge feeds Finished Books and Book Stats. It gives per-day minutes and works offline",
+  "id": 942631353776067982,
+  "source": "src/readingstats/StatsSource.h:88; src/readingstats/StatsMerge.h",
+  "topic": "stats"
+}
