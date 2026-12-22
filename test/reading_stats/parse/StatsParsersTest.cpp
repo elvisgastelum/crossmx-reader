@@ -519,11 +519,68 @@ TEST_F(StatsParsers, DeviceBooksReadsTheDocumentedFields) {
   EXPECT_EQ(first.sessions, 9u);
   EXPECT_EQ(first.seconds, 8400u);
   EXPECT_EQ(first.pages, 310u);
+  EXPECT_STREQ(first.title, "Kokoro");
+  EXPECT_STREQ(first.author, "");  // null
   const statsParsers::DeviceBook& second = books->books[1];
   EXPECT_STREQ(second.document, "b2c3d4e5f60718293a4b5c6d7e8f90a1");
   EXPECT_EQ(second.sessions, 3u);
   EXPECT_EQ(second.seconds, 1200u);
   EXPECT_EQ(second.pages, 80u);
+  EXPECT_STREQ(second.title, "Botchan");
+  EXPECT_STREQ(second.author, "Natsume Soseki");
+}
+
+TEST_F(StatsParsers, DeviceBooksTitleAndAuthorAreOptionalAndACutEndsWithAnEllipsis) {
+  std::string longText;
+  for (int i = 0; i < 170; i++) longText += "\xE3\x81\x82";  // 510 bytes, three a character
+  const std::string head = "{\"device_id\":\"A1B2C3D4\",\"document\":";
+  const std::string stats = "\"stats\":{\"sessions\":1,\"seconds\":60}}";
+  fakehttp::reply(200, "{\"items\":[" + head + "\"aaaa\"," + stats + "," + head +
+                           "\"bbbb\",\"title\":7,\"author\":[]," + stats + "," + head + "\"cccc\",\"title\":\"" +
+                           longText + "\",\"author\":\"" + longText + "\"," + stats + "]}");
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  ASSERT_EQ(books->count, 3u);
+  for (size_t i = 0; i < 2; i++) {
+    EXPECT_STREQ(books->books[i].title, "");
+    EXPECT_STREQ(books->books[i].author, "");
+  }
+  EXPECT_EQ(std::string(books->books[2].title), longText.substr(0, 60) + "\xE2\x80\xA6");
+  EXPECT_EQ(std::string(books->books[2].author), longText.substr(0, 39) + "\xE2\x80\xA6");
+}
+
+TEST_F(StatsParsers, DeviceBooksKeepsTextsThatJustFit) {
+  const std::string title(statsParsers::BOOK_TITLE_SIZE - 1, 't');
+  const std::string author(statsParsers::BOOK_AUTHOR_SIZE - 1, 'a');
+  fakehttp::reply(200, "{\"items\":[{\"device_id\":\"A1B2C3D4\",\"document\":\"aaaa\",\"title\":\"" + title +
+                           "\",\"author\":\"" + author + "\",\"stats\":{\"sessions\":1,\"seconds\":60}}]}");
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  EXPECT_EQ(std::string(books->books[0].title), title);
+  EXPECT_EQ(std::string(books->books[0].author), author);
+}
+
+// The activity names the finished books but carries no title: a book only it lists has none.
+TEST_F(StatsParsers, ActivityBooksHaveNoTitle) {
+  EXPECT_EQ(fixture("activity.json").find("\"title\""), std::string::npos);
+}
+
+// The server takes up to 512 characters for each text; here all are ASCII.
+TEST_F(StatsParsers, DeviceBooksFullPageOfLongTitlesFitsTheBudget) {
+  std::string body = "{\"items\":[";
+  for (size_t i = 0; i < statsParsers::DEVICE_BOOKS_PAGE; i++) {
+    const std::string id = std::to_string(i);
+    if (i) body += ",";
+    body += "{\"device_id\":\"A1B2C3D4\",\"document\":\"d" + id + "\",\"title\":\"" + std::string(511, 't') + id +
+            "\",\"author\":\"" + std::string(511, 'a') + id + "\",\"stats\":{\"sessions\":1,\"seconds\":60}}";
+  }
+  fakehttp::reply(200, body + "]}");
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  EXPECT_EQ(books->count, 8u);
 }
 
 TEST_F(StatsParsers, DeviceBooksSendsTheCursorPercentEncoded) {

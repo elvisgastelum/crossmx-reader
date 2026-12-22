@@ -35,7 +35,8 @@
 // Devices". A listed device without rows adds nothing, as in StatsSource. Finished means
 // StatsMath::isFinished on either side: the local finish, or the activity's progress or finished_at.
 // The server's finish date wins over the local one. The server's own finished counts
-// (books_finished, completed) are never used.
+// (books_finished, completed) are never used. The local title wins; the rows' title serves
+// a book without one.
 namespace StatsMerge {
 
 using Scope = StatsSource::Scope;
@@ -46,9 +47,11 @@ using StatsSource::scopeText;
 // One server book: its activity entry and the other devices' rows for its document.
 struct ServerBook {
   char document[statsParsers::DOCUMENT_SIZE];
-  int32_t firstDay;   // local day of started_at; NO_DAY when unknown
-  int32_t finishDay;  // local day of finished_at when finished; NO_DAY otherwise
-  uint32_t sessions;  // other devices' rows, summed
+  int32_t firstDay;                             // local day of started_at; NO_DAY when unknown
+  int32_t finishDay;                            // local day of finished_at when finished; NO_DAY otherwise
+  char title[statsParsers::BOOK_TITLE_SIZE];    // of the first row that has one; empty when none does
+  char author[statsParsers::BOOK_AUTHOR_SIZE];  // the same
+  uint32_t sessions;                            // other devices' rows, summed
   uint32_t seconds;
   uint32_t pages;
   uint32_t pagedSeconds;  // seconds of the rows that have pages
@@ -59,7 +62,7 @@ struct ServerBook {
 
 constexpr size_t MAX_SERVER_BOOKS = statsParsers::MAX_ACTIVITY_BOOKS;
 
-// About 3.2 KB: allocate it.
+// About 6.5 KB: allocate it.
 struct ServerBooks {
   size_t count = 0;
   ServerBook books[MAX_SERVER_BOOKS];
@@ -93,13 +96,13 @@ ServerBook* find(ServerBooks& books, const char* document);
 
 // Reads the cached activity and other devices into out. False, with out empty, in the cases
 // above, when nothing is cached, or when memory is short: the screen then stays THIS_DEVICE.
-// Heap: the 3 KB Activity, freed; then the 0.75 KB Summary and one 2.6 KB DeviceBooks, freed on
+// Heap: the 3 KB Activity, freed; then the 0.75 KB Summary and one 5.8 KB DeviceBooks, freed on
 // return.
 bool loadServerBooks(ServerBooks& out);
 
 // One document's entry, read the same way without a ServerBooks. Same false cases. found tells
 // whether the activity lists it (rows count only then). days receives its cached per-book days
-// for the chart, or stays empty. Heap: the 3 KB Activity, freed; the 3.4 KB Summary and
+// for the chart, or stays empty. Heap: the 3 KB Activity, freed; the 6.5 KB Summary and
 // DeviceBooks block, freed; then days (1.4 KB).
 bool loadServerBook(const char* document, ServerBook& out, bool& found,
                     std::unique_ptr<statsParsers::BookActivity>& days);
@@ -114,18 +117,19 @@ size_t serverOnlyFinished(const ServerBooks& server);
 // formats it.
 struct MergedBook {
   StatsCache::Book book;
-  bool finished;      // finished locally or on the server
-  bool showTime;      // book.seconds is known; false for a book only the server knows
-  bool showSessions;  // sessions and average count every second of book.seconds
+  char author[statsParsers::BOOK_AUTHOR_SIZE];  // the server's; empty when unknown
+  bool finished;                                // finished locally or on the server
+  bool showTime;                                // book.seconds is known; false for a book only the server knows
+  bool showSessions;                            // sessions and average count every second of book.seconds
 };
 
 // Merges a local book with its server entry (nullptr: none): the activity's finish and dates, and
-// the other devices' rows added to the local sessions, time and pages. days, when given, are the
-// cached per-book days, merged into the weekly chart by the larger value per week; Book Stats uses
-// them per day for a short book.
+// the other devices' rows added to the local sessions, time and pages. The server's title only fills
+// an empty local one. days, when given, are the cached per-book days, merged into the weekly chart by
+// the larger value per week; Book Stats uses them per day for a short book.
 void mergeBook(const StatsCache::Book& local, const ServerBook* server, const statsParsers::BookActivity* days,
                MergedBook& out);
-// A finished book only the server knows: no title or chart; time, sessions and pages from the
+// A finished book only the server knows: no chart; title, author, time, sessions and pages from the
 // other devices' rows, unknown without them.
 void serverOnlyBook(const ServerBook& server, MergedBook& out);
 

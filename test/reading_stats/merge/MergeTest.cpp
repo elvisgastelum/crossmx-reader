@@ -553,7 +553,8 @@ TEST_F(StatsMergeTest, ServerOnlyBookTakesTheRows) {
 
   rsf::ListRow row{};
   StatsMerge::makeListRow(merged, StatsMerge::SERVER_ROW, false, row);
-  EXPECT_STREQ(kDoc, row.title);  // the server sends no title
+  EXPECT_STREQ("Untitled book", row.title);  // no row, so no title: never the hash
+  EXPECT_STREQ("", merged.author);
   EXPECT_STREQ("", row.detail);
   StatsMerge::makeListRow(merged, StatsMerge::SERVER_ROW, true, row);
   EXPECT_EQ(nullptr, strstr(row.detail, "0m"));
@@ -593,6 +594,52 @@ TEST_F(StatsMergeTest, ServerOnlyBookShowsTimeAndSessionsWithRows) {
   StatsMerge::buildBookStats(merged, true, rows);
   EXPECT_STREQ("1h 00m", valueOf(rows, tr(STR_RS_READING_TIME)));
   EXPECT_TRUE(hasRow(rows, tr(STR_RS_SESSIONS)));
+}
+
+// A row with metadata, as the parser fills it.
+statsParsers::DeviceBook titled(const char* document, const char* title, const char* author) {
+  statsParsers::DeviceBook b = row(document, 1, 60);
+  snprintf(b.title, sizeof(b.title), "%s", title);
+  snprintf(b.author, sizeof(b.author), "%s", author);
+  return b;
+}
+
+TEST_F(StatsMergeTest, ServerOnlyBookTakesTheFirstKnownTitleAndAuthor) {
+  const auto summary = summaryOf({kOther, kOther2});
+  g_records = {device(kOther, {titled(kDoc, "", "")}), device(kOther2, {titled(kDoc, "Botchan", "Natsume Soseki")})};
+  auto scratch = std::make_unique<statsParsers::DeviceBooks>();
+  auto server = serverWith({kDoc});
+  ASSERT_TRUE(StatsMerge::addOtherDevices(*server, devicesOf(summary, *scratch)));
+  StatsMerge::MergedBook merged;
+  StatsMerge::serverOnlyBook(server->books[0], merged);
+  EXPECT_STREQ("Botchan", merged.book.title);
+  EXPECT_STREQ("Natsume Soseki", merged.author);
+  rsf::ListRow listRow{};
+  StatsMerge::makeListRow(merged, StatsMerge::SERVER_ROW, true, listRow);
+  EXPECT_STREQ("Botchan", listRow.title);
+
+  // A later device's title does not replace the first one.
+  g_records = {device(kOther, {titled(kDoc, "Kokoro", "")}), device(kOther2, {titled(kDoc, "Botchan", "")})};
+  server = serverWith({kDoc});
+  ASSERT_TRUE(StatsMerge::addOtherDevices(*server, devicesOf(summary, *scratch)));
+  EXPECT_STREQ("Kokoro", server->books[0].title);
+}
+
+TEST_F(StatsMergeTest, LocalTitleWinsOverTheServerTitle) {
+  StatsMerge::ServerBook server{};
+  snprintf(server.title, sizeof(server.title), "Server title");
+  snprintf(server.author, sizeof(server.author), "Frank Herbert");
+  StatsCache::Book local = localBook(kDoc, true, kToday - 3, kToday, 1200, 0, 2);
+  StatsMerge::MergedBook merged;
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_STREQ("Dune", merged.book.title);
+  EXPECT_STREQ("Frank Herbert", merged.author);
+  local.title[0] = '\0';
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_STREQ("Server title", merged.book.title);
+  StatsMerge::mergeBook(local, nullptr, nullptr, merged);
+  EXPECT_STREQ("", merged.book.title);
+  EXPECT_STREQ("", merged.author);
 }
 
 TEST_F(StatsMergeTest, LocalOnlyBookKeepsEveryRow) {

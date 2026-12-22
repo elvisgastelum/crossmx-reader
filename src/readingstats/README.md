@@ -51,7 +51,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 3 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. Version 3 keeps the layout and counts a book as finished from 98%; the next upload sends the books this changed again, under the same `counter_id`. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:79`) | 3 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); until Sync, Finished Books and Book Stats show this device only. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:80`) | 4 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author. Until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
@@ -304,7 +304,8 @@ one.
    black, the larger figure instead of the sum.
 9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
    heads the list ("N books · M this year"); selecting it opens Book Stats with
-   the title, the author when the book is in Recent Books, a progress bar at
+   the title, the author when the book is in Recent Books or the server knows
+   it, a progress bar at
    100%, Started, Finished, Days to Finish, Reading Time, Sessions and Avg
    Session ("--" when unknown), and a "Minutes per Day" chart. A book read over
    more than 14 days shows "Minutes per Week" instead. Book Stats has no "This
@@ -318,6 +319,9 @@ one.
    this device, then reopen Finished Books without Sync: the new minutes
    are added once. Failure signs: the larger figure shown, the new minutes
    counted twice or not at all, "All Devices" missing after Sync.
+   A finished book never opened on this device shows its title and author from
+   the server, or "Untitled book" when no other device sent statistics for it or
+   the server has no title. Failure sign: a 32-character code as the title.
 10. **Stats on Sleep Screen.** Settings > Display > Sleep Screen lists the
     upstream modes, then Statistics, Custom + Statistics and Cover + Statistics.
     Choose Statistics, then sleep. Expected: today's reading, streak, averages

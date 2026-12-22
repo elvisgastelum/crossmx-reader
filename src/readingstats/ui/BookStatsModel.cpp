@@ -95,8 +95,7 @@ void buildChart(const StatsCache::Book& book, const uint32_t localSessions, cons
 }
 
 void buildHead(const StatsCache::Book& book, const bool isFinished, const char* author, Head& out) {
-  // Never the document hash: it means nothing to the reader.
-  finished::copyTitle(out.title, sizeof(out.title), book.title[0] != '\0' ? book.title : tr(STR_RS_UNTITLED_BOOK), "");
+  finished::copyTitle(out.title, sizeof(out.title), book.title);
   size_t length = author != nullptr ? strlen(author) : 0;
   if (length >= sizeof(out.author)) {
     length = static_cast<size_t>(utf8SafeTruncateBuffer(author, static_cast<int>(sizeof(out.author) - 1)));

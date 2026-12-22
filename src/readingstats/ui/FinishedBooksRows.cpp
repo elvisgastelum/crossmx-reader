@@ -99,9 +99,9 @@ size_t insertNewestFirst(ListRow* rows, size_t count, const size_t capacity, con
   return count + 1;
 }
 
-void copyTitle(char* out, const size_t size, const char* title, const char* doc) {
+void copyTitle(char* out, const size_t size, const char* title) {
   if (size == 0) return;
-  const char* text = title != nullptr && title[0] != '\0' ? title : (doc != nullptr ? doc : "");
+  const char* text = title != nullptr && title[0] != '\0' ? title : tr(STR_RS_UNTITLED_BOOK);
   const size_t len = strlen(text);
   if (len < size) {
     memcpy(out, text, len + 1);
@@ -117,7 +117,7 @@ void copyTitle(char* out, const size_t size, const char* title, const char* doc)
 void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool datesKnown, ListRow& out) {
   out.finishDay = book.finishDay;
   out.bookIndex = index;
-  copyTitle(out.title, sizeof(out.title), book.title, book.doc);
+  copyTitle(out.title, sizeof(out.title), book.title);
 
   char duration[24];
   DateFormat::formatDuration(duration, sizeof(duration), book.seconds);

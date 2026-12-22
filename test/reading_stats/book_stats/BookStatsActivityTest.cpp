@@ -1,5 +1,6 @@
 #include <HalStorage.h>
 #include <I18n.h>
+#include <SecureHttpClient.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -13,7 +14,10 @@
 #include "readingstats/LocalStats.h"
 #include "readingstats/SessionLogReader.h"
 #include "readingstats/StatsCache.h"
+#include "readingstats/StatsMerge.h"
+#include "readingstats/sync/StatsPull.h"
 #include "sync/SyncEngine.h"
+#include "sync/SyncRequest.h"
 
 // The real Book Stats screen over a session log, opened by another activity.
 
@@ -157,6 +161,52 @@ TEST_F(BookStatsScreenTest, AuthorNeedsTheSameDocument) {
   const auto texts = allTexts();
   EXPECT_TRUE(has(texts, "Frank Herbert"));
   EXPECT_FALSE(has(texts, "Someone Else"));
+}
+
+TEST_F(BookStatsScreenTest, ServerMetadataFillsWhatThisReaderLacks) {
+  readOver(kDay + 2);
+  // Another device read the local book and one never opened here; both are finished on the server.
+  const auto item = [](const char* doc, const char* title, const char* author) {
+    return std::string("{\"device_id\":\"DEV00001\",\"document\":\"") + doc + "\",\"title\":\"" + title +
+           "\",\"author\":\"" + author + "\",\"stats\":{\"sessions\":1,\"seconds\":600,\"pages\":9}}";
+  };
+  const auto finished = [](const char* doc) {
+    return std::string("{\"document\":\"") + doc + "\",\"percentage\":1,\"finished_at\":1767700000}";
+  };
+  fakehttp::reset();
+  fakehttp::reply(200, "{\"sessions\":1,\"seconds\":600,\"devices\":[{\"device_id\":\"DEV00001\"}]}");
+  fakehttp::reply(404, "");  // overview
+  fakehttp::reply(200, "{\"books\":[" + finished(kDoc) + "," + finished(kOtherDoc) + "]}");
+  fakehttp::reply(404, "");  // the device's snapshot
+  fakehttp::reply(200, "{\"items\":[" + item(kDoc, "Server Dune", "Server Herbert") + "," +
+                           item(kOtherDoc, "Botchan", "Natsume Soseki") + "],\"next\":null}");
+  fakehttp::reply(404, "");  // the local book's activity
+  {
+    SyncRequest sync;
+    ASSERT_EQ(StatsPull::State::OK,
+              StatsPull::download(sync, StatsSyncClient::Mode::REFRESH, StatsPull::State::OK, nullptr));
+  }
+  ASSERT_TRUE(fakehttp::responses.empty());
+
+  open(StatsMerge::SERVER_ROW | 1);
+  auto texts = allTexts();
+  EXPECT_TRUE(has(texts, "Botchan"));
+  EXPECT_TRUE(has(texts, "Natsume Soseki"));
+  EXPECT_FALSE(has(texts, kOtherDoc));
+
+  // The local title stays; the author is the server's until Recent Books knows it.
+  Activity::stack.pop_back();
+  open();
+  texts = allTexts();
+  EXPECT_TRUE(has(texts, "Dune"));
+  EXPECT_TRUE(has(texts, "Server Herbert"));
+  Activity::stack.pop_back();
+  RECENT_BOOKS.books.push_back({"/dune.epub", "Dune", "Frank Herbert", ""});
+  syncEngine::documentIds["/dune.epub"] = kDoc;
+  open();
+  texts = allTexts();
+  EXPECT_TRUE(has(texts, "Frank Herbert"));
+  EXPECT_FALSE(has(texts, "Server Herbert"));
 }
 
 TEST_F(BookStatsScreenTest, EstimatedNoteFollowsTheTimeState) {

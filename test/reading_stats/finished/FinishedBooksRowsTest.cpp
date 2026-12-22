@@ -113,14 +113,25 @@ TEST_F(FinishedRowsTest, ListsBeforeIsConstexpr) {
 
 TEST_F(FinishedRowsTest, CopyTitleShortAsIs) {
   char out[kTitleBytes];
-  copyTitle(out, sizeof(out), "Dune", "abc");
+  copyTitle(out, sizeof(out), "Dune");
   EXPECT_STREQ("Dune", out);
 }
 
-TEST_F(FinishedRowsTest, CopyTitleEmptyFallsBackToDoc) {
+TEST_F(FinishedRowsTest, CopyTitleEmptyIsUntitled) {
   char out[kTitleBytes];
-  copyTitle(out, sizeof(out), "", "deadbeef");
-  EXPECT_STREQ("deadbeef", out);
+  copyTitle(out, sizeof(out), "");
+  EXPECT_STREQ("Untitled book", out);
+  copyTitle(out, sizeof(out), nullptr);
+  EXPECT_STREQ("Untitled book", out);
+}
+
+TEST_F(FinishedRowsTest, ListRowNeverShowsTheDocumentHash) {
+  ListRow row{};
+  makeListRow(makeBook("", "0123456789abcdef0123456789abcdef", 1, 2, 60, 1), 0, true, row);
+  EXPECT_STREQ("Untitled book", row.title);
+  I18N.setLanguage(Language::ES);
+  makeListRow(makeBook("", "0123456789abcdef0123456789abcdef", 1, 2, 60, 1), 0, true, row);
+  EXPECT_STREQ("Libro sin t\xC3\xADtulo", row.title);
 }
 
 TEST_F(FinishedRowsTest, CopyTitleLongEndsWithEllipsisAtCharacterBoundary) {
@@ -128,7 +139,7 @@ TEST_F(FinishedRowsTest, CopyTitleLongEndsWithEllipsisAtCharacterBoundary) {
   for (int i = 0; i < 100; i++) title += "\xC3\xA9";  // é
   char out[kTitleBytes];
   memset(out, 'x', sizeof(out));
-  copyTitle(out, sizeof(out), title.c_str(), "abc");
+  copyTitle(out, sizeof(out), title.c_str());
   const size_t len = strlen(out);
   ASSERT_LT(len, sizeof(out));
   ASSERT_GE(len, 3u);

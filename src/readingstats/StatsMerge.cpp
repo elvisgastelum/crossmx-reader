@@ -35,6 +35,12 @@ uint32_t addCapped(const uint32_t a, const uint32_t b) { return b > UINT32_MAX -
 
 void copyDocument(char* out, const size_t size, const char* document) { snprintf(out, size, "%s", document); }
 
+// Fills an empty text; keeps one already there.
+template <size_t N>
+void fillText(char (&out)[N], const char* text) {
+  if (out[0] == '\0') snprintf(out, N, "%s", text);
+}
+
 ServerBook* entryFor(ServerBooks& books, const char* document) {
   if (document == nullptr || document[0] == '\0') return nullptr;
   if (ServerBook* found = find(books, document)) return found;
@@ -100,6 +106,8 @@ void addRow(ServerBook& out, const statsParsers::DeviceBook& row) {
   out.seconds = addCapped(out.seconds, row.seconds);
   out.pages = addCapped(out.pages, row.pages);
   if (row.pages > 0) out.pagedSeconds = addCapped(out.pagedSeconds, row.seconds);
+  fillText(out.title, row.title);
+  fillText(out.author, row.author);
   out.hasRows = true;
 }
 
@@ -179,7 +187,7 @@ bool addOtherDevices(const OtherDevices& devices, ServerBook& out) {
 
 namespace {
 
-// The cached summary and one device record, about 3.4 KB (Summary 0.75 KB + DeviceBooks 2.6 KB): one block, freed by
+// The cached summary and one device record, about 6.5 KB (Summary 0.75 KB + DeviceBooks 5.8 KB): one block, freed by
 // the caller. A second DeviceBooks or a stack copy would not fit beside the Activity or the screen.
 struct OtherBlock {
   statsParsers::Summary summary;
@@ -279,8 +287,11 @@ void mergeBook(const StatsCache::Book& local, const ServerBook* server, const st
   out.finished = local.finished;
   out.showTime = true;
   out.showSessions = true;
+  out.author[0] = '\0';
   if (server == nullptr) return;
 
+  fillText(out.book.title, server->title);
+  fillText(out.author, server->author);
   out.finished = local.finished || server->finished;
   out.book.finished = out.finished;
   // The server's finish day wins; the local one counts until the server has a date.
@@ -299,6 +310,9 @@ void mergeBook(const StatsCache::Book& local, const ServerBook* server, const st
 void serverOnlyBook(const ServerBook& server, MergedBook& out) {
   out.book = StatsCache::Book{};
   copyDocument(out.book.doc, sizeof(out.book.doc), server.document);
+  fillText(out.book.title, server.title);
+  out.author[0] = '\0';
+  fillText(out.author, server.author);
   out.book.firstDay = server.firstDay;
   out.book.lastDay = server.finishDay;
   out.book.finishDay = server.finishDay;

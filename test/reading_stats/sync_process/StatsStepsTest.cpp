@@ -3,7 +3,7 @@
 //
 // Heap: the steps add no new kind of block. Each makes one SyncRequest, as the refresh and the sleep sync do. Up then
 // uses the blocks of readingSessionLog::upload and StatsUploader, down those of StatsPull, where the book rows of one
-// reader stay the reference: DeviceBooks, 2,596 bytes for 32 rows.
+// reader stay the reference: DeviceBooks, 5,924 bytes for 32 rows.
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HalClock.h>
@@ -75,7 +75,7 @@ using syncProcess::StepId;
 using syncProcess::Trigger;
 using Urls = std::vector<std::string>;
 
-static_assert(sizeof(statsParsers::DeviceBooks) == 2596);
+static_assert(sizeof(statsParsers::DeviceBooks) == 5924);
 
 constexpr Trigger ALL_TRIGGERS[] = {Trigger::SLEEP, Trigger::WAKE_SPLASH, Trigger::SILENT_WAKE, Trigger::MANUAL};
 constexpr int64_t DAY = 86400;

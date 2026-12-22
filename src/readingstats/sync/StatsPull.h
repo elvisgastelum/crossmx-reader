@@ -77,7 +77,7 @@ enum class State : uint8_t {
 constexpr char PATH[] = "/.crosspoint/reading_stats_server.bin";
 constexpr char TEMP_PATH[] = "/.crosspoint/reading_stats_server.tmp";
 constexpr char BACKUP_PATH[] = "/.crosspoint/reading_stats_server.bin.bak";
-constexpr uint8_t VERSION = 3;
+constexpr uint8_t VERSION = 4;
 constexpr size_t HEADER_SIZE = 12;
 constexpr size_t RECORD_HEADER_SIZE = 12;
 constexpr size_t STATE_SIZE = 12;
@@ -133,7 +133,7 @@ State precheck();
 // 3 KB) beside the parser's own block, freed before the next request, plus the book list
 // (about 0.4 KB) during the per-book GETs and the device id list (about 0.3 KB) from the
 // summary GET to the end of the device-book GETs, and one block of the device book rows
-// (about 2.6 KB plus two page cursors, under 3 KB) during those GETs.
+// (about 5.8 KB plus two page cursors, about 6 KB) during those GETs.
 State refresh(SyncRequest& sync);
 
 // The probe of refresh() alone: precheck()'s states, FAILED when sync is not ready, else what the
@@ -163,7 +163,7 @@ bool findBookActivity(const char* document, statsParsers::BookActivity& out, uin
 // device. fetchedAt is when the snapshot was fetched, not out.device.updatedAt.
 bool readDeviceStats(size_t index, statsParsers::DeviceStats& out, uint32_t* fetchedAt = nullptr);
 // The index-th DEVICE_BOOKS record (0 .. Info::deviceBookCount - 1), in the summary's order. Never
-// this device. DeviceBooks is about 2.6 KB: allocate it.
+// this device. DeviceBooks is about 5.8 KB: allocate it.
 bool readDeviceBooks(size_t index, statsParsers::DeviceBooks& out, uint32_t* fetchedAt = nullptr);
 
 }  // namespace StatsPull

@@ -54,9 +54,9 @@ size_t insertNewestFirst(ListRow* rows, size_t count, size_t capacity, const Lis
 // "finish date · reading time · days to finish" (the date parts when known).
 void makeListRow(const StatsCache::Book& book, uint32_t index, bool datesKnown, ListRow& out);
 
-// Book title, or the doc id when the log had none. Longer text is cut at a UTF-8
-// boundary and ends with "…".
-void copyTitle(char* out, size_t size, const char* title, const char* doc);
+// Book title, or "Untitled book" when it is empty: never the document hash, which means
+// nothing to the reader. Longer text is cut at a UTF-8 boundary and ends with "…".
+void copyTitle(char* out, size_t size, const char* title);
 
 // "7 books · 5 this year" when the current year is known (currentYear > 0),
 // else "7 finished". STR_RS_NEWEST_FIRST is left out: in Spanish it pushes the

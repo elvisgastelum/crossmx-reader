@@ -115,7 +115,7 @@ void FinishedBooksActivity::loadRows() {
   } else {
     finished = cache->booksFinished;
     cache.reset();  // about 4.5 KB back before the server books and the rows
-    // About 3.2 KB, kept while the rows are built. Without it the list is this device's alone.
+    // About 6.5 KB, kept while the rows are built. Without it the list is this device's alone.
     server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
     if (server && !StatsMerge::loadServerBooks(*server)) server.reset();
     CountState counted{server.get(), 0};
