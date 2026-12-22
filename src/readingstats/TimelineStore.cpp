@@ -61,6 +61,15 @@ std::unique_ptr<TimelineStore> TimelineStore::load(const int32_t today) {
     if (log.failed()) return nullptr;
   }
   store->loadOthers();
+  // Last: a session's or a row's title goes before one from the progress list.
+  StatsPull::forEachBookTitle(
+      [](const statsParsers::BookTitle& found, void* context) {
+        auto& self = *static_cast<TimelineStore*>(context);
+        uint8_t doc[DOC_BYTES];
+        const int book = parseDocument(found.document, doc) ? self.findBook(doc) : -1;
+        if (book >= 0 && self.books_[book].title[0] == '\0') setTitle(self.books_[book], found.title);
+      },
+      store.get());
   return store;
 }
 

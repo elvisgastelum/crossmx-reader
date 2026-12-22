@@ -36,7 +36,7 @@
 // StatsMath::isFinished on either side: the local finish, or the activity's progress or finished_at.
 // The server's finish date wins over the local one. The server's own finished counts
 // (books_finished, completed) are never used. The local title wins; the rows' title serves
-// a book without one.
+// a book without one, then the title ProgressTitles found in the server's progress list.
 namespace StatsMerge {
 
 using Scope = StatsSource::Scope;
@@ -49,7 +49,7 @@ struct ServerBook {
   char document[statsParsers::DOCUMENT_SIZE];
   int32_t firstDay;                             // local day of started_at; NO_DAY when unknown
   int32_t finishDay;                            // local day of finished_at when finished; NO_DAY otherwise
-  char title[statsParsers::BOOK_TITLE_SIZE];    // of the first row that has one; empty when none does
+  char title[statsParsers::BOOK_TITLE_SIZE];    // of the first row that has one, else the progress list's
   char author[statsParsers::BOOK_AUTHOR_SIZE];  // the same
   uint32_t sessions;                            // other devices' rows, summed
   uint32_t seconds;

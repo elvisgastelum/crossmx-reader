@@ -235,6 +235,13 @@ struct DeviceDays {
 };
 static_assert(sizeof(DeviceDays) <= 16 * 1024 - DEVICE_BOOKS_MAX_HEAP, "the days no longer fit what the parse gave up");
 
+// The title and author of one book, from GET /api/v1/progress. StatsPull stores one per file record. 172 bytes.
+struct BookTitle {
+  char document[DOCUMENT_SIZE];
+  char title[BOOK_TITLE_SIZE];  // empty until one is found
+  char author[BOOK_AUTHOR_SIZE];
+};
+
 // utcOffsetMinutes: local time minus UTC, as StatsMath::utcOffsetMinutesAt gives it. The query's
 // tz is its negation (JavaScript getTimezoneOffset), clamped to -840..720.
 StatsSyncClient::Outcome fetchSummary(StatsSyncClient& client, Summary& out);
@@ -265,6 +272,13 @@ StatsSyncClient::Outcome fetchDeviceStats(StatsSyncClient& client, const char* d
 StatsSyncClient::Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBooks& out,
                                           char (&next)[CURSOR_SIZE], DeviceDays* days = nullptr,
                                           int32_t today = StatsMath::NO_DAY);
+// One page of GET /api/v1/progress?limit=PROGRESS_TITLES_LIMIT[&cursor=] (ProgressTitles.h holds its limits).
+// Fills title and author of the first count entries of wanted, at most 32, whose bit is set in pending and whose
+// document is on the page (either case), and clears the bit: the list has each document once, so a null title is
+// final for this run. An item without a valid document is skipped. cursor: "" for the first page; on OK it receives
+// the answer's next cursor, or "" on the last page. A 404 returns NOT_FOUND and marks nothing.
+StatsSyncClient::Outcome fetchProgressTitles(StatsSyncClient& client, char (&cursor)[CURSOR_SIZE], BookTitle* wanted,
+                                             size_t count, uint32_t& pending);
 // Empties out for this device. deviceId is shorter than DEVICE_ID_SIZE.
 void clearDeviceDays(DeviceDays& out, const char* deviceId);
 
