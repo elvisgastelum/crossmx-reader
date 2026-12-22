@@ -442,12 +442,13 @@ Wi-Fi and cannot loop, that `clockSyncRun::run()` scans, stops on a stop request
 radio off before it saves the correction and leaves held sessions held, and that the stop is checked
 within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, the order
 of its steps and their 20 s limit, that it dates the held sessions, what a power press and a crash leave behind, that a
-wake to Home syncs the last book and keeps a question for it, how the page ends on each board, and that with Automatic
-Sync off it writes no file and starts no radio. `wake_sync` proves the book sync of that page: the order of its phases, the
+wake to Home syncs the last book and keeps a question for it, how the page ends on each board, what it says for each
+result, that it is drawn only at the end of a step, that the page and its question fit, and that with Automatic Sync off
+it writes no file and starts no radio. `wake_sync` proves the book sync of that page: the order of its phases, the
 shared limit, the stop and memory checks before each phase, that unsent data stays queued, and when the page moves to
-another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. It also proves that a wake with no screen
-only fetches and keeps the position, with no renderer, framebuffer or book, and that the next wake applies it without
-Wi-Fi. `seen_records` proves the file of handled records and
+another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. It
+also proves that a wake with no screen only fetches and keeps the position, with no renderer, framebuffer or book, and
+that the next wake applies it without Wi-Fi. `seen_records` proves the file of handled records and
 `credential_default` the start value of Sync Behavior.
 
 `policy_off` covers the whole flow in one test with the setting off: sleep, wake, clock text, sessions and the clock
@@ -508,10 +509,10 @@ Low battery:
     and the 24-hour clock. Expected: every text is complete. "--:--" may sit slightly higher in the header than digits
     do. Failure signs: cut text, or text over the battery, the title or the page progress.
 
-The "Syncing device" page. It needs Automatic Sync on, a saved network, and a last sync 3 hours ago or more,
-whatever the time shows. "Make a sync due" below means: delete `/.crosspoint/sync_age.bin`, or cut the power (sleep at
-20% or less off USB, or pull the battery). A complete sync at sleep starts the 3 hours again, so delete the file with
-the card out, after the sleep. Then wake:
+The "Syncing device" page, with the title "Catching up". It needs Automatic Sync on, a saved network, and a last sync 3
+hours ago or more, whatever the time shows. "Make a sync due" below means: delete `/.crosspoint/sync_age.bin`, or cut
+the power (sleep at 20% or less off USB, or pull the battery). A complete sync at sleep starts the 3 hours again, so
+delete the file with the card out, after the sleep. Then wake:
 
 14. **"Syncing device" shows only when a sync is due.** Make a sync due and wake with a saved network in range.
     Expected: the page shows once and the clock is "13:00". Sleep and wake again: no page. Then make a sync due and wake
@@ -525,10 +526,11 @@ the card out, after the sleep. Then wake:
     memory back. Failure signs: a chapter that does not build, missing images, a restart in the serial log, a page turn or
     a menu nobody asked for, an "insufficient heap" or out-of-memory line.
 16. **"Syncing device" ends by itself.** Do it again with the network out of range, then with a network that has no
-    internet. Expected: "Sync failed" within about 20 s, then the book opens on the same page; no new page for 3 hours. On
-    a board with a clock chip that has no time yet, and on an X4 without a kept clock: the page again at the next wake.
-17. **Power during "Syncing device".** Hold power, once at the start and once while "Sync Progress" shows. Expected: the
-    device sleeps, in the second case when that phase ends, and the next wake opens the book.
+    internet. Expected: "Not synced" within about 20 s, with "No Wi-Fi. Opening your book." only when the network is out
+    of range, then the book opens on the same page; no new page for 3 hours. On a board with a clock chip that has no
+    time yet, and on an X4 without a kept clock: the page again at the next wake.
+17. **Power during "Syncing device".** Hold power, once at the start and once while the book line has the filled square.
+    Expected: the device sleeps, in the second case when that phase ends, and the next wake opens the book.
 18. **Crash or battery pull during "Syncing device".** Reset the device, and in another run pull the battery, while the
     page shows, then start it. Expected: the book opens without the page and without Wi-Fi, and the device does not go
     back to sleep. Failure signs: the page again at that start, a crash screen, a loop.
@@ -546,13 +548,13 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
     uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
     bookmark is missing or doubled on the server, the server's progress moved back.
 22. **Smart Sync at wake.** With Smart Sync, sync the book on the X4 first, read further on another device and sync it
-    there, then make a sync due and wake. Expected: "Moved from ... to ...", and the book opens on that page. Then
-    delete `/.crosspoint/sync_seen_v1.bin`, go back to an earlier page and repeat: it moves again, without a
-    question.
-23. **Ask Every Time at wake.** The same with Ask Every Time. Expected: a question with both positions; "Continue from
-    there" opens that page, "Stay here" keeps yours, and with no answer until auto-sleep the next wake opens the book on
-    your page.
-24. **No repeat.** After a move or "Stay here", cause the "Syncing device" page again with no new reading elsewhere.
+    there, then make a sync due and wake. Expected: "All caught up", "Moved from 38% to 44%" under the book, and the
+    book opens on that page. Then delete `/.crosspoint/sync_seen_v1.bin`, go back to an earlier page and repeat: it
+    moves again, without a question.
+23. **Ask Every Time at wake.** The same with Ask Every Time. Expected: "You read further" with both positions and when
+    you read last; "Continue at 44%" opens that page, "Stay at 38%" keeps yours, and with no answer until auto-sleep the
+    next wake opens the book on your page.
+24. **No repeat.** After a move or "Stay", cause the "Syncing device" page again with no new reading elsewhere.
     Expected: no move and no question, also after Go to % back.
 25. **Button held into the question.** Hold Confirm during the sync until the question shows, then release. Expected:
     the question stays open. On an X4 Pro do the same with a finger on the screen. Then leave the question with the Home
@@ -563,7 +565,7 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
 27. **Memory in the book sync.** Keep the serial log open in a book sync with a long chapter and Sync Clippings on, and
     note the free stack, the lowest free heap and the largest block. Failure signs: an "insufficient heap" line, a
     crash, a restart loop.
-28. **Spanish.** Repeat a move and a question in Spanish. Expected: the sync line and the question fit. Failure signs: cut
+28. **Spanish.** Repeat a move and a question in Spanish. Expected: the lines and the question fit. Failure signs: cut
     text, ghost text from the line before.
 
 The setting itself:

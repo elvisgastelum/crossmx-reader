@@ -43,6 +43,7 @@
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
+#include "readingstats/ui/SyncSplashModel.h"
 #include "sync/BookmarkSync.h"
 #include "sync/SyncRequest.h"
 #include "util/PluginEvents.h"
@@ -249,6 +250,12 @@ bool powerPressed(void*) {
 // What the page is told: "<step>:<status>" after each change.
 std::vector<std::string> told;
 std::vector<bool> toldBookHidden;
+// The page itself, and how often it would be drawn after its first paint.
+readingstats::SyncSplashModel page;
+size_t redraws = 0;
+size_t stepEnds() {
+  return std::count_if(told.begin(), told.end(), [](const std::string& t) { return t.find(":running") == t.npos; });
+}
 void onStep(void*, const StepId step, const splashSync::Result& result) {
   static const char* const STEPS[] = {"clock", "up", "book", "down"};
   static const char* const STATUS[] = {"pending", "running", "done", "skipped", "failed", "unfinished"};
@@ -257,6 +264,7 @@ void onStep(void*, const StepId step, const splashSync::Result& result) {
   told.push_back(std::string(STEPS[static_cast<int>(step)]) + ":" +
                  STATUS[static_cast<int>(result.report[step].status)]);
   toldBookHidden.push_back(result.bookLineHidden);
+  if (page.stepChanged(step, result, WiFi.status() == WL_CONNECTED)) ++redraws;
 }
 
 splashSync::Result wake(const bool toBook = true, const std::string& book = BOOK,
@@ -265,6 +273,8 @@ splashSync::Result wake(const bool toBook = true, const std::string& book = BOOK
   sentAt.clear();
   told.clear();
   toldBookHidden.clear();
+  redraws = 0;
+  page.start(toBook, splashSync::syncsBook(book), "A Book");
   GfxRenderer renderer;
   splashSync::Result result;
   splashSync::run({.renderer = renderer,
@@ -398,6 +408,28 @@ TEST_F(SplashSyncTest, EachStepIsToldWhenItStartsAndWhenItEnds) {
   server.stock = false;
   wake();
   EXPECT_NE(std::find(told.begin(), told.end(), "book:failed"), told.end());
+}
+
+TEST_F(SplashSyncTest, ThePageIsDrawnOnceForEachStepThatEnds) {
+  queueSession();
+  wake();
+  EXPECT_EQ(stepEnds(), 4u);
+  EXPECT_EQ(redraws + 1, stepEnds()) << "the last step ends with the result";
+
+  // Without a network every step fails at once: the result is the only new picture.
+  nextWake();
+  outOfRange();
+  const splashSync::Result failed = wake();
+  EXPECT_EQ(failed.report.outcome, Outcome::NO_WIFI);
+  EXPECT_EQ(stepEnds(), 4u);
+  EXPECT_EQ(redraws, 0u);
+
+  // A power press: the page is not drawn for the steps it cut.
+  nextWake();
+  fake_wifi::inRange = {{"A", -50}};
+  powerAt = fake_arduino::ticks + 100;
+  EXPECT_EQ(wake().report.outcome, Outcome::STOPPED);
+  EXPECT_EQ(redraws, 0u);
 }
 
 TEST_F(SplashSyncTest, AfterTwentySecondsNothingStartsAndTheNextRunSendsWhatWasLeft) {

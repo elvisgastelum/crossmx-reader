@@ -324,107 +324,11 @@ TEST_F(SleepStatsTest, UnknownProgressKeepsTheBookWithoutAPercent) {
   EXPECT_STREQ("", page.progressText);
 }
 
-TEST_F(SleepStatsTest, FullPageLeavesTheAuthorEmptyAndStillHidesAFinishedBook) {
+TEST_F(SleepStatsTest, FullPageHidesAFinishedBook) {
   const auto summary = sampleSummary();
-  const FullPage page = fill(*summary, true, kToday, "The Quiet Harbor", 64);
-  EXPECT_STREQ("", page.author);
   EXPECT_FALSE(fill(*summary, true, kToday, "The Quiet Harbor", 100).hasBook);
   EXPECT_FALSE(fill(*summary, true, kToday, "The Quiet Harbor", 98).hasBook);
   EXPECT_TRUE(fill(*summary, true, kToday, "The Quiet Harbor", 97).hasBook);
-}
-
-FullPage splash(const StatsCache::Summary& summary, const bool datesKnown, const int32_t today,
-                const SleepStats::SplashBook* book, const char* note = nullptr) {
-  auto page = std::make_unique<FullPage>();
-  SleepStats::fillSplashPage(summary, datesKnown, today, book, *page, note);
-  return *page;
-}
-
-TEST_F(SleepStatsTest, SplashPageShowsTheFiguresAndTheBookWithItsAuthor) {
-  const auto summary = sampleSummary();
-  const SleepStats::SplashBook book{"The Quiet Harbor", "Ana Soler", 64};
-  const FullPage page = splash(*summary, true, kToday, &book);
-  EXPECT_TRUE(page.dated);
-  EXPECT_STREQ("42m", page.todayValue);
-  EXPECT_EQ((std::vector<std::string>{"7-day avg", "this week", "Books Finished"}), boxLabels(page));
-  EXPECT_TRUE(page.hasBook);
-  EXPECT_STREQ("The Quiet Harbor", page.title);
-  EXPECT_STREQ("Ana Soler", page.author);
-  EXPECT_EQ(64, page.progress);
-  EXPECT_STREQ("64%", page.progressText);
-}
-
-TEST_F(SleepStatsTest, SplashPageShowsAFinishedBookAt100Percent) {
-  const auto summary = sampleSummary();
-  const SleepStats::SplashBook book{"Done Book", "Ana Soler", 100};
-  const FullPage page = splash(*summary, true, kToday, &book);
-  EXPECT_TRUE(page.hasBook);
-  EXPECT_EQ(100, page.progress);
-  EXPECT_STREQ("100%", page.progressText);
-}
-
-TEST_F(SleepStatsTest, SplashPageKeepsTheBookWithUnknownProgressOrNoAuthor) {
-  const auto summary = sampleSummary();
-  const SleepStats::SplashBook book{"The Quiet Harbor", nullptr, -1};
-  const FullPage page = splash(*summary, true, kToday, &book);
-  EXPECT_TRUE(page.hasBook);
-  EXPECT_EQ(-1, page.progress);
-  EXPECT_STREQ("", page.progressText);
-  EXPECT_STREQ("", page.author);
-}
-
-TEST_F(SleepStatsTest, SplashPageWithoutABookKeepsTheFigures) {
-  const auto summary = sampleSummary();
-  const FullPage page = splash(*summary, true, kToday, nullptr);
-  EXPECT_FALSE(page.hasBook);
-  EXPECT_STREQ("", page.title);
-  EXPECT_STREQ("", page.author);
-  EXPECT_TRUE(page.dated);
-  EXPECT_EQ(3, page.boxCount);
-  EXPECT_STREQ("42m", page.todayValue);
-  EXPECT_STREQ("of reading \xc2\xb7 7-day streak", page.streakLine);
-  EXPECT_STREQ("1h 29m", page.boxes[1].value);
-}
-
-TEST_F(SleepStatsTest, SplashPageKeepsTheEstimatedNoteAndTheDatedFigures) {
-  using timeState::State;
-  const auto summary = sampleSummary();
-  const SleepStats::SplashBook book{"The Quiet Harbor", "Ana Soler", 64};
-  const FullPage page = splash(*summary, true, kToday, &book, readingstats::dateNote(State::Estimated));
-  EXPECT_STREQ("Estimated until Wi-Fi sync", page.note);
-  EXPECT_TRUE(page.dated);
-  EXPECT_STREQ("42m", page.todayValue);
-  EXPECT_STREQ("of reading \xc2\xb7 7-day streak", page.streakLine);
-  EXPECT_STREQ("1h 29m", page.boxes[1].value);
-}
-
-TEST_F(SleepStatsTest, SplashPageNeverSyncedShowsOnlyTheFinishedBox) {
-  using timeState::State;
-  const auto summary = sampleSummary();
-  const SleepStats::SplashBook book{"The Quiet Harbor", "Ana Soler", 64};
-  const FullPage page = splash(*summary, false, StatsMath::NO_DAY, &book, readingstats::dateNote(State::NeverSynced));
-  EXPECT_FALSE(page.dated);
-  EXPECT_EQ((std::vector<std::string>{"Books Finished"}), boxLabels(page));
-  EXPECT_TRUE(page.hasBook);
-}
-
-TEST_F(SleepStatsTest, SplashPageCutsLongTextAtACharacterBoundary) {
-  const auto summary = sampleSummary();
-  // Two-byte characters, so an odd byte limit would fall inside one.
-  std::string author;
-  while (author.size() < 2 * FullPage::kAuthorBytes) author += "\xc3\xa9";
-  std::string title;
-  while (title.size() < 200) title += "\xc3\xa9";
-  const SleepStats::SplashBook book{title.c_str(), author.c_str(), 5};
-  const FullPage page = splash(*summary, true, kToday, &book);
-  const size_t authorLength = std::strlen(page.author);
-  EXPECT_EQ(0u, authorLength % 2);
-  EXPECT_EQ(FullPage::kAuthorBytes - 2, authorLength);
-  EXPECT_EQ(author.substr(0, authorLength), page.author);
-  const size_t titleLength = std::strlen(page.title);
-  EXPECT_EQ(0u, titleLength % 2);
-  EXPECT_GT(titleLength, 0u);
-  EXPECT_EQ(title.substr(0, titleLength), page.title);
 }
 
 int width(const EpdFont& font, const std::string& text) {

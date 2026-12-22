@@ -199,9 +199,7 @@ Guard. Before each phase, and again after each load of the book (before the GET 
 A power press during a request is seen only after that phase ends, because a request cannot be
 stopped in the middle.
 
-Page text. The text changes only when a step starts ("Syncing…" for the statistics, "Sync Progress" for the book),
-because the framebuffer is lent while a request runs. The last line is "Clock synced" when every step ended well or
-this run set the clock, else "Sync failed", also without a network. When the page moved it tells about the move.
+The page is drawn only between the steps, because the framebuffer is lent while a request runs.
 
 This step neither sends nor downloads statistics: the steps before and after it do.
 
@@ -269,8 +267,8 @@ Sync Behavior is the only setting. It changes two things only: the move or the q
 sync, that Smart Sync also looks for a record under the other document match method.
 
 **Move.** The server's page is written to `progress.bin` (`EpubReaderUtils::saveProgress`, as the manual sync does) and
-the last line says "Moved from 12.34% to 45.67%". The old position and both percentages go to the pending-position file
-(`pendingPosition::recordMove`) for Go back; "Continue from there" does the same. The page is saved first, then the old
+the page says "Moved from 12% to 46%". The old position and both percentages go to the pending-position file
+(`pendingPosition::recordMove`) for Go back; "Continue at 46%" does the same. The page is saved first, then the old
 position, then the handled record. An older Go back of the book ends before that; if it cannot
 be removed, the page stays and the next sync tries again. When only the old position cannot be stored, the move stays and there is no Go back. The reader menu
 offers Go back ([reader.md](reader.md#go-back-sv2-9)).
@@ -282,12 +280,12 @@ or when the question is answered; a sync without an answer from the server leave
 applied from the other match method leaves the question. Whoever asks a kept question must therefore first check that
 `seenRecords::match` does not say `SAME`; `applyKept()` does.
 
-**Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue from there" and "Stay here".
-It takes input only after it is drawn and nothing was held for 150 ms, neither a button except power nor a finger on
-the screen, so a press made during the sync does not answer it. Back is "Stay here". So is no answer: the question stays until auto-sleep, and `prepareForSleep()` then stores the
-record as handled. "Stay here" uploads nothing, and the next wake still opens the book. A power press during the sync
-opens the book without the question; a question that was already found is kept for later. So is a
-question that the Home gesture leaves open.
+**Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue at 44%" and "Stay at 38%"
+(`ui/AskBox`). It takes input only after it is drawn and nothing was held for 150 ms, neither a button except power nor
+a finger on the screen, so a press made during the sync does not answer it. Back is "Stay". So is no answer: the
+question stays until auto-sleep, and `prepareForSleep()` then stores the record as handled. "Stay" uploads nothing, and
+the next wake still opens the book. A power press during the sync opens the book without the question; a question that
+was already found is kept for later. So is a question that the Home gesture leaves open.
 
 **Handled records.** `/.crosspoint/sync_seen_v1.bin` (`readingstats/sync/SeenRecords.h`) holds, per book, the last server
 record this device handled: server timestamp and position. These paths write it:
@@ -317,7 +315,7 @@ boards keep the saved value and never add the marker, but keep one they find. Ol
 drops it with its next save of these settings; after an update from there the X4 is switched on once more.
 
 Host tests: `test/reading_stats/wake_sync`, `seen_records` and `credential_default`; that sleeping on the question
-stores "Stay here": `test/test_sleep_paths.py`.
+stores "Stay": `test/test_sleep_paths.py`.
 
 ## SNTP step record (IRS-6)
 

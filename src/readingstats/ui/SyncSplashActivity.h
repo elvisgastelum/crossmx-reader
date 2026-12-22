@@ -2,12 +2,11 @@
 #if CROSSMX_READING_STATS
 
 #include <cstdint>
-#include <string>
 
 #include "activities/Activity.h"
-#include "components/OptionPopup.h"
-#include "readingstats/SleepStats.h"
 #include "readingstats/sync/SplashSync.h"
+#include "readingstats/ui/AskBox.h"
+#include "readingstats/ui/SyncSplashModel.h"
 
 namespace readingstats {
 
@@ -29,15 +28,12 @@ class SyncSplashActivity final : public Activity {
   enum class State : uint8_t { Paint, AwaitRelease, PowerPress, Question, Leaving, Left };
 
   void sync();
-  // Shows `text` on the status line and waits for the paint. Nothing when it shows already.
-  void showStatus(const char* text);
   bool inputQuiet();
   void leave();
-  // The last status line, then leave().
-  void finish(const char* text);
+  // Shows the result, then leave().
+  void finish();
   void ask();
   void answer(bool continueThere);
-  const char* movedLine();
   void enterPowerPress();
 
   const bool toBook_;
@@ -45,13 +41,10 @@ class SyncSplashActivity final : public Activity {
   uint32_t startedAt_ = 0;
   uint32_t lastHeld_ = 0;
   bool firstPaint_ = true;
-  const char* status_ = "";
-  SleepStats::FullPage page_{};
+  SyncSplashModel page_;  // changed under the render lock
   splashSync::Result result_;
-  OptionPopup question_;
-  bool continueChosen_ = false;
+  AskBox question_;
   bool inputOpen_ = false;  // the question takes input once nothing was held for a moment
-  char movedLine_[64] = "";
 };
 
 // Shows the page when this wake needs it (splashRun::start). False: the caller opens the wake target itself.

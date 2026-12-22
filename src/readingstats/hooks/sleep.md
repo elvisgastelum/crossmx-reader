@@ -170,8 +170,8 @@ The order, on every board:
 1. `setup()` chooses the target, the book or Home, with the usual rule.
 2. `splashRun::start()` writes the marker file `/.crosspoint/sync_splash.run` and restarts the 3 hours. When the file
    cannot be written, the page is skipped.
-3. `SyncSplashActivity` draws the statistics page without cover or heat map: figures, book, sync icon and
-   "Syncing device". Waking to Home leaves the book out. When the statistics cannot be read, only the last line shows.
+3. `SyncSplashActivity` draws the page in portrait: the logo, "Catching up", up to three lines and "Press power to skip".
+   See [The page](#the-page-sv2-23).
 4. When the power button is released, `splashSync::run()` (`sync/SplashSync.{h,cpp}`) runs the
    [shared process](sync.md#shared-sync-process-sv2-3) on the loop task: clock, statistics up, book, statistics down. One
    limit of 20 s counts from the start of the page; the network time gets at most 5 s of it. Held sessions are dated
@@ -181,7 +181,7 @@ The order, on every board:
    EPUB or its file the step is skipped (`Result::bookLineHidden`). It can move the book to a further page of another
    device, or ask first; see [sync.md](sync.md#continue-from-another-device-apc-15). A wake to Home, and a run ended with
    the power button, do not ask: the question is kept in the pending-position file. A question shows after all steps,
-   with Wi-Fi off, and has no time limit of its own.
+   with Wi-Fi off, in an `AskBox`, and has no time limit of its own.
 6. When the wake opens the book and the server could not be asked, `wakeSync::applyKept()` handles a position that an
    earlier wake kept: the book moves, or the question shows, without Wi-Fi.
 7. The page is drawn once more with the result, the marker is removed, and the target opens. `splashSync::endOn()` says
@@ -200,6 +200,33 @@ handles the press as on any screen: a hold sleeps, and the book stays the target
 `prepareForSleep()` sets `lastSleepFromReader`. Any other press opens the target. A click that starts and ends before
 the main loop runs again only ends the sync, also when a click means sleep.
 
+### The page (SV2-23)
+
+`ui/SyncSplashModel` holds the texts and marks, `ui/SyncSplashView` draws them, `ui/AskBox` is the question.
+
+- Lines: "Clock", "Your place in <book>" and "Reading statistics". An empty square waits, a filled one is the current
+  step, a tick is done. The statistics have two steps, before and after the book: their square is empty again while the
+  book syncs. A failed step gets an empty square. A clock chip that holds the time gets a tick.
+- The book line is hidden when there is no book to sync, the statistics line when `statsSteps::lineHidden()` says so.
+- The page is drawn when it opens, at each end of a step, and for the result, which stands for the end of the last step.
+  Steps that end together with the run (no network, the 20 s limit, a power press) are not drawn one by one.
+
+The result:
+
+- Every step done or skipped: "All caught up", footer "Opening your book".
+- No network: "Not synced", footer "No Wi-Fi. Opening your book."
+- A step failed or was cut by the limit: "Not synced", footer "Opening your book".
+- After a move the book line adds "Moved from 38% to 44%" and has a tick, whatever the title says: a position that an
+  earlier wake kept moves without a network. When "Continue" could not be saved, the error stands there instead and the
+  title is "Not synced".
+
+A wake to Home opens no book: its footer is empty, or "Wi-Fi not connected" (`STR_CLOCK_SYNC_NO_WIFI`). After a power
+press nothing more is drawn, except a move.
+
+The question: "You read further", with "Continue at 44%" and "Stay at 38%". Under the first stands when the other
+position was saved: "Last read yesterday, 22:14", or the date for an older day and while the time is not known for sure.
+Without a time from the server there is no such line. Back and a tap outside the box mean "Stay".
+
 Crash marker: a file, not RTC memory, so it also survives a battery that is pulled or gives out. A start that finds it
 removes it and opens the target without the page, the crash screen or Wi-Fi. `crash_report.txt` is still written. It
 never sleeps again by itself, because only `silentSync` turns a crash into a silent start and a normal wake cleared it.
@@ -210,8 +237,8 @@ connect or a blocked upload cannot be interrupted. Plugin events, sent after the
 same limit: a host that does not answer can hold the page, and a power press waits for it. Data that did not fit is sent at the
 next sync.
 
-Host tests: `test/reading_stats/wake_splash`, the book step in `test/reading_stats/wake_sync`, the page text in
-`test/reading_stats/sleep`, the order in `test/test_sleep_paths.py`.
+Host tests: `test/reading_stats/wake_splash`, the book step in `test/reading_stats/wake_sync`, the order in
+`test/test_sleep_paths.py`.
 
 ## Order in `SleepActivity::onEnter`
 

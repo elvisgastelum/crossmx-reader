@@ -1,7 +1,9 @@
 # The "Syncing device" page at a power-button wake. SplashRuleTest: the pure rule over the real SleepPolicy.
 # SplashRunTest: the start and its marker file, the real SplashRun and SyncAge over a fake clock, SD card, battery and USB
 # state. SplashSyncTest: the sync of the page, from splashSync::run to the requests, with everything below it real as in
-# ../sleep_sync, plus WakeSync and SplashRun. Nothing of the page, the activities or the settings is linked.
+# ../sleep_sync, plus WakeSync and SplashRun. Of the page only SyncSplashModel is linked.
+# SyncSplashModelTest: what the page says for each result and board. SyncSplashDrawTest: the page and AskBox with the
+# recording renderer of ../sleep/stubs, and the input of the box.
 rs_add_test(SplashRuleTest
   SOURCES SplashRuleTest.cpp
           ${REPO_ROOT}/src/readingstats/power/SleepPolicy.cpp)
@@ -46,6 +48,7 @@ target_compile_definitions(SplashRunTest PRIVATE FREEINK_DEVICE_X4=1)
 rs_add_test(SplashSyncTest
   SOURCES SplashSyncTest.cpp
           ${REPO_ROOT}/src/readingstats/sync/SplashSync.cpp
+          ${REPO_ROOT}/src/readingstats/ui/SyncSplashModel.cpp
           ${REPO_ROOT}/src/sync/WakeSync.cpp
           ${REPO_ROOT}/src/sync/RemotePosition.cpp
           ${REPO_ROOT}/src/readingstats/power/SplashRun.cpp
@@ -111,3 +114,30 @@ rs_add_test(SplashSyncTest
   LIBS rs_i18n)
 target_compile_definitions(SplashSyncTest PRIVATE FREEINK_DEVICE_X4=1
                            RS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+
+rs_add_test(SyncSplashModelTest
+  SOURCES SyncSplashModelTest.cpp
+          ${REPO_ROOT}/src/readingstats/ui/SyncSplashModel.cpp
+          ${REPO_ROOT}/lib/Utf8/Utf8.cpp
+  INCLUDES ${REPO_ROOT}/lib/Epub
+           ${REPO_ROOT}/src/readingstats
+           ${REPO_ROOT}/src/readingstats/sync
+  LIBS rs_i18n)
+
+rs_add_test(SyncSplashDrawTest
+  SOURCES SyncSplashDrawTest.cpp
+          ${REPO_ROOT}/src/readingstats/ui/SyncSplashModel.cpp
+          ${REPO_ROOT}/src/readingstats/ui/SyncSplashView.cpp
+          ${REPO_ROOT}/src/readingstats/ui/AskBox.cpp
+          ${REPO_ROOT}/src/readingstats/ui/WrapText.cpp
+          ${REPO_ROOT}/src/readingstats/DateFormat.cpp
+          ${REPO_ROOT}/src/readingstats/StatsMath.cpp
+          ${REPO_ROOT}/lib/EpdFont/EpdFont.cpp
+          ${REPO_ROOT}/lib/Utf8/Utf8.cpp
+  INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/ui_stubs
+           ${CMAKE_CURRENT_SOURCE_DIR}/../sleep/stubs
+           ${REPO_ROOT}/lib/Epub
+           ${REPO_ROOT}/lib/EpdFont
+           ${REPO_ROOT}/src/readingstats
+           ${REPO_ROOT}/src/readingstats/sync
+  LIBS rs_i18n)
