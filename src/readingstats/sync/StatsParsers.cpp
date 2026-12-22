@@ -16,13 +16,16 @@
 #include <string_view>
 #include <type_traits>
 
+#include "ProgressTitles.h"
 #include "sync/SyncRequest.h"
 
 namespace statsParsers {
 namespace {
 static_assert(SUMMARY_MAX_BODY < SyncRequest::BUFFER_SIZE && OVERVIEW_MAX_BODY < SyncRequest::BUFFER_SIZE &&
                   ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE && BOOK_ACTIVITY_MAX_BODY < SyncRequest::BUFFER_SIZE &&
-                  DEVICE_STATS_MAX_BODY < SyncRequest::BUFFER_SIZE && DEVICE_BOOKS_MAX_BODY < SyncRequest::BUFFER_SIZE,
+                  DEVICE_STATS_MAX_BODY < SyncRequest::BUFFER_SIZE &&
+                  DEVICE_BOOKS_MAX_BODY < SyncRequest::BUFFER_SIZE &&
+                  PROGRESS_TITLES_MAX_BODY < SyncRequest::BUFFER_SIZE,
               "a stats body must fit the SyncRequest buffer with its terminator");
 static_assert(std::is_trivially_copyable<Summary>::value && std::is_trivially_copyable<Overview>::value &&
                   std::is_trivially_copyable<Activity>::value && std::is_trivially_copyable<BookActivity>::value &&
@@ -37,6 +40,7 @@ constexpr uint8_t ACTIVITY_NESTING = 5;       // days[] items hold a books[] lis
 constexpr uint8_t BOOK_ACTIVITY_NESTING = 3;  // days[] items
 constexpr uint8_t DEVICE_STATS_NESTING = 6;   // devices[] items hold stats, whose daily[] holds objects
 constexpr uint8_t DEVICE_BOOKS_NESTING = 6;   // items[] hold stats, whose daily[] holds objects
+constexpr uint8_t PROGRESS_NESTING = 5;       // items[] hold lists (genres), one level spare for objects in them
 
 constexpr int16_t MIN_UTC_OFFSET = -720;
 constexpr int16_t MAX_UTC_OFFSET = 840;
@@ -679,6 +683,41 @@ Outcome fetchDeviceStats(StatsSyncClient& client, const char* deviceId, const ui
     const uint32_t seconds = count(item["seconds"]);
     if (seconds > kept) kept = seconds;  // the server keeps the larger value of a day sent twice
   }
+  return Outcome::OK;
+}
+
+Outcome fetchProgressTitles(StatsSyncClient& client, char (&cursor)[CURSOR_SIZE], BookTitle* wanted, const size_t count,
+                            uint32_t& pending) {
+  JsonDocument filter;
+  filter["next"] = true;
+  JsonObject item = filter["items"].add<JsonObject>();
+  for (const char* key : {"document", "title", "author"}) item[key] = true;
+  std::string path = "/api/v1/progress?limit=" + std::to_string(PROGRESS_TITLES_LIMIT);
+  if (cursor[0] != '\0') path += "&cursor=" + urlEncode(cursor);
+  BudgetAllocator heap(PROGRESS_TITLES_MAX_HEAP);
+  JsonDocument doc(&heap);
+  // BOOK_ACTIVITY's mapping, as for fetchDeviceStats: a 404 marks nothing.
+  const Outcome outcome =
+      client.get(Endpoint::BOOK_ACTIVITY, path, doc, filter, PROGRESS_NESTING, PROGRESS_TITLES_MAX_BODY);
+  if (outcome != Outcome::OK) return outcome;
+  if (!doc["items"].is<JsonArrayConst>()) return finish(outcome, false, "progress");
+  for (const JsonObjectConst entry : doc["items"].as<JsonArrayConst>()) {
+    const char* document = entry["document"].as<const char*>();
+    if (!validDocument(document)) continue;
+    for (size_t i = 0; i < count; ++i) {
+      const uint32_t bit = uint32_t{1} << i;
+      if (!(pending & bit) || strcasecmp(wanted[i].document, document) != 0) continue;
+      copyMetadata(wanted[i].title, entry["title"]);
+      copyMetadata(wanted[i].author, entry["author"]);
+      pending &= ~bit;
+    }
+  }
+  const char* next = doc["next"].as<const char*>();
+  if (next && strnlen(next, CURSOR_SIZE) >= CURSOR_SIZE) {
+    LOG_ERR("RSS", "Progress cursor too long");
+    return Outcome::TRANSIENT;
+  }
+  strcpy(cursor, next ? next : "");
   return Outcome::OK;
 }
 

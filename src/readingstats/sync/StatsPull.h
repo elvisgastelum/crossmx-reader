@@ -47,17 +47,18 @@ class SyncRequest;
 //   Records until the end of the file, each RECORD_HEADER_SIZE (12) bytes then its payload:
 //     0 u8 Kind   1..3 zero   4 u32 time fetched (Unix seconds; 0 when the clock was not set)
 //     8 u32 FNV-1a of the payload
-//   The payload of SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, DEVICE, DEVICE_BOOKS and DEVICE_DAYS is the statsParsers
-//   struct as it is in memory (the parsers zero it first, so padding is zero); its size is fixed
+//   The payload of every kind but STATE is its statsParsers struct as it is in memory (the parsers
+//   zero it first, so padding is zero); its size is fixed
 //   per kind. Order: SUMMARY, OVERVIEW and ACTIVITY at most once each, then up to
 //   MAX_OTHER_DEVICES DEVICE (DeviceStats), then up to MAX_OTHER_DEVICES DEVICE_BOOKS
 //   (DeviceBooks), each followed by the DEVICE_DAYS (DeviceDays) of the same device, then up to
-//   MAX_BOOKS BOOK_ACTIVITY, then exactly one STATE record, last:
+//   MAX_BOOKS BOOK_ACTIVITY, then up to MAX_BOOK_TITLES BOOK_TITLE (BookTitle), oldest first, then exactly one
+//   STATE record, last:
 //     0 u8 State of the last refresh   1 u8 devices skipped (Info::devicesSkipped)   2..3 zero
 //     4 u32 last refresh time   8 u32 time of the last refresh that returned OK (0: none, or no clock)
 // A file with another version, another account, an unknown kind or a size that does not add
 // up reads as no cache. A bad checksum makes its record read as not cached, and before a
-// rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the seven
+// rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the eight
 // statsParsers structs changes; StatsPull.cpp pins their sizes with static_asserts.
 //
 // Every reader opens the file on each call: call them on the task that runs refresh().
@@ -77,7 +78,7 @@ enum class State : uint8_t {
 constexpr char PATH[] = "/.crosspoint/reading_stats_server.bin";
 constexpr char TEMP_PATH[] = "/.crosspoint/reading_stats_server.tmp";
 constexpr char BACKUP_PATH[] = "/.crosspoint/reading_stats_server.bin.bak";
-constexpr uint8_t VERSION = 5;
+constexpr uint8_t VERSION = 6;
 constexpr size_t HEADER_SIZE = 12;
 constexpr size_t RECORD_HEADER_SIZE = 12;
 constexpr size_t STATE_SIZE = 12;
@@ -95,12 +96,25 @@ static_assert(DEVICE_DAYS_BYTES == 1016 && DEVICE_DAYS_BYTES * MAX_OTHER_DEVICES
 // Pages of book rows asked of each other device: enough for MAX_DEVICE_BOOKS rows and one more
 // page to see the list end. A device with more pages is cached as cut.
 constexpr size_t MAX_DEVICE_BOOK_PAGES = statsParsers::MAX_DEVICE_BOOKS / statsParsers::DEVICE_BOOKS_PAGE + 1;
+// Titles from the progress list (ProgressTitles.h), 184 bytes each on the SD card: one for every book the activity can
+// hold. No refresh fetches or drops them; past the cap the oldest goes first.
+constexpr size_t MAX_BOOK_TITLES = statsParsers::MAX_ACTIVITY_BOOKS;
 // The days asked of /stats/overview: the server's default and the parser's limit.
 constexpr uint16_t OVERVIEW_DAYS = statsParsers::MAX_OVERVIEW_DAYS;
 
 // Append only: the byte is stored. The file order is not this order: DEVICE, DEVICE_BOOKS,
-// DEVICE_DAYS and BOOK_ACTIVITY come before STATE.
-enum class Kind : uint8_t { SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, STATE, DEVICE, DEVICE_BOOKS, DEVICE_DAYS };
+// DEVICE_DAYS, BOOK_ACTIVITY and BOOK_TITLE come before STATE.
+enum class Kind : uint8_t {
+  SUMMARY,
+  OVERVIEW,
+  ACTIVITY,
+  BOOK_ACTIVITY,
+  STATE,
+  DEVICE,
+  DEVICE_BOOKS,
+  DEVICE_DAYS,
+  BOOK_TITLE
+};
 
 struct Info {
   State state = State::NEVER_SYNCED;  // of the last recorded refresh
@@ -174,6 +188,14 @@ bool readDeviceStats(size_t index, statsParsers::DeviceStats& out, uint32_t* fet
 bool readDeviceBooks(size_t index, statsParsers::DeviceBooks& out, uint32_t* fetchedAt = nullptr);
 // The days of the rows readDeviceBooks(index) gives, fetched with them. 1 KB: allocate it.
 bool readDeviceDays(size_t index, statsParsers::DeviceDays& out);
+
+// Calls visit for every cached title from the progress list, oldest first. No heap beyond the file.
+using BookTitleVisitor = void (*)(const statsParsers::BookTitle& title, void* context);
+void forEachBookTitle(BookTitleVisitor visit, void* context);
+// Rewrites the cache with the entries of titles that have one added; everything else, the STATE record too, stays as
+// it is. False, with the old file kept, when there is no valid cache for the account or the write fails. Heap: the
+// cache writer, under 1 KB.
+bool saveBookTitles(const statsParsers::BookTitle* titles, size_t count);
 
 }  // namespace StatsPull
 

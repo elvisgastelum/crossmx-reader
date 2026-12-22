@@ -6,6 +6,7 @@
 
 #include <cstdint>
 
+#include "ProgressTitles.h"
 #include "StatsUploader.h"
 #include "StepLimit.h"
 #include "readingstats/held/HeldSessions.h"
@@ -73,6 +74,8 @@ StepResult download(SyncRequest& sync, statsSteps::Context& context) {
   LOG_INF("SYNC", "Statistics down: state=%d", static_cast<int>(state));
   // OK needs one section only, so the limit or the stop may have left out the others.
   if (state == State::OK && StepLimit::cut()) return {Status::UNFINISHED};
+  // An extra: the statistics are stored already, so its outcome never changes the step's.
+  if (state == State::OK) progressTitles::fetch(sync, context.mode, StepLimit::cut);
   return resultOf(state);
 }
 

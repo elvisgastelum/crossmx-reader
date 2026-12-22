@@ -9,7 +9,8 @@
 class GfxRenderer;
 
 // The two statistics steps of the shared sync process. Up sends the new reading sessions and the changed counter
-// snapshots; down fetches the server figures into the StatsPull cache. Neither needs an open book: the server is
+// snapshots; down fetches the server figures into the StatsPull cache, then the titles finished books still
+// miss (ProgressTitles.h). Neither needs an open book: the server is
 // probed with the newest book of the session log.
 //
 // A server without the statistics (stock KOSync), no account and an empty session log are SKIPPED, never FAILED. What
