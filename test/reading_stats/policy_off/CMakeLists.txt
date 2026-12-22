@@ -1,7 +1,7 @@
 # The clock flow with "Keep clock during sleep" off, against Baseline.inc: the output of the same scenarios on
 # commit 69c6f563 (record_baseline.sh). The sleep, wake and clock code is real; the device, the storage and the
-# network time are the fakes of the neighbouring stub folders, on one clock (stubs/). The clock sync itself
-# (clockSyncRun::run) is a fake in the test: it has its own test.
+# network time are the fakes of the neighbouring stub folders, on one clock (stubs/). The syncs
+# (silentWakeSync::run, clockSyncRun::run) are fakes in the test: they have their own tests.
 # stubs/ comes first and merges the Arduino and Preferences stubs of wake_route/ and trustedtime_sync/; the rest
 # of those two folders and the others follow. harness/ comes before lib/hal so that its HalMemory wins.
 set(SDK ${REPO_ROOT}/freeink-sdk/libs/hardware)

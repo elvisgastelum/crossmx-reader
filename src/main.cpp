@@ -759,9 +759,9 @@ void setup() {
   }
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // A silent start checks the battery, may correct the clock, writes the clock log and sleeps again: no settings,
-  // activity or panel.
-  if (silentStart && !clockSleep::timerWakeBoots()) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
+  // A silent start checks the battery, may run the shared sync, writes the clock log and sleeps again: no activity or
+  // panel.
+  if (silentStart && !clockSleep::timerWakeBoots(renderer)) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
 #endif
   const auto wakeupReason = gpio.getWakeupReason();
   // Sample the wake hold now — a click wake is released within milliseconds of

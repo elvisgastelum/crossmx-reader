@@ -6,14 +6,14 @@
 
 #include "readingstats/time/TimeSource.h"
 
-// When a silent clock sync at a timer wake is due, and what a crash in a silent wake leaves behind. It reads no
+// When the silent sync of a timer wake is due, and what a crash in a silent wake leaves behind. It reads no
 // hardware and starts no radio; ClockSleep.cpp asks it and does the work. The state lives in RTC memory, so it survives
 // deep sleep and a restart, not a power loss. With the clock policy off nothing creates it; the
 // marks of an existing record are still cleared.
 namespace silentSync {
 
-// From the wake: the join and the wait end here. A silent wake may take 30 s; the rest is for the radio stop and the
-// SD card.
+// From the wake: no step of the sync starts later, and a running request is cut here. The rest of the 30 s that a
+// silent wake may take is for the radio stop and the SD card.
 constexpr uint32_t RADIO_MS = 28000;
 // The timer and the clock may disagree a little after 3 hours. Without it a wake seconds too early would wait
 // another 15 minutes.

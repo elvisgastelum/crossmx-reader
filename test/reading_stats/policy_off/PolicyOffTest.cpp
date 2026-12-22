@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,7 @@
 #include "readingstats/power/WakeRoute.h"
 #include "readingstats/sync/AutomaticSync.h"
 #include "readingstats/sync/ClockStep.h"
+#include "readingstats/sync/SilentWakeSync.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/StepLog.h"
@@ -50,7 +52,11 @@ bool automaticSyncOn = false;
 bool automaticSync::allowsWifi(syncProcess::Trigger) { return automaticSyncOn; }
 bool clockStep::chipTimeSet() { return false; }
 
-// The clock sync has its own test (silent_sync/, wake_splash/). Here it only must not be asked.
+// The syncs have their own tests (silent_sync/, wake_splash/). Here they only must not be asked.
+std::optional<syncProcess::Report> silentWakeSync::run(GfxRenderer&, wifiJoin::StopFn, void*) {
+  ++syncRuns;
+  return std::nullopt;
+}
 clockSyncRun::Result clockSyncRun::run(const Options&) {
   ++syncRuns;
   return clockSyncRun::Result::SYNCED;
