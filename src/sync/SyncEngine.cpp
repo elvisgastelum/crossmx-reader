@@ -92,7 +92,7 @@ void syncEngine::fetchProgress(const std::string& bookPath, const bool smartSync
 }
 
 KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress) {
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   int64_t acceptedAt = 0;
   const KOReaderSyncClient::Error result = KOReaderSyncClient::updateProgress(progress, &acceptedAt);
   if (result == KOReaderSyncClient::OK) {
@@ -105,7 +105,7 @@ KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress) {
 }
 
 void syncEngine::rememberHandled(const KOReaderProgress& remote) {
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   seenRecords::remember(remote.document, seenRecords::make(remote.progress, remote.percentage, remote.timestamp));
 #endif
 }

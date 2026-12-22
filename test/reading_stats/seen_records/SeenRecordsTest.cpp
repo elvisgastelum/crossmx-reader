@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "SeenRecords.h"
-#include "readingstats/time/ClockPolicy.h"
 
 namespace sr = seenRecords;
 using sr::Match;
@@ -54,11 +53,9 @@ class SeenRecordsTest : public ::testing::Test {
   void SetUp() override {
     fake::reset();
     fake::resetCut();
-    fake::keepsClock = true;
   }
 
   void TearDown() override {
-    fake::keepsClock = false;
     fake::resetCut();
     fake::reset();
   }
@@ -254,25 +251,6 @@ TEST_F(SeenRecordsTest, FailedWriteReturnsFalseAndKeepsTheOldFile) {
     EXPECT_EQ(fake::files.count(sr::TEMP_PATH), 0u);
   }
   EXPECT_EQ(sr::match(DOC_A, oldA), Match::SAME);
-}
-
-TEST_F(SeenRecordsTest, ClockPolicyOffReadsAndWritesNothing) {
-  ASSERT_TRUE(sr::remember(DOC_A, sr::make(POSITION, 0.5f, TS)));
-  const std::string before = fake::contents(sr::PATH);
-
-  fake::keepsClock = false;
-  fake::resetCut();
-  EXPECT_FALSE(sr::remember(DOC_B, sr::make(POSITION, 0.5f, TS)));
-  EXPECT_EQ(fake::mutations, 0);
-  EXPECT_EQ(fake::contents(sr::PATH), before);
-  EXPECT_EQ(fake::files.count(sr::TEMP_PATH), 0u);
-  EXPECT_EQ(sr::match(DOC_A, sr::make(POSITION, 0.5f, TS)), Match::NONE);
-}
-
-TEST_F(SeenRecordsTest, ClockPolicyOffCreatesNoFile) {
-  fake::keepsClock = false;
-  EXPECT_FALSE(sr::remember(DOC_A, sr::make(POSITION, 0.5f, TS)));
-  EXPECT_TRUE(fake::files.empty());
 }
 
 TEST_F(SeenRecordsTest, RejectsADocumentIdThatIsNotThirtyTwoHexDigits) {

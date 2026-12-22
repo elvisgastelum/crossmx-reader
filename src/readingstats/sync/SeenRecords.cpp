@@ -1,4 +1,4 @@
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4
+#if CROSSMX_READING_STATS
 
 #include "SeenRecords.h"
 
@@ -9,8 +9,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-
-#include "readingstats/time/ClockPolicy.h"
 
 namespace seenRecords {
 
@@ -122,7 +120,7 @@ bool same(const Record& a, const Record& b) {
 
 Match match(const std::string& documentHash, const Record& record) {
   uint8_t doc[DOC_BYTES];
-  if (!clockPolicy::keepsClock() || !docFromHex(documentHash, doc)) return Match::NONE;
+  if (!docFromHex(documentHash, doc)) return Match::NONE;
   HalFile file;
   uint32_t count = 0;
   if (openRecords(file, count) != Opened::READY) return Match::NONE;
@@ -139,7 +137,7 @@ Match match(const std::string& documentHash, const Record& record) {
 
 bool remember(const std::string& documentHash, const Record& record) {
   uint8_t doc[DOC_BYTES];
-  if (!clockPolicy::keepsClock() || !docFromHex(documentHash, doc)) return false;
+  if (!docFromHex(documentHash, doc)) return false;
 
   HalFile in;
   uint32_t count = 0;

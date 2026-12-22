@@ -23,8 +23,8 @@ developer machine, not on the device.
 - `pending_position/` tests the file of the pending remote position and Go back: its lifetime, damaged files, power
   cuts, and that the session log and upload state stay untouched.
 - `credential_default/` runs the real credential store: Sync Behavior of a new install, an old file and a bad value.
-- `wake_sync/` tests the book sync of the "Syncing device" page at wake: phase order, the shared time limit and the
-  checks before each phase.
+- `wake_sync/` tests the book sync of the "Syncing device" page at wake, also as the book step of the shared process:
+  phase order, the time limit, the checks before each phase, moves with Go back, questions and kept questions.
 - `sync_process/` tests the shared sync process with fake steps and a fake clock: order, limits, stop, needs, one join.
 - `policy_off/` runs the clock flow with "Keep clock during sleep" off and compares it with `Baseline.inc`, the output
   of the same scenarios on commit 69c6f563 (from before the setting). `record_baseline.sh` made that file from that

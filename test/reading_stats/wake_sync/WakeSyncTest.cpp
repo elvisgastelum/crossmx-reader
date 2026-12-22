@@ -41,8 +41,11 @@
 #include "readingstats/held/HeldSessions.h"
 #include "readingstats/power/SleepPolicy.h"
 #include "readingstats/power/SplashRun.h"
+#include "readingstats/sync/PendingPosition.h"
 #include "readingstats/sync/SeenRecords.h"
 #include "readingstats/sync/StatsPull.h"
+#include "readingstats/sync/SyncProcess.h"
+#include "readingstats/sync/UploadState.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/StepLog.h"
@@ -157,6 +160,7 @@ struct Server {
   float remotePercentage = 0.25f;
   std::string remoteProgress = "x";
   int64_t remoteTimestamp = 5;
+  std::string remotePosition;  // the JSON of the record's rich position; empty: none
   // The record of another document id (the alternate one), when it has its own.
   struct Alternate {
     int status = 200;
@@ -168,6 +172,8 @@ struct Server {
   int64_t putTimestamp = 0;  // the "timestamp" of the answer to a progress PUT; 0: the answer has none
   std::string putRaw;        // not empty: the answer to a progress PUT, whatever it is
   int clippingsStatus = 200;
+  int putStatus = 200;
+  bool stock = false;    // a plain KOSync server: 404 for everything but /syncs/progress
   uint32_t delayMs = 0;  // every answer takes this long
 };
 Server server;
@@ -210,16 +216,22 @@ void answer(const fakehttp::Request& request) {
     const float percentage = other != server.alternates.end() ? other->second.percentage : server.remotePercentage;
     const int64_t timestamp = other != server.alternates.end() ? other->second.timestamp : server.remoteTimestamp;
     response.status = status;
-    char body[256];
-    snprintf(body, sizeof(body), R"({"progress":"%s","percentage":%.2f,"device":"d","device_id":"i","timestamp":%lld})",
-             progress.c_str(), static_cast<double>(percentage), static_cast<long long>(timestamp));
+    const std::string rich = server.remotePosition.empty() ? "" : ",\"position\":" + server.remotePosition;
+    char body[512];
+    snprintf(body, sizeof(body),
+             R"({"progress":"%s","percentage":%.2f,"device":"d","device_id":"i","timestamp":%lld%s})", progress.c_str(),
+             static_cast<double>(percentage), static_cast<long long>(timestamp), rich.c_str());
     response.body = status == 200 ? body : "";
   } else if (path == "/syncs/progress") {
+    response.status = server.putStatus;
     if (!server.putRaw.empty()) {
       response.body = server.putRaw;
     } else if (server.putTimestamp != 0) {
       response.body = "{\"timestamp\":" + std::to_string(server.putTimestamp) + "}";
     }
+  } else if (server.stock) {
+    response.status = 404;
+    response.body = "";
   } else if (path == "/fake/clippings") {
     response.status = server.clippingsStatus;
   } else if (path.rfind("/api/v1/bookmarks/", 0) == 0) {
@@ -713,10 +725,15 @@ TEST_F(WakeSyncTest, TheServerFurtherAheadIsNeverMovedBackAndEveryOtherAnswerOnl
     int status;
     float remote;
     bool puts;
+    Result result = Result::DONE;
   };
   const Case cases[] = {
-      {"server ahead", 200, 0.75f, false}, {"equal", 200, 0.5f, false},     {"server behind", 200, 0.25f, true},
-      {"not found", 404, 0.0f, true},      {"no network", -1, 0.0f, false}, {"sign in failed", 401, 0.0f, false},
+      {"server ahead", 200, 0.75f, false},
+      {"equal", 200, 0.5f, false},
+      {"server behind", 200, 0.25f, true},
+      {"not found", 404, 0.0f, true},
+      {"no network", -1, 0.0f, false, Result::FAILED},
+      {"sign in failed", 401, 0.0f, false, Result::FAILED},
   };
   for (const Case& c : cases) {
     SCOPED_TRACE(c.name);
@@ -727,7 +744,7 @@ TEST_F(WakeSyncTest, TheServerFurtherAheadIsNeverMovedBackAndEveryOtherAnswerOnl
     server.remotePercentage = c.remote;
     Probe probe;
 
-    EXPECT_EQ(runWake(probe), Result::DONE);
+    EXPECT_EQ(runWake(probe), c.result);
 
     const auto sent = trace();
     EXPECT_EQ(sent.front(), progressGet());
@@ -1019,7 +1036,7 @@ TEST_F(WakeSyncTest, TheDecisionTableCoversEveryAnswerComparisonFinishedBookReco
   EXPECT_EQ(wakeSync::decide(KOReaderSyncClient::OK, ProgressComparison::RemoteAhead, false, Match::DIFFERENT, true),
             Action::MOVE);
   EXPECT_EQ(wakeSync::decide(KOReaderSyncClient::OK, ProgressComparison::RemoteAhead, false, Match::NONE, true),
-            Action::ASK);
+            Action::MOVE);
   EXPECT_EQ(wakeSync::decide(KOReaderSyncClient::OK, ProgressComparison::RemoteAhead, false, Match::DIFFERENT, false),
             Action::ASK);
   EXPECT_EQ(wakeSync::decide(KOReaderSyncClient::OK, ProgressComparison::RemoteAhead, false, Match::SAME, false),
@@ -1050,7 +1067,7 @@ TEST_F(WakeSyncTest, TheDecisionTableCoversEveryAnswerComparisonFinishedBookReco
                 case ProgressComparison::RemoteAhead:
                   if (finished || match == Match::SAME) {
                     expected = Action::KEEP;
-                  } else if (smart && match == Match::DIFFERENT) {
+                  } else if (smart) {
                     expected = Action::MOVE;
                   } else {
                     expected = Action::ASK;
@@ -1059,9 +1076,11 @@ TEST_F(WakeSyncTest, TheDecisionTableCoversEveryAnswerComparisonFinishedBookReco
               }
             }
             ++rows;
-            EXPECT_EQ(wakeSync::decide(result, comparison, finished, match, smart), expected)
-                << "result=" << result << " comparison=" << static_cast<int>(comparison) << " finished=" << finished
-                << " match=" << static_cast<int>(match) << " smart=" << smart;
+            const Action action = wakeSync::decide(result, comparison, finished, match, smart);
+            EXPECT_FALSE(smart && action == Action::ASK) << "Smart Sync never asks";
+            EXPECT_EQ(action, expected) << "result=" << result << " comparison=" << static_cast<int>(comparison)
+                                        << " finished=" << finished << " match=" << static_cast<int>(match)
+                                        << " smart=" << smart;
           }
         }
       }
@@ -1128,24 +1147,25 @@ TEST_F(WakeSyncTest, ASmartMoveThatCannotBeSavedReportsNoMoveAndTheNextWakeTries
   const Woke first = wakeNow();
 
   fake::failWrite = -1;
+  EXPECT_EQ(first.result, Result::FAILED);
   EXPECT_EQ(first.continuation.kind, wakeSync::Continuation::Kind::NONE);
+  EXPECT_EQ(fake::files.count(pendingPosition::PATH), 0u) << "no way back from a move that did not happen";
   EXPECT_EQ(progressBin(), OLD_PAGE);
   EXPECT_EQ(progressTrace(), (std::vector<std::string>{progressGet()})) << "the server is not moved back";
   EXPECT_EQ(handled(serverRecord()), seenRecords::Match::DIFFERENT);
   EXPECT_EQ(wakeNow().continuation.kind, wakeSync::Continuation::Kind::MOVED);
 }
 
-TEST_F(WakeSyncTest, SmartSyncWithNoRecordAsksOnceAndChangesNothingOnTheDevice) {
+TEST_F(WakeSyncTest, SmartSyncWithNoRecordMovesTooAndAsksNothing) {
   serverFurther();
 
   const Woke woke = wakeNow();
 
   EXPECT_EQ(woke.result, Result::DONE);
   EXPECT_EQ(progressTrace(), (std::vector<std::string>{progressGet()}));
-  EXPECT_EQ(progressBin(), OLD_PAGE);
-  EXPECT_EQ(handled(serverRecord()), seenRecords::Match::NONE);
-  EXPECT_EQ(fake::files.count(seenRecords::PATH), 0u) << "nothing is remembered before the answer";
-  EXPECT_EQ(woke.continuation.kind, wakeSync::Continuation::Kind::ASK);
+  EXPECT_EQ(progressBin(), FURTHER_6);
+  EXPECT_EQ(handled(serverRecord()), seenRecords::Match::SAME);
+  EXPECT_EQ(woke.continuation.kind, wakeSync::Continuation::Kind::MOVED);
   EXPECT_EQ(woke.continuation.localPercentage, 0.5f);
   EXPECT_EQ(woke.continuation.remote.percentage, 0.75f);
   EXPECT_EQ(woke.continuation.remote.document, documentId);
@@ -1287,10 +1307,11 @@ TEST_F(WakeSyncTest, StayHereSendsNothingRemembersTheRecordAndAskedNothingAgainU
   for (const bool smart : {false, true}) {
     SCOPED_TRACE(smart ? "smart" : "ask every time");
     SetUp();
-    setSmart(smart);
+    setSmart(false);
     serverFurther();
     const Woke asked = wakeNow();
-    ASSERT_EQ(asked.continuation.kind, wakeSync::Continuation::Kind::ASK) << "no record: both ask";
+    ASSERT_EQ(asked.continuation.kind, wakeSync::Continuation::Kind::ASK);
+    setSmart(smart);  // the answer also holds after a change of Sync Behavior
     const size_t requestsBefore = fakehttp::requests.size();
 
     wakeSync::stayHere(asked.continuation);
@@ -1506,7 +1527,7 @@ TEST_F(WakeSyncTest, SmartSyncMovesToTheAlternateDocumentsFurtherRecordAndAskEve
   }
 }
 
-TEST_F(WakeSyncTest, StayHereForAnAlternateRecordHoldsAfterALaterUploadUnderTheConfiguredId) {
+TEST_F(WakeSyncTest, GoingBackFromAnAlternateRecordHoldsAfterALaterUploadUnderTheConfiguredId) {
   documentId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   binaryId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
   setSmart(true);
@@ -1515,9 +1536,8 @@ TEST_F(WakeSyncTest, StayHereForAnAlternateRecordHoldsAfterALaterUploadUnderTheC
   server.alternates[binaryId] = {200, "y", 0.8f, 6};
   mappedByXPath["x"] = at(1, 1);
   mappedByXPath["y"] = at(6, 2);
-  const Woke asked = wakeNow();
-  ASSERT_EQ(asked.continuation.kind, wakeSync::Continuation::Kind::ASK);
-  wakeSync::stayHere(asked.continuation);
+  ASSERT_EQ(wakeNow().continuation.kind, wakeSync::Continuation::Kind::MOVED);
+  saveProgress({3, 0, 7, 0, 20, 0});
 
   syncEngine::noteSleepBook(BOOK, CrossPointPosition{3, 7, 20});
   ASSERT_TRUE(syncEngine::prepareSleepSync());
@@ -1570,7 +1590,7 @@ TEST_F(WakeSyncTest, ALimitAStopOrLowMemoryAfterTheGetStillReturnsTheContinuatio
   }
 }
 
-TEST_F(WakeSyncTest, WithoutAKeptClockSyncOnSleepAndAPushSendTheSameRequestsAndStoreNoRecord) {
+TEST_F(WakeSyncTest, WithoutAKeptClockSyncOnSleepAndAPushSendTheSameRequestsAndStoreTheRecordToo) {
   const auto scenario = [this](const bool keepsClock) {
     SetUp();
     fake::keepsClock = keepsClock;
@@ -1587,15 +1607,13 @@ TEST_F(WakeSyncTest, WithoutAKeptClockSyncOnSleepAndAPushSendTheSameRequestsAndS
   };
 
   const std::vector<std::string> withClock = scenario(true);
-  EXPECT_EQ(fake::files.count(seenRecords::PATH), 1u) << "the control run does store the record";
+  EXPECT_EQ(fake::files.count(seenRecords::PATH), 1u);
 
   const std::vector<std::string> withoutClock = scenario(false);
 
   EXPECT_EQ(withoutClock, withClock);
   EXPECT_TRUE(has(withoutClock, PROGRESS_PUT));
-  for (const auto& entry : fake::files) {
-    EXPECT_EQ(entry.first.find("sync_seen"), std::string::npos) << entry.first;
-  }
+  EXPECT_EQ(handled(localRecord(40)), seenRecords::Match::SAME) << "the book step runs on every board";
 }
 
 TEST_F(WakeSyncTest, APowerCutDuringASmartMoveLeavesTheOldOrTheNewPageAndTheNextWakeNeverLosesTheServersPosition) {
@@ -1645,5 +1663,361 @@ TEST_F(WakeSyncTest, APowerCutDuringASmartMoveLeavesTheOldOrTheNewPageAndTheNext
         EXPECT_FALSE(has(trace(), PROGRESS_PUT)) << "the server is never moved back";
       }
     }
+  }
+}
+
+// ---- The book step of the shared process, Go back and the kept question ----
+
+namespace {
+
+using syncProcess::Skip;
+using syncProcess::Status;
+using syncProcess::StepId;
+using Kind = wakeSync::Continuation::Kind;
+
+// Everything one run of the shared process leaves behind. The other steps only note that they ran.
+struct Processed {
+  syncProcess::Report report;
+  wakeSync::Continuation continuation;
+  std::vector<std::string> events;  // the other steps, with "book" at the first request of the book step
+};
+
+struct ProcessOptions {
+  bool canAsk = true;
+  std::string book = BOOK;
+  uint8_t has = syncProcess::NEED_DISPLAY | syncProcess::NEED_RENDERER | syncProcess::NEED_BOOK;
+  syncProcess::Trigger trigger = syncProcess::Trigger::WAKE_SPLASH;
+  wifiJoin::StopFn stop = nullptr;
+  void* stopContext = nullptr;
+};
+
+template <int Index>
+syncProcess::StepResult note(void* context, const syncProcess::StepInput&) {
+  constexpr const char* NAMES[] = {"clock", "statsUp", "statsDown"};
+  static_cast<std::vector<std::string>*>(context)->emplace_back(NAMES[Index]);
+  return {Status::DONE};
+}
+
+Processed process(const ProcessOptions& options = {}) {
+  fake_store::saved = {{"A", "pw-A"}};
+  fake_wifi::inRange = {{"A", -50}};
+  fake_wifi::joinAfter["A"] = 100;
+  Processed out;
+  GfxRenderer renderer;
+  wakeSync::BookStep book{.renderer = renderer, .bookPath = options.book, .canAsk = options.canAsk};
+  const auto extra = seen.extra;
+  seen.extra = [&out, &extra](const fakehttp::Request& request) {
+    if (out.events.empty() || out.events.back() != "book") out.events.emplace_back("book");
+    if (extra) extra(request);
+  };
+  auto context = syncProcess::contextFor(options.trigger, static_cast<uint32_t>(fake_arduino::ticks));
+  context.has = options.has;
+  context.stop = options.stop;
+  context.stopContext = options.stopContext;
+  out.report = syncProcess::run(context, {.clock = {note<0>, &out.events, syncProcess::NEED_WIFI},
+                                          .statsUp = {note<1>, &out.events, syncProcess::NEED_WIFI},
+                                          .book = wakeSync::bookStep(book),
+                                          .statsDown = {note<2>, &out.events, syncProcess::NEED_WIFI}});
+  seen.extra = extra;
+  out.continuation = book.continuation;
+  return out;
+}
+
+const std::vector<std::string> ALL_IN_ORDER = {"clock", "statsUp", "book", "statsDown"};
+bool hasPendingFile() { return fake::files.count(pendingPosition::PATH) != 0; }
+std::string counterId() { return fake::contents(UploadState::PATH).substr(4, UploadState::COUNTER_ID_BYTES); }
+
+}  // namespace
+
+TEST_F(WakeSyncTest, SmartSyncAsABookStepMovesAndStoresTheOldAndTheNewPositionForGoBack) {
+  for (const bool canAsk : {true, false}) {
+    SCOPED_TRACE(canAsk);
+    SetUp();
+    saveProgress({3, 0, 7, 0, 20, 0, 9, 1, 0, 0});
+    serverFurther();
+
+    const Processed done = process({.canAsk = canAsk});
+
+    EXPECT_EQ(done.events, ALL_IN_ORDER);
+    EXPECT_EQ(done.report.outcome, syncProcess::Outcome::DONE);
+    EXPECT_EQ(done.continuation.kind, Kind::MOVED);
+    EXPECT_EQ(done.continuation.localPercentage, 0.5f);
+    EXPECT_EQ(done.continuation.remote.percentage, 0.75f);
+    EXPECT_EQ(progressBin(), FURTHER_6);
+    pendingPosition::Move move;
+    ASSERT_TRUE(pendingPosition::loadMove(documentId, move));
+    EXPECT_EQ(move.spineIndex, 3);
+    EXPECT_EQ(move.pageNumber, 7);
+    EXPECT_EQ(move.pageCount, 20);
+    EXPECT_EQ(move.visibleTextOffset, std::optional<uint32_t>(0x0109));
+    EXPECT_EQ(move.oldPercentage, 0.5f);
+    EXPECT_EQ(move.newPercentage, 0.75f);
+
+    // Back on the old page, as Go back leaves it: the same server record does not move it again.
+    saveProgress({3, 0, 7, 0, 20, 0});
+    ASSERT_TRUE(pendingPosition::moveUsed(documentId));
+    const Processed later = process({.canAsk = canAsk});
+    EXPECT_EQ(later.continuation.kind, Kind::NONE);
+    EXPECT_EQ(progressBin(), OLD_PAGE);
+    EXPECT_FALSE(hasPendingFile());
+  }
+}
+
+TEST_F(WakeSyncTest, AskEveryTimeAsABookStepLetsTheOtherStepsRunAndThenHoldsTheQuestionWithNoDeviceName) {
+  setSmart(false);
+  serverFurther();
+
+  const Processed done = process();
+
+  EXPECT_EQ(done.events, ALL_IN_ORDER) << "the question holds up no step";
+  EXPECT_EQ(done.report[StepId::BOOK].status, Status::DONE);
+  EXPECT_EQ(done.report[StepId::STATS_DOWN].status, Status::DONE);
+  EXPECT_TRUE(radioOff()) << "nothing waits for the answer with Wi-Fi on";
+  EXPECT_EQ(done.continuation.kind, Kind::ASK);
+  EXPECT_EQ(done.continuation.remote.percentage, 0.75f) << "Continue";
+  EXPECT_EQ(done.continuation.localPercentage, 0.5f) << "Stay";
+  EXPECT_EQ(done.continuation.remote.device, "");
+  EXPECT_EQ(done.continuation.remote.deviceId, "");
+  EXPECT_EQ(progressBin(), OLD_PAGE);
+  EXPECT_FALSE(hasPendingFile()) << "it can be asked now";
+
+  wakeSync::stayHere(done.continuation);
+  EXPECT_EQ(progressBin(), OLD_PAGE);
+  EXPECT_FALSE(hasPendingFile());
+  EXPECT_EQ(process().continuation.kind, Kind::NONE) << "not asked twice";
+}
+
+TEST_F(WakeSyncTest, AQuestionThatCannotBeAskedIsKeptInThePendingFileAndIsStillAskedLater) {
+  setSmart(false);
+  serverFurther();
+  server.remotePosition = R"({"pctQ":750000,"spine":5,"page":3,"pages":12,"para":8,"xpath":"x"})";
+
+  const Processed kept = process({.canAsk = false});
+
+  EXPECT_EQ(kept.events, ALL_IN_ORDER);
+  EXPECT_EQ(kept.report[StepId::BOOK].status, Status::DONE);
+  EXPECT_EQ(kept.continuation.kind, Kind::KEPT);
+  EXPECT_EQ(progressBin(), OLD_PAGE);
+  EXPECT_EQ(handled(serverRecord()), seenRecords::Match::NONE) << "a kept question is not an answer";
+  pendingPosition::RemotePosition remote;
+  ASSERT_TRUE(pendingPosition::loadRemote(documentId, remote));
+  EXPECT_EQ(remote.document, documentId);
+  EXPECT_EQ(remote.progress, "x");
+  EXPECT_EQ(remote.percentage, 0.75f);
+  EXPECT_EQ(remote.timestamp, 5);
+  ASSERT_TRUE(remote.hints.has_value());
+  EXPECT_EQ(*remote.hints, (pendingPosition::PageHints{5, 3, 12, 8}));
+  pendingPosition::Move move;
+  EXPECT_FALSE(pendingPosition::loadMove(documentId, move));
+
+  // Both answers on a later page end the kept question; Continue also offers Go back.
+  for (const bool goOn : {false, true}) {
+    SCOPED_TRACE(goOn ? "continue" : "stay");
+    SetUp();
+    setSmart(false);
+    serverFurther();
+    ASSERT_EQ(process({.canAsk = false}).continuation.kind, Kind::KEPT);
+    const Processed asked = process();
+    ASSERT_EQ(asked.continuation.kind, Kind::ASK);
+    if (goOn) {
+      EXPECT_TRUE(wakeSync::continueThere(BOOK, asked.continuation));
+    } else {
+      wakeSync::stayHere(asked.continuation);
+    }
+    EXPECT_EQ(progressBin(), goOn ? FURTHER_6 : OLD_PAGE);
+    EXPECT_FALSE(pendingPosition::loadRemote(documentId, remote));
+    EXPECT_EQ(pendingPosition::loadMove(documentId, move), goOn);
+    if (goOn) {
+      EXPECT_EQ(move.spineIndex, 3);
+      EXPECT_EQ(move.pageNumber, 7);
+      EXPECT_EQ(move.oldPercentage, 0.5f);
+      EXPECT_EQ(move.newPercentage, 0.75f);
+    }
+  }
+}
+
+TEST_F(WakeSyncTest, AKeptQuestionEndsWhenTheServerIsNoLongerFurtherAndStaysWhenTheServerDidNotAnswer) {
+  struct Case {
+    const char* name;
+    std::function<void()> arrange;
+    bool stays;
+  };
+  const Case cases[] = {
+      {"our page is further", [] { remoteMapped = at(2, 5); }, false},
+      {"the same page", [] { remoteMapped = at(3, 7); }, false},
+      {"no record", [] { server.progressStatus = 404; }, false},
+      {"Smart Sync moves", [] { setSmart(true); }, false},
+      {"finished here", [] { saveProgress({10, 0, 7, 0, 0, 0}); }, false},
+      {"no connection", [] { server.progressStatus = -1; }, true},
+      {"the book does not load", [] { fake_epub::loads = false; }, true},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.name);
+    SetUp();
+    setSmart(false);
+    serverFurther();
+    ASSERT_EQ(process({.canAsk = false}).continuation.kind, Kind::KEPT);
+    c.arrange();
+
+    process({.canAsk = false});
+
+    pendingPosition::RemotePosition remote;
+    EXPECT_EQ(pendingPosition::loadRemote(documentId, remote), c.stays);
+  }
+}
+
+TEST_F(WakeSyncTest, AQuestionThatCannotBeKeptFailsTheStepAndLeavesEverythingForTheNextSync) {
+  setSmart(false);
+  serverFurther();
+  server.remoteProgress = std::string(pendingPosition::MAX_PROGRESS + 1, 'x');
+
+  const Processed done = process({.canAsk = false});
+
+  EXPECT_EQ(done.events, ALL_IN_ORDER);
+  EXPECT_EQ(done.report[StepId::BOOK].status, Status::FAILED);
+  EXPECT_EQ(done.continuation.kind, Kind::NONE);
+  EXPECT_FALSE(hasPendingFile());
+  EXPECT_EQ(progressBin(), OLD_PAGE);
+  EXPECT_EQ(process().continuation.kind, Kind::ASK);
+}
+
+TEST_F(WakeSyncTest, TheBookStepReportsWhyItDidNotFinish) {
+  struct Case {
+    const char* name;
+    std::function<void()> arrange;
+    Status status;
+    Skip skip = Skip::NONE;
+    std::string book = BOOK;
+    uint8_t has = syncProcess::NEED_RENDERER | syncProcess::NEED_BOOK;
+  };
+  const Case cases[] = {
+      {"all well", [] {}, Status::DONE},
+      {"no account", [] { syncCredentials.credentials = false; }, Status::SKIPPED, Skip::NO_ACCOUNT},
+      {"not an EPUB", [] {}, Status::SKIPPED, Skip::NOTHING_TO_DO, "/books/a.txt"},
+      {"no renderer", [] {}, Status::SKIPPED, Skip::NO_RENDERER, BOOK, syncProcess::NEED_BOOK},
+      {"no document id", [] { documentId.clear(); }, Status::FAILED},
+      {"low memory", [] { fake_heap::freeBytes = 1000; }, Status::FAILED},
+      {"the server refuses the sign-in", [] { server.progressStatus = 401; }, Status::FAILED},
+      {"the upload fails", [] { server.putStatus = 500; }, Status::FAILED},
+      {"the clippings fail",
+       [] {
+         syncCredentials.syncClippings = true;
+         server.clippingsStatus = 500;
+       },
+       Status::FAILED},
+      {"the limit passes in a request",
+       [] { seen.extra = [](const fakehttp::Request&) { fake_arduino::ticks += LIMIT; }; }, Status::UNFINISHED},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.name);
+    SetUp();
+    c.arrange();
+
+    const Processed done = process({.book = c.book, .has = c.has});
+
+    EXPECT_EQ(done.report[StepId::BOOK].status, c.status);
+    EXPECT_EQ(done.report[StepId::BOOK].skip, c.skip);
+    EXPECT_EQ(done.continuation.kind, Kind::NONE);
+    EXPECT_EQ(progressBin(), OLD_PAGE);
+  }
+
+  SetUp();
+  StopAt stop;
+  seen.extra = [&stop](const fakehttp::Request&) { stop.at = START; };
+  const Processed stopped = process({.stop = stopWhenDue, .stopContext = &stop});
+  EXPECT_EQ(stopped.report[StepId::BOOK].status, Status::UNFINISHED);
+  EXPECT_EQ(progressTrace(), (std::vector<std::string>{progressGet()})) << "no upload after the stop";
+}
+
+TEST_F(WakeSyncTest, AManualRunHasNoTimeLimit) {
+  queueSession();
+  server.delayMs = 9000;
+
+  const Processed done = process({.trigger = syncProcess::Trigger::MANUAL});
+
+  EXPECT_EQ(done.report.outcome, syncProcess::Outcome::DONE);
+  EXPECT_TRUE(has(trace(), PROGRESS_PUT));
+  EXPECT_TRUE(has(trace(), SESSIONS));
+  for (const auto& request : fakehttp::requests) EXPECT_EQ(request.timeoutMs, 0u) << request.url;
+}
+
+TEST_F(WakeSyncTest, AStockKosyncServerGetsOnlyTheStandardProgressRequests) {
+  for (const bool smart : {true, false}) {
+    SCOPED_TRACE(smart ? "smart" : "ask every time");
+    const auto arrange = [this, smart] {
+      SetUp();
+      queueSession();
+      setSmart(smart);
+      syncCredentials.serverType = KOReaderServerType::KOSYNC;
+      server.stock = true;
+    };
+
+    // Our page is further: uploaded with the standard fields only.
+    arrange();
+    remoteMapped = at(2, 5);
+    const Processed ahead = process();
+    EXPECT_EQ(ahead.report.outcome, syncProcess::Outcome::DONE);
+    ASSERT_EQ(trace(), (std::vector<std::string>{progressGet(), PROGRESS_PUT}));
+    const JsonDocument put = parse(bodyOf(PROGRESS_PUT));
+    std::vector<std::string> keys;
+    for (const JsonPairConst pair : put.as<JsonObjectConst>()) keys.emplace_back(pair.key().c_str());
+    std::sort(keys.begin(), keys.end());
+    EXPECT_EQ(keys, (std::vector<std::string>{"device", "device_id", "document", "percentage", "progress"}));
+    EXPECT_EQ(put["document"].as<std::string>(), documentId);
+    EXPECT_EQ(put["progress"].as<std::string>(), LOCAL_XPATH);
+    EXPECT_EQ(put["percentage"].as<float>(), 0.5f);
+    EXPECT_EQ(progressBin(), OLD_PAGE);
+    EXPECT_EQ(ahead.continuation.kind, Kind::NONE);
+
+    // The server is further.
+    arrange();
+    serverFurther();
+    const Processed behind = process();
+    EXPECT_EQ(behind.report.outcome, syncProcess::Outcome::DONE);
+    EXPECT_EQ(trace(), (std::vector<std::string>{progressGet()}));
+    EXPECT_EQ(behind.continuation.kind, smart ? Kind::MOVED : Kind::ASK);
+  }
+}
+
+TEST_F(WakeSyncTest, NoOutcomeOfTheBookStepChangesTheSessionLogOrTheCounterId) {
+  struct Case {
+    const char* name;
+    bool smart, canAsk;
+    std::function<void()> arrange;
+    Kind kind;
+  };
+  const Case cases[] = {
+      {"moved", true, true, [] { serverFurther(); }, Kind::MOVED},
+      {"asked", false, true, [] { serverFurther(); }, Kind::ASK},
+      {"kept", false, false, [] { serverFurther(); }, Kind::KEPT},
+      {"uploaded", true, true, [] { remoteMapped = at(2, 5); }, Kind::NONE},
+      {"same page", true, true, [] { remoteMapped = at(3, 7); }, Kind::NONE},
+      {"failed", true, true, [] { server.progressStatus = -1; }, Kind::NONE},
+      {"stock server", true, true,
+       [] {
+         syncCredentials.serverType = KOReaderServerType::KOSYNC;
+         server.stock = true;
+         serverFurther();
+       },
+       Kind::MOVED},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(c.name);
+    SetUp();
+    queueSession();
+    process();  // the first upload makes the counter id
+    queueSession(FLOOR - 4000);
+    const std::string log = fake::contents(LOG);
+    const std::string id = counterId();
+    ASSERT_EQ(id.size(), UploadState::COUNTER_ID_BYTES);
+    setSmart(c.smart);
+    c.arrange();
+
+    const Processed done = process({.canAsk = c.canAsk});
+
+    EXPECT_EQ(done.continuation.kind, c.kind);
+    if (c.kind == Kind::ASK) EXPECT_TRUE(wakeSync::continueThere(BOOK, done.continuation));
+    EXPECT_EQ(fake::contents(LOG), log);
+    EXPECT_EQ(counterId(), id);
   }
 }
