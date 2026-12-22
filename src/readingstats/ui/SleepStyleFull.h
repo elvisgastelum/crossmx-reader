@@ -31,8 +31,8 @@ bool loadSyncSplashPage(const std::string& bookPath, SleepStats::FullPage& page)
 void drawSyncSplashPage(GfxRenderer& renderer, const SleepStats::FullPage& page, const char* statusLine);
 #endif
 
-// fillFullPage() gives the figures of this device; this puts the StatsSource
-// ones (all devices when cached) into a dated page, with the same formatting.
+// fillFullPage() gives the figures of the summary; this puts the StatsSource
+// sums into a dated page, with the same formatting.
 // An undated page is left as it is.
 inline void applySleepDays(const StatsMath::ScreenDays& days, SleepStats::FullPage& page) {
   if (!page.dated) return;

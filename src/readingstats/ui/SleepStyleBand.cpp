@@ -5,6 +5,7 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -21,6 +22,7 @@ namespace {
 
 // Layout of the band (design preview 4-extras.html, style B), in portrait:
 // 18.8% of the screen height (150 px of 800), a 3 px rule on top, three columns.
+// In landscape the height comes from the same long side, so the text still fits.
 constexpr int kHeightPermille = 188;
 constexpr int kRule = 3;
 constexpr int kMarginDivisor = 24;  // side margin: 20 px on a 480 px screen
@@ -34,7 +36,8 @@ const SleepBand* activeBand = nullptr;
 bool activeBandDrawn = false;
 
 int bandTop(const GfxRenderer& renderer) {
-  return renderer.getScreenHeight() - renderer.getScreenHeight() * kHeightPermille / 1000;
+  const int height = renderer.getScreenHeight();
+  return height - std::max(renderer.getScreenWidth(), height) * kHeightPermille / 1000;
 }
 
 void drawCells(const GfxRenderer& renderer, const SleepBand& band, const int margin, int y) {

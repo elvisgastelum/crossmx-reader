@@ -45,8 +45,8 @@ enum class SleepBandImage : uint8_t { Cover, Custom };
 // showFigures: false shows only STR_RS_SLEEP_NO_BOOK (Cover + band without an
 // open book); the custom image needs no book. bookProgress: 0-100, or -1 when
 // unknown or no book is open. scratch holds the Full page figures the band reuses.
-// days: the StatsSource figures (all devices when cached) for today, streak and
-// the Full page; nullptr keeps this device's figures from summary.
+// days: the StatsSource sums for today, streak and the Full page; nullptr keeps
+// the figures from summary.
 inline void fillSleepBand(const StatsCache::Summary& summary, const bool hasClockChip, const int32_t today,
                           const bool showFigures, const int bookProgress, SleepStats::FullPage& scratch,
                           SleepBand& band, const StatsMath::ScreenDays* days = nullptr, const char* note = nullptr) {
