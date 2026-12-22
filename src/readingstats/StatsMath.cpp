@@ -207,7 +207,7 @@ bool Accumulator::add(const SessionLogReader::Session& s, const bool pagesKnown,
   }
 
   bool finishedNow = false;
-  if (s.fromBp < FINISHED_BP && s.toBp == FINISHED_BP) finishedNow = markFinished(s.doc);
+  if (sessionFinishes(s.fromBp, s.toBp)) finishedNow = markFinished(s.doc);
 
   const int32_t day = localDay(s.start, s.utcOffsetMinutes);
   if (day == NO_DAY) {

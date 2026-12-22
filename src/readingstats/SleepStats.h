@@ -137,8 +137,9 @@ struct FullPage {
 // Fills page from the stats cache and the current book.
 // hasClockChip: whether the date is known (readingstats::datesKnown). today:
 // localStats::today().day, or NO_DAY. bookTitle: nullptr or empty when no book was
-// opened. bookProgress: 0-100, or -1 when unknown; a book at 100% is finished, not
-// in progress. note: readingstats::dateNote(), kept in page.note.
+// opened. bookProgress: 0-100, or -1 when unknown; a finished book
+// (StatsMath::isFinished) is not in progress. The rounded page-end percent can reach
+// 98 up to a page before the session log does. note: readingstats::dateNote(), kept in page.note.
 void fillFullPage(const StatsCache::Summary& summary, bool hasClockChip, int32_t today, const char* bookTitle,
                   int bookProgress, FullPage& page, const char* note = nullptr);
 
