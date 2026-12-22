@@ -1,23 +1,29 @@
 #if CROSSMX_READING_STATS
 #include "SyncSplashActivity.h"
 
+#include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <WiFi.h>
 
-#include <cstdio>
 #include <string>
 #include <utility>
 
+#include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
+#include "RecentBooksStore.h"
 #include "SilentRestart.h"
 #include "activities/ActivityManager.h"
+#include "components/UITheme.h"
+#include "readingstats/LocalStats.h"
+#include "readingstats/StatsMath.h"
 #include "readingstats/power/SplashRun.h"
 #include "readingstats/time/ClockPolicy.h"
-#include "readingstats/ui/SleepStyleFull.h"
+#include "readingstats/ui/SyncSplashView.h"
 #include "util/PowerButtonClickInput.h"
 
 namespace readingstats {
@@ -28,25 +34,12 @@ constexpr uint32_t QUIET_MS = 150;
 
 bool powerPressed(void*) { return gpio.isPowerButtonPhysicallyPressed(); }
 
-const char* stepText(const syncProcess::StepId step) {
-  switch (step) {
-    case syncProcess::StepId::CLOCK:
-      break;
-    case syncProcess::StepId::BOOK:
-      return tr(STR_SYNC_PROGRESS);
-    case syncProcess::StepId::STATS_UP:
-    case syncProcess::StepId::STATS_DOWN:
-      return tr(STR_RS_SYNCING);
+// Its title, or its file name.
+std::string bookTitle(const std::string& path) {
+  for (const RecentBook& book : RECENT_BOOKS.getBooks()) {
+    if (book.path == path && !book.title.empty()) return book.title;
   }
-  return tr(STR_RS_SYNCING_DEVICE);
-}
-
-// Until SV2-23 the page has one line for the whole run.
-const char* resultText(const syncProcess::Report& report) {
-  // A chip that was set before the run says nothing about this one.
-  const bool synced = report.outcome == syncProcess::Outcome::DONE ||
-                      report[syncProcess::StepId::CLOCK].status == syncProcess::Status::DONE;
-  return synced ? tr(STR_CLOCK_SYNC_OK) : tr(STR_CLOCK_SYNC_FAIL);
+  return path.substr(path.find_last_of('/') + 1);
 }
 }  // namespace
 
@@ -57,10 +50,8 @@ void SyncSplashActivity::onEnter() {
   Activity::onEnter();
   startedAt_ = millis();
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-  if (!loadSyncSplashPage(toBook_ ? APP_STATE.openEpubPath : std::string(), page_)) {
-    LOG_ERR("SPL", "Splash page did not load");
-  }
-  status_ = tr(STR_RS_SYNCING_DEVICE);
+  const std::string& book = APP_STATE.openEpubPath;
+  page_.start(toBook_, splashSync::syncsBook(book), bookTitle(book).c_str());
 }
 
 // The Home gesture leaves without leave().
@@ -73,7 +64,7 @@ void SyncSplashActivity::onExit() {
 void SyncSplashActivity::prepareForSleep() {
   // enterDeepSleep() set this from isReaderActivity() and saves it after this call.
   if (toBook_) APP_STATE.lastSleepFromReader = true;
-  // No answer until the device sleeps means "Stay here".
+  // No answer until the device sleeps means "Stay".
   if (state_ == State::Question) {
     wakeSync::stayHere(result_.continuation);
     result_.continuation.kind = wakeSync::Continuation::Kind::NONE;
@@ -82,11 +73,17 @@ void SyncSplashActivity::prepareForSleep() {
 }
 
 void SyncSplashActivity::render(RenderLock&&) {
-  drawSyncSplashPage(renderer, page_, status_);
-  // The first paint replaces the sleep picture; later ones only change the status line.
-  if (question_.processRender(renderer, mappedInput)) return;
+  drawSyncSplash(renderer, page_);
+  if (question_.isOpen()) {
+    const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    question_.render(renderer);
+  }
+  // The first paint replaces the sleep picture; later ones change little.
   renderer.displayBuffer(firstPaint_ ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstPaint_ = false;
+  // The sync needs the heap that the decompressed fonts hold.
+  if (FontCacheManager* fonts = renderer.getFontCacheManager()) fonts->clearCache();
 }
 
 void SyncSplashActivity::loop() {
@@ -102,16 +99,20 @@ void SyncSplashActivity::loop() {
       sync();
       return;
 
-    case State::Question:
+    case State::Question: {
       if (!inputOpen_) {
         inputOpen_ = inputQuiet();
         return;
       }
-      question_.handleInput(mappedInput, [this] {
-        if (question_.isActive()) requestUpdate();
-      });
-      if (!question_.isActive()) answer(continueChosen_);
+      bool redraw = false;
+      const AskBox::Answer chosen = question_.handleInput(mappedInput, redraw);
+      if (chosen != AskBox::Answer::NONE) {
+        answer(chosen == AskBox::Answer::CONTINUE);
+      } else if (redraw) {
+        requestUpdate();
+      }
       return;
+    }
 
     case State::PowerPress:
       // The main loop handles the press before this runs; a long hold sleeps.
@@ -135,33 +136,38 @@ void SyncSplashActivity::loop() {
 }
 
 void SyncSplashActivity::sync() {
-  const std::string& book = APP_STATE.openEpubPath;
   splashSync::run({.renderer = renderer,
-                   .bookPath = book,
+                   .bookPath = APP_STATE.openEpubPath,
                    .toBook = toBook_,
                    .startedAt = startedAt_,
                    .board = clockPolicy::board(),
                    .stop = powerPressed,
                    .onStep =
                        [](void* context, const syncProcess::StepId step, const splashSync::Result& result) {
-                         if (result.report[step].status != syncProcess::Status::RUNNING) return;
-                         static_cast<SyncSplashActivity*>(context)->showStatus(stepText(step));
+                         auto& self = *static_cast<SyncSplashActivity*>(context);
+                         {
+                           RenderLock lock;
+                           if (!self.page_.stepChanged(step, result, WiFi.status() == WL_CONNECTED)) return;
+                         }
+                         self.requestUpdateAndWait();
                        },
                    .context = this},
                   result_);
-  const bool stopped = result_.report.outcome == syncProcess::Outcome::STOPPED;
-  {
-    RenderLock lock;
-    // The clock and the sessions may have changed.
-    if (!stopped && !loadSyncSplashPage(toBook_ ? book : std::string(), page_)) {
-      LOG_ERR("SPL", "Splash page did not reload");
-    }
-    status_ = "";  // the run overwrote the framebuffer: draw the next line in any case
-  }
   using Kind = wakeSync::Continuation::Kind;
+  const bool stopped = result_.report.outcome == syncProcess::Outcome::STOPPED;
   const bool moved = result_.continuation.kind == Kind::MOVED;
+  if (moved) {
+    RenderLock lock;
+    page_.moved(result_.continuation);
+  }
   if (stopped) {
-    if (moved) showStatus(movedLine());
+    if (moved) {
+      {
+        RenderLock lock;
+        page_.hold(result_.report);
+      }
+      requestUpdateAndWait();
+    }
     enterPowerPress();
     return;
   }
@@ -169,16 +175,7 @@ void SyncSplashActivity::sync() {
     ask();
     return;
   }
-  finish(moved ? movedLine() : resultText(result_.report));
-}
-
-void SyncSplashActivity::showStatus(const char* text) {
-  if (status_ == text) return;
-  {
-    RenderLock lock;
-    status_ = text;
-  }
-  requestUpdateAndWait();
+  finish();
 }
 
 // A press or touch made during the sync must not reach the question or the wake target.
@@ -188,6 +185,7 @@ bool SyncSplashActivity::inputQuiet() {
                               Button::PageBack, Button::PageForward}) {
     if (mappedInput.isPressed(button)) lastHeld_ = millis();
   }
+  if (mappedInput.isPowerHeld()) lastHeld_ = millis();  // its release can count as Confirm
   int x = 0;
   int y = 0;
   if (mappedInput.isScreenTouchHeld(x, y)) lastHeld_ = millis();
@@ -199,8 +197,12 @@ void SyncSplashActivity::enterPowerPress() {
   lastHeld_ = millis();
 }
 
-void SyncSplashActivity::finish(const char* text) {
-  showStatus(text);
+void SyncSplashActivity::finish() {
+  {
+    RenderLock lock;
+    page_.finish(result_.report);
+  }
+  requestUpdateAndWait();
   if (result_.end == splashSync::End::RESTART_KEEPING_SCREEN) {
     leave();  // setup() absorbs held buttons
     return;
@@ -209,27 +211,20 @@ void SyncSplashActivity::finish(const char* text) {
   lastHeld_ = millis();
 }
 
-const char* SyncSplashActivity::movedLine() {
-  char from[12];
-  char to[12];
-  snprintf(from, sizeof(from), "%.2f%%", static_cast<double>(result_.continuation.localPercentage * 100));
-  snprintf(to, sizeof(to), "%.2f%%", static_cast<double>(result_.continuation.remote.percentage * 100));
-  snprintf(movedLine_, sizeof(movedLine_), tr(STR_RS_SYNC_MOVED), from, to);
-  return movedLine_;
-}
-
 void SyncSplashActivity::ask() {
-  char here[16];
-  char there[16];
-  snprintf(here, sizeof(here), " %.2f%%", static_cast<double>(result_.continuation.localPercentage * 100));
-  snprintf(there, sizeof(there), " %.2f%%", static_cast<double>(result_.continuation.remote.percentage * 100));
-  std::string body = std::string(tr(STR_LOCAL_LABEL)) + here + "\n" + tr(STR_REMOTE_LABEL) + there;
-  const char* const options[] = {tr(STR_RS_SYNC_CONTINUE_THERE), tr(STR_RS_SYNC_STAY_HERE)};
+  const localStats::Today today = localStats::today();
+  // Without a known time "yesterday" could be wrong: the box shows the date of the other position then.
+  const bool dayKnown = today.state == timeState::State::Trusted || today.state == timeState::State::Drifting;
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   {
     RenderLock lock;
-    status_ = "";  // the button hints take the place of the status line
-    question_.showMessage(tr(STR_PROGRESS_FOUND), body.c_str(), options, 2, 0,
-                          [this](const int option) { continueChosen_ = option == 0; });
+    page_.hold(result_.report);
+    question_.open(renderer, {safe.x, safe.y, safe.width, safe.height},
+                   {.here = result_.continuation.localPercentage,
+                    .there = result_.continuation.remote.percentage,
+                    .readAt = result_.continuation.remote.timestamp,
+                    .today = dayKnown ? today.day : StatsMath::NO_DAY,
+                    .twelveHour = SETTINGS.clockFormat == 1});
   }
   state_ = State::Question;
   requestUpdateAndWait();
@@ -237,16 +232,23 @@ void SyncSplashActivity::ask() {
 }
 
 void SyncSplashActivity::answer(const bool continueThere) {
-  const char* text = resultText(result_.report);
-  if (!continueThere) {
-    wakeSync::stayHere(result_.continuation);
-  } else if (wakeSync::continueThere(APP_STATE.openEpubPath, result_.continuation)) {
-    text = movedLine();
+  bool moved = false;
+  if (continueThere) {
+    moved = wakeSync::continueThere(APP_STATE.openEpubPath, result_.continuation);
   } else {
-    text = tr(STR_SAVE_PROGRESS_FAILED);
+    wakeSync::stayHere(result_.continuation);
+  }
+  {
+    RenderLock lock;
+    question_.close();
+    if (moved) {
+      page_.moved(result_.continuation);
+    } else if (continueThere) {
+      page_.moveFailed();
+    }
   }
   result_.continuation.kind = wakeSync::Continuation::Kind::NONE;  // answered
-  finish(text);
+  finish();
 }
 
 void SyncSplashActivity::leave() {
