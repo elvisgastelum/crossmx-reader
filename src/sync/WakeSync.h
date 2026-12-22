@@ -82,7 +82,7 @@ syncProcess::Step bookStep(BookStep& step);
 // pending-position file for applyKept(). It uses no renderer or framebuffer, does not load the book, changes no page
 // and uploads nothing. A record that was handled before, or that is older than the handled or the kept one, is not
 // kept. Whether the record is further than the page here is only known in applyKept(). KOREADER_STORE must be loaded,
-// which a silent wake does not do by itself; without it the step is skipped as NO_ACCOUNT.
+// as automaticSync::allowsWifi() does; without it the step is skipped as NO_ACCOUNT.
 struct FetchStep {
   const std::string& bookPath;  // the last open book
   bool kept = false;            // a record of this book waits in the file; false does not mean the file is empty

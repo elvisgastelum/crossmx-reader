@@ -27,7 +27,7 @@ struct Inputs {
   Battery radioOff;     // second reading, taken with the radio off; only needed when needsSecondReading(battery)
   bool wasLow = false;  // Decision::batteryLow of the last decision; false when there is none
   bool usbPower = false;
-  bool savedWifi = false;
+  bool savedWifi = false;                    // a saved network that the caller may use
   uint32_t secondsSinceSyncAttempt = NEVER;  // successful or not
 };
 

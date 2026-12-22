@@ -18,6 +18,9 @@
 #include "readingstats/time/TimeSource.h"
 #include "sync/ReadingSessionLog.h"
 
+// ClockSleep.cpp only hands the renderer on to the sync.
+class GfxRenderer {};
+
 namespace firmware {
 
 void sleep(const bool wakeOnHeldButton, const bool panelAwake) {
@@ -35,7 +38,8 @@ void start() {
   if (!silentStart) HalPowerManager::releaseParkedPins();
   gpio.begin(wakeRoute::probesPanel(wakeRoute::route(silentStart, /*powerPressed=*/false)));
   powerManager.begin();
-  if (silentStart && !clockSleep::timerWakeBoots()) sleep(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
+  GfxRenderer renderer;
+  if (silentStart && !clockSleep::timerWakeBoots(renderer)) sleep(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
 }
 
 void bootClock() {

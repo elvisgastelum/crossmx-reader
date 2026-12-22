@@ -59,7 +59,7 @@ in_order(
     "BoardConfig::holdPowerRails();",
     "silentSync::begin(gpio.isTimerWake(), gpio.isCrashRestart());",
     "gpio.begin(wakeRoute::probesPanel(",
-    "if (silentStart && !clockSleep::timerWakeBoots()) sleepNow(",
+    "if (silentStart && !clockSleep::timerWakeBoots(renderer)) sleepNow(",
     "gpio.getWakeupReason()",
     "Storage.begin()",
     "SETTINGS.loadFromFile()",
