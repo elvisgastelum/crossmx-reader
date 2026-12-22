@@ -32,9 +32,10 @@
 // MAX_ACTIVITY_BOOKS (32) books, so an account with more books on the server stays this device
 // only on these two screens), the summary with a whole device list (StatsSource::wholeDeviceList)
 // and every counted device's rows uncut: a cut list would leave out books or time under "All
-// Devices". A listed device without rows adds nothing, as in StatsSource. Finished means the 100%
-// rule on both sides: the local finish, or the activity's progress percentage at 100%. The
-// server's own finished counts (books_finished, finished_at alone, completed) are never used.
+// Devices". A listed device without rows adds nothing, as in StatsSource. Finished means
+// StatsMath::isFinished on either side: the local finish, or the activity's progress or finished_at.
+// The server's finish date wins over the local one. The server's own finished counts
+// (books_finished, completed) are never used.
 namespace StatsMerge {
 
 using Scope = StatsSource::Scope;
@@ -51,7 +52,7 @@ struct ServerBook {
   uint32_t seconds;
   uint32_t pages;
   uint32_t pagedSeconds;  // seconds of the rows that have pages
-  bool finished;          // the activity's progress reached 100%
+  bool finished;          // StatsMath::isFinished for the activity's book
   bool hasRows;           // at least one other device has a row for it
   bool matched;           // a local book has this document
 };
@@ -113,7 +114,7 @@ size_t serverOnlyFinished(const ServerBooks& server);
 // formats it.
 struct MergedBook {
   StatsCache::Book book;
-  bool finished;      // local or server 100% rule
+  bool finished;      // finished locally or on the server
   bool showTime;      // book.seconds is known; false for a book only the server knows
   bool showSessions;  // sessions and average count every second of book.seconds
 };

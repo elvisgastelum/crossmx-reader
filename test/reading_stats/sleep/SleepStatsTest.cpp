@@ -329,6 +329,8 @@ TEST_F(SleepStatsTest, FullPageLeavesTheAuthorEmptyAndStillHidesAFinishedBook) {
   const FullPage page = fill(*summary, true, kToday, "The Quiet Harbor", 64);
   EXPECT_STREQ("", page.author);
   EXPECT_FALSE(fill(*summary, true, kToday, "The Quiet Harbor", 100).hasBook);
+  EXPECT_FALSE(fill(*summary, true, kToday, "The Quiet Harbor", 98).hasBook);
+  EXPECT_TRUE(fill(*summary, true, kToday, "The Quiet Harbor", 97).hasBook);
 }
 
 FullPage splash(const StatsCache::Summary& summary, const bool datesKnown, const int32_t today,

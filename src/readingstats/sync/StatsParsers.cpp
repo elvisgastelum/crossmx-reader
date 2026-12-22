@@ -99,8 +99,8 @@ uint16_t basisPoints(const JsonVariantConst value) {
   if (!value.is<double>()) return 0;
   const double fraction = value.as<double>();
   if (!(fraction > 0)) return 0;
-  if (fraction >= 1) return StatsMath::FINISHED_BP;
-  return static_cast<uint16_t>(std::lround(fraction * StatsMath::FINISHED_BP));
+  if (fraction >= 1) return StatsMath::PROGRESS_FULL_BP;
+  return static_cast<uint16_t>(std::lround(fraction * StatsMath::PROGRESS_FULL_BP));
 }
 
 // Copies a JSON string into a fixed buffer, cut to fit at a UTF-8 character boundary.

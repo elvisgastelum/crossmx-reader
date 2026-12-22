@@ -26,7 +26,7 @@ namespace readingstats {
 // What Confirm (and the header icon on touch boards) does on the All Devices screen.
 enum class AllDevicesAction : uint8_t { NONE, REFRESH, OPEN_SYNC_SETTINGS };
 
-// Books at 100% across the account, from the cached /stats/activity. Unknown when
+// Finished books across the account, from the cached /stats/activity. Unknown when
 // activity is not cached or its list was cut; thisYear is also unknown without a year.
 struct FinishedCounts {
   bool known = false;
@@ -49,7 +49,7 @@ inline FinishedCounts countFinished(const statsParsers::Activity* activity, cons
   out.thisYearKnown = year > 0;
   for (uint16_t i = 0; i < activity->bookCount; ++i) {
     const statsParsers::ActivityBook& book = activity->books[i];
-    if (book.percentageBp < StatsMath::FINISHED_BP) continue;
+    if (!StatsMath::isFinished(book.percentageBp, book.finishedAt != 0)) continue;
     ++out.total;
     if (year > 0 && finished::yearOfDay(localDayOf(book.finishedAt)) == year) ++out.thisYear;
   }

@@ -100,18 +100,18 @@ statsParsers::Overview sampleOverview() {
   return o;
 }
 
-// 3 books at 100% (one finished in 2026, one in 2025, one in 2024) and one at 40%.
+// 3 finished books: at 98% in 2026, at 100% in 2025, at 40% with a server finish in 2024. One open at 97%.
 statsParsers::Activity sampleActivity() {
   statsParsers::Activity a = {};
   a.bookCount = 4;
   a.booksTotal = 4;
   a.books[0].percentageBp = StatsMath::FINISHED_BP;
   a.books[0].finishedAt = noonOf(kToday);
-  a.books[1].percentageBp = StatsMath::FINISHED_BP;
+  a.books[1].percentageBp = StatsMath::PROGRESS_FULL_BP;
   a.books[1].finishedAt = noonOf(9400);  // 2025
-  a.books[2].percentageBp = StatsMath::FINISHED_BP;
+  a.books[2].percentageBp = 4000;
   a.books[2].finishedAt = noonOf(9000);
-  a.books[3].percentageBp = 4000;
+  a.books[3].percentageBp = 9700;
   return a;
 }
 

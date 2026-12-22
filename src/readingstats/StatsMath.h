@@ -20,7 +20,9 @@ namespace StatsMath {
 constexpr int32_t NO_DAY = -1;
 // 2100-01-01 UTC. Later starts are treated as undated, so day numbers stay small.
 constexpr int64_t MAX_DATED_START = 4102444800;
-constexpr uint16_t FINISHED_BP = 10000;
+// Whole-book progress is stored in basis points: 0..PROGRESS_FULL_BP.
+constexpr uint16_t PROGRESS_FULL_BP = 10000;
+constexpr uint16_t FINISHED_BP = 9800;
 constexpr size_t RECENT_DAYS = 7;
 constexpr size_t CALENDAR_WEEKS = 12;
 constexpr size_t CALENDAR_DAYS = CALENDAR_WEEKS * 7;
@@ -31,6 +33,17 @@ constexpr size_t HISTORY_BYTES = 92;
 constexpr size_t HISTORY_B64_SIZE = 125;  // 124 base64 characters and a NUL
 // Distinct books whose finish is remembered, so a reread does not count again.
 constexpr size_t MAX_FINISHED_BOOKS = 256;
+
+// The finished rule: progress reached 98%, or the server says so. serverFinished: the server sent a
+// finished_at (its own 98% rule, a manual status or a device's finish date).
+constexpr bool isFinished(const uint16_t progressBp, const bool serverFinished = false) {
+  return serverFinished || progressBp >= FINISHED_BP;
+}
+// Whether a logged session finishes its book. It may start past 98%: short sessions are not logged, so
+// the one that crossed 98% can be missing. A session that starts at the very end only reopens the book.
+constexpr bool sessionFinishes(const uint16_t fromBp, const uint16_t toBp) {
+  return fromBp < PROGRESS_FULL_BP && isFinished(toBp);
+}
 
 // Array order of the upload's tod field: [morning, afternoon, evening, night].
 enum TimeOfDay : uint8_t { MORNING, AFTERNOON, EVENING, NIGHT, TIME_OF_DAY_COUNT };
@@ -115,7 +128,7 @@ class Accumulator {
   // Adds one session in log order. Dates need not rise inside the history window: a held session
   // is logged late, and streaks and reading days come from the ring. pagesKnown is false when PageSidecar has no
   // record for it. Returns true when this session finished its book: the first
-  // session of that doc with fromBp < 10000 and toBp == 10000.
+  // session of that doc that sessionFinishes() accepts.
   bool add(const SessionLogReader::Session& session, bool pagesKnown, uint16_t forwardPages);
 
   Totals totals() const;
