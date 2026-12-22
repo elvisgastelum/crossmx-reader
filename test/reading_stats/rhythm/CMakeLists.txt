@@ -13,7 +13,7 @@ rs_add_test(ReadingStatsRhythmLabelFitTest
 target_compile_definitions(ReadingStatsRhythmLabelFitTest PRIVATE REPO_ROOT_DIR="${REPO_ROOT}")
 
 # The real activity and its paged view. stubs/ comes first: it stands in for the renderer,
-# input, theme and activity stack. The test fakes the data sources and BarChart::draw.
+# input, theme and activity stack. The test fakes the data sources and BarChart.
 rs_add_test(ReadingStatsRhythmActivityTest
   SOURCES RhythmActivityTest.cpp
           ${REPO_ROOT}/src/readingstats/ui/RhythmActivity.cpp

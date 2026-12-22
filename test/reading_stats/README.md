@@ -29,6 +29,7 @@ developer machine, not on the device.
 - `policy_off/` runs the clock flow with "Keep clock during sleep" off and compares it with `Baseline.inc`, the output
   of the same scenarios on commit 69c6f563 (from before the setting). `record_baseline.sh` made that file from that
   commit only. When the test fails, the code changed behavior: fix the code, not the file.
+- `book_stats/` tests the Book Stats chart, title block and rows, and runs the real screen over stub UI headers.
 - `date/` tests `src/readingstats/DateFormat` against the real generated I18n strings.
 
 ## Add a test

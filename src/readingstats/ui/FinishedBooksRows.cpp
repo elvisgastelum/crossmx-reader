@@ -40,19 +40,6 @@ size_t append(char* out, const size_t size, size_t len, const char* text) {
   return len;
 }
 
-const char* timeOfDayName(const StatsMath::TimeOfDay tod) {
-  switch (tod) {
-    case StatsMath::MORNING:
-      return tr(STR_RS_MORNING);
-    case StatsMath::AFTERNOON:
-      return tr(STR_RS_AFTERNOON);
-    case StatsMath::EVENING:
-      return tr(STR_RS_EVENING);
-    default:
-      return tr(STR_RS_NIGHT);
-  }
-}
-
 StatRow* nextRow(BookStatsRows& out, const char* label) {
   if (out.count >= kMaxStatRows) return nullptr;
   StatRow& row = out.rows[out.count++];
@@ -60,6 +47,10 @@ StatRow* nextRow(BookStatsRows& out, const char* label) {
   row.value[0] = '\0';
   row.valueBelow = false;
   return &row;
+}
+
+void addUnknownRow(BookStatsRows& out, const char* label) {
+  if (StatRow* row = nextRow(out, label)) snprintf(row->value, sizeof(row->value), "--");
 }
 
 void addNumberRow(BookStatsRows& out, const char* label, const uint32_t value) {
@@ -71,8 +62,13 @@ void addDurationRow(BookStatsRows& out, const char* label, const uint32_t second
 }
 
 void addDayRow(BookStatsRows& out, const char* label, const int32_t day) {
+  char date[kValueBytes];
+  if (!formatDay(date, sizeof(date), day)) {
+    addUnknownRow(out, label);
+    return;
+  }
   if (StatRow* row = nextRow(out, label)) {
-    formatDay(row->value, sizeof(row->value), day);
+    memcpy(row->value, date, sizeof(row->value));
     row->valueBelow = true;
   }
 }
@@ -161,6 +157,11 @@ int yearOfDay(const int32_t day) {
   return calendarDate(day, date) ? date.tm_year + 1900 : 0;
 }
 
+int dayOfMonth(const int32_t day) {
+  tm date{};
+  return calendarDate(day, date) ? date.tm_mday : 0;
+}
+
 bool formatDay(char* out, const size_t size, const int32_t day) {
   if (size > 0) out[0] = '\0';
   tm date{};
@@ -182,37 +183,26 @@ uint32_t daysToFinish(const int32_t firstDay, const int32_t finishDay) {
   return days > 0 ? days : 1;
 }
 
-bool mostlyRead(const uint32_t (&tod)[StatsMath::TIME_OF_DAY_COUNT], StatsMath::TimeOfDay& out) {
-  size_t best = 0;
-  for (size_t i = 1; i < StatsMath::TIME_OF_DAY_COUNT; i++) {
-    if (tod[i] > tod[best]) best = i;
-  }
-  if (tod[best] == 0) return false;
-  out = static_cast<StatsMath::TimeOfDay>(best);
-  return true;
-}
-
 void buildBookStats(const StatsCache::Book& book, const bool datesKnown, BookStatsRows& out) {
   out.count = 0;
-  if (datesKnown) {
-    if (book.firstDay != StatsMath::NO_DAY) addDayRow(out, tr(STR_RS_STARTED), book.firstDay);
-    if (book.finishDay != StatsMath::NO_DAY) addDayRow(out, tr(STR_RS_FINISHED), book.finishDay);
-    const uint32_t days = daysToFinish(book.firstDay, book.finishDay);
-    if (days > 0) addNumberRow(out, tr(STR_RS_DAYS_TO_FINISH), days);
+  out.weeks = 0;
+  // Never synced, session times are not real times: no dates, no week chart.
+  addDayRow(out, tr(STR_RS_STARTED), datesKnown ? book.firstDay : StatsMath::NO_DAY);
+  addDayRow(out, tr(STR_RS_FINISHED), datesKnown ? book.finishDay : StatsMath::NO_DAY);
+  const uint32_t days = datesKnown ? daysToFinish(book.firstDay, book.finishDay) : 0;
+  if (days > 0) {
+    addNumberRow(out, tr(STR_RS_DAYS_TO_FINISH), days);
+  } else {
+    addUnknownRow(out, tr(STR_RS_DAYS_TO_FINISH));
   }
   addDurationRow(out, tr(STR_RS_READING_TIME), book.seconds);
   addNumberRow(out, tr(STR_RS_SESSIONS), book.sessions);
-  if (book.sessions > 0) addDurationRow(out, tr(STR_RS_AVG_SESSION), book.seconds / book.sessions);
-  if (book.pagedSeconds > 0) addNumberRow(out, tr(STR_RS_PAGES_TURNED), book.pages);
-  out.weeks = 0;
-  // Never synced, session times are not real times: no time-of-day row, no week chart.
-  if (!datesKnown) return;
-  StatsMath::TimeOfDay tod;
-  if (mostlyRead(book.tod, tod)) {
-    if (StatRow* row = nextRow(out, tr(STR_RS_MOSTLY_READ)))
-      append(row->value, sizeof(row->value), 0, timeOfDayName(tod));
+  if (book.sessions > 0) {
+    addDurationRow(out, tr(STR_RS_AVG_SESSION), book.seconds / book.sessions);
+  } else {
+    addUnknownRow(out, tr(STR_RS_AVG_SESSION));
   }
-  buildWeeks(book, out);
+  if (datesKnown) buildWeeks(book, out);
 }
 
 }  // namespace finished

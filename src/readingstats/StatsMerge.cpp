@@ -324,14 +324,12 @@ void buildBookStats(const MergedBook& book, const bool datesKnown, rsf::BookStat
   const char* readingTime = tr(STR_RS_READING_TIME);
   const char* sessions = tr(STR_RS_SESSIONS);
   const char* average = tr(STR_RS_AVG_SESSION);
-  uint8_t kept = 0;
   for (uint8_t i = 0; i < out.count; i++) {
-    const char* label = out.rows[i].label;
-    const bool unknown =
-        (!book.showTime && label == readingTime) || (!book.showSessions && (label == sessions || label == average));
-    if (!unknown) out.rows[kept++] = out.rows[i];
+    rsf::StatRow& row = out.rows[i];
+    const bool unknown = (!book.showTime && row.label == readingTime) ||
+                         (!book.showSessions && (row.label == sessions || row.label == average));
+    if (unknown) snprintf(row.value, sizeof(row.value), "--");
   }
-  out.count = kept;
 }
 
 }  // namespace StatsMerge

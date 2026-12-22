@@ -528,9 +528,9 @@ TEST_F(StatsMergeTest, NoClockShowsMergedTimeWithoutDates) {
   EXPECT_STREQ("1h 00m", row.detail);
   rsf::BookStatsRows rows;
   StatsMerge::buildBookStats(merged, false, rows);
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_STARTED)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_FINISHED)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_DAYS_TO_FINISH)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_STARTED)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_FINISHED)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_DAYS_TO_FINISH)));
   EXPECT_STREQ("1h 00m", valueOf(rows, tr(STR_RS_READING_TIME)));
   EXPECT_TRUE(hasRow(rows, tr(STR_RS_SESSIONS)));  // every device's sessions are counted
 
@@ -562,9 +562,10 @@ TEST_F(StatsMergeTest, ServerOnlyBookTakesTheRows) {
   rsf::BookStatsRows rows;
   StatsMerge::buildBookStats(merged, true, rows);
   EXPECT_TRUE(hasRow(rows, tr(STR_RS_FINISHED)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_READING_TIME)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_SESSIONS)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_AVG_SESSION)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_READING_TIME)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_SESSIONS)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_AVG_SESSION)));
+  EXPECT_EQ(6, rows.count);
 }
 
 TEST_F(StatsMergeTest, ServerOnlyBookShowsTimeAndSessionsWithRows) {

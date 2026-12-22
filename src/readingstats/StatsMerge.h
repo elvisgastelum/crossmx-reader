@@ -23,7 +23,7 @@
 // activity lists, so both screens see the same books; a row under another hash (a merged copy)
 // adds nothing.
 //
-// The Minutes per Week chart keeps its old rule: per week, the larger of the local seconds and the
+// The Book Stats chart, per day or per week, takes for each bar the larger of the local seconds and the
 // account's cached per-book days (BOOK_ACTIVITY, which hold this device's uploads too). It is at
 // least this device's figure and at most the account's; the rows carry no days.
 //
@@ -121,7 +121,8 @@ struct MergedBook {
 
 // Merges a local book with its server entry (nullptr: none): the activity's finish and dates, and
 // the other devices' rows added to the local sessions, time and pages. days, when given, are the
-// cached per-book days, merged into the Minutes per Week chart by the larger value per week.
+// cached per-book days, merged into the weekly chart by the larger value per week; Book Stats uses
+// them per day for a short book.
 void mergeBook(const StatsCache::Book& local, const ServerBook* server, const statsParsers::BookActivity* days,
                MergedBook& out);
 // A finished book only the server knows: no title or chart; time, sessions and pages from the
@@ -134,7 +135,7 @@ constexpr uint32_t SERVER_ROW = 0x80000000u;
 
 // makeListRow for a merged book; without known time the detail leaves the time out.
 void makeListRow(const MergedBook& book, uint32_t index, bool datesKnown, readingstats::finished::ListRow& out);
-// buildBookStats for a merged book, without the rows the merge cannot know.
+// buildBookStats for a merged book; a value the merge cannot know reads "--".
 void buildBookStats(const MergedBook& book, bool datesKnown, readingstats::finished::BookStatsRows& out);
 
 }  // namespace StatsMerge
