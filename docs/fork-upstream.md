@@ -242,6 +242,7 @@ hook.
 | Sync engine made public | `src/sync/SyncEngine.h`, `src/sync/SyncEngine.cpp` | `syncExtensions`, `fetchProgress` and `compareRemote` are callable from the wake sync. The caller of `compareRemote` holds the render lock and a frame buffer loan. |
 | Remote position mapping moved | `src/sync/RemotePosition.cpp`, `src/activities/reader/KOReaderSyncActivity.cpp` | The mapping of a remote position to a page moved out of the activity into one function; the activity calls it. |
 | Sync-wide request time limit | `lib/KOReaderSync/SyncDeadline.h`, `src/sync/SyncRequest.cpp` | `SyncDeadline::send` caps one sync run. Without a deadline a request behaves as upstream. |
+| Automatic Sync on the X4 | `lib/KOReaderSync/KOReaderCredentialStore.h`, `lib/KOReaderSync/KOReaderCredentialStore.cpp` | On a confirmed X4 `syncOnSleep` starts on, and an existing file is switched on once; the marker `autoSyncSet` records it. Other boards load and write the same file as upstream. Flag-off builds do it too. Test: `test/reading_stats/credential_default/`. |
 | One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
 | CrossMX logo and name | `src/activities/boot_sleep/BootActivity.cpp`, `src/activities/boot_sleep/SleepActivity.cpp`, `scripts/generate_userguide_epub.py`, `USER_GUIDE.md` | The boot screen, the default sleep screen and the user guide cover show the CrossMX logo and name. Flag-off builds show them too. |
 
