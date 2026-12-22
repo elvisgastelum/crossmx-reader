@@ -48,7 +48,7 @@ All files are under `/.crosspoint/` on the SD card.
 
 | File | Version constant | Version | If it is deleted or has another version |
 | --- | --- | --- | --- |
-| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 2 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. |
+| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 3 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. Version 3 keeps the layout and counts a book as finished from 98%; the next upload sends the books this changed again, under the same `counter_id`. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
 | `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:79`) | 3 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); until Sync, Finished Books and Book Stats show this device only. |
@@ -301,7 +301,7 @@ one.
    says "This Device" and shows local figures only. Failure signs: the
    calendar not on the last page, a wrong today marker, the larger figure
    instead of the sum.
-9. **Finished Books and Book Stats.** Read a short book to 100 %. Expected: it
+9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
    heads the list ("N books · M this year"); selecting it opens Book Stats with
    a "Minutes per Week" chart; Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 100%." Failure signs: the

@@ -19,7 +19,7 @@
 #include "StatsSource.h"
 
 // Local stats merged with the server cache: this device plus each other device's book rows once,
-// the 100% rule, the larger chart week, and the no-clock screen rules.
+// the finished rule, the larger chart week, and the no-clock screen rules.
 
 namespace {
 
@@ -157,23 +157,44 @@ TEST_F(StatsMergeTest, ScopeTexts) {
 
 // ---- Server books ----
 
-TEST_F(StatsMergeTest, OnlyAHundredPercentCountsAsFinished) {
+TEST_F(StatsMergeTest, ServerBooksFollowTheFinishedRule) {
   auto activity = std::make_unique<statsParsers::Activity>();
-  // 99.7% with a finished_at, as the server's own 98% rule marks it: not finished here.
-  activity->books[0] = activityBook("aaaa", 9970, kToday - 9, kToday - 1);
-  activity->books[1] = activityBook("BBBB", StatsMath::FINISHED_BP, kToday - 9, kToday - 2);
-  activity->bookCount = 2;
-  activity->booksTotal = 2;
+  activity->books[0] = activityBook("aaaa", 9700, kToday - 9, NO_DAY);
+  activity->books[1] = activityBook("BBBB", 9800, kToday - 9, kToday - 2);
+  activity->books[2] = activityBook("cccc", 9700, kToday - 9, kToday - 1);  // a manual status or a device's finish date
+  activity->books[3] = activityBook("dddd", 9800, kToday - 9, NO_DAY);
+  activity->bookCount = 4;
+  activity->booksTotal = 4;
   auto server = std::make_unique<StatsMerge::ServerBooks>();
   ASSERT_TRUE(StatsMerge::addActivity(*server, *activity));
 
-  ASSERT_EQ(2u, server->count);
+  ASSERT_EQ(4u, server->count);
   EXPECT_FALSE(server->books[0].finished);
   EXPECT_EQ(NO_DAY, server->books[0].finishDay);
   EXPECT_TRUE(server->books[1].finished);
   EXPECT_EQ(kToday - 2, server->books[1].finishDay);
   EXPECT_EQ(kToday - 9, server->books[1].firstDay);
+  EXPECT_TRUE(server->books[2].finished);
+  EXPECT_EQ(kToday - 1, server->books[2].finishDay);
+  EXPECT_TRUE(server->books[3].finished);
+  EXPECT_EQ(NO_DAY, server->books[3].finishDay);
   EXPECT_EQ(&server->books[1], StatsMerge::find(*server, "bbbb"));  // either case
+}
+
+TEST_F(StatsMergeTest, ServerFinishDayWinsWhenKnown) {
+  const StatsCache::Book local = localBook(kDoc, true, kToday - 5, kToday - 1, 600, 0, 2);
+  StatsMerge::ServerBook server{};
+  server.firstDay = NO_DAY;
+  server.finishDay = kToday - 3;
+  server.finished = true;
+  StatsMerge::MergedBook merged;
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_EQ(kToday - 3, merged.book.finishDay);
+
+  server.finishDay = NO_DAY;
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_TRUE(merged.finished);
+  EXPECT_EQ(kToday - 1, merged.book.finishDay);
 }
 
 TEST_F(StatsMergeTest, ACutActivityListIsNotMerged) {
@@ -379,7 +400,7 @@ TEST_F(StatsMergeTest, FinishedRuleIsUnchanged) {
   StatsMerge::mergeBook(open, StatsMerge::find(*server, kDoc), nullptr, merged);
   EXPECT_FALSE(merged.finished);
 
-  // The activity at 100% finishes it; so does a local finish.
+  // A finished activity book finishes it; so does a local finish.
   StatsMerge::find(*server, kDoc)->finished = true;
   StatsMerge::mergeBook(open, StatsMerge::find(*server, kDoc), nullptr, merged);
   EXPECT_TRUE(merged.finished);

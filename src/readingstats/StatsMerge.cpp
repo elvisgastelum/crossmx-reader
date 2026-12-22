@@ -52,7 +52,7 @@ bool wholeActivity(const statsParsers::Activity& activity) { return activity.boo
 
 void addBook(ServerBook& entry, const statsParsers::ActivityBook& book) {
   entry.firstDay = earlierDay(entry.firstDay, dayOf(book.startedAt));
-  if (book.percentageBp >= StatsMath::FINISHED_BP) {
+  if (StatsMath::isFinished(book.percentageBp, book.finishedAt != 0)) {
     entry.finished = true;
     if (entry.finishDay == NO_DAY) entry.finishDay = dayOf(book.finishedAt);
   }
@@ -283,10 +283,8 @@ void mergeBook(const StatsCache::Book& local, const ServerBook* server, const st
 
   out.finished = local.finished || server->finished;
   out.book.finished = out.finished;
-  // The local finish day wins; the server dates a finish this device did not date or see.
-  if (out.finished && (!local.finished || local.finishDay == NO_DAY) && server->finishDay != NO_DAY) {
-    out.book.finishDay = server->finishDay;
-  }
+  // The server's finish day wins; the local one counts until the server has a date.
+  if (server->finishDay != NO_DAY) out.book.finishDay = server->finishDay;
   out.book.firstDay = earlierDay(local.firstDay, server->firstDay);
 
   if (server->hasRows) {
