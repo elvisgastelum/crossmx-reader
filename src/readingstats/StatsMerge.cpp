@@ -41,6 +41,12 @@ void fillText(char (&out)[N], const char* text) {
   if (out[0] == '\0') snprintf(out, N, "%s", text);
 }
 
+// The title and author the progress list gave, for what no device row has.
+void fillTitle(ServerBook& entry, const statsParsers::BookTitle& found) {
+  fillText(entry.title, found.title);
+  fillText(entry.author, found.author);
+}
+
 ServerBook* entryFor(ServerBooks& books, const char* document) {
   if (document == nullptr || document[0] == '\0') return nullptr;
   if (ServerBook* found = find(books, document)) return found;
@@ -229,6 +235,11 @@ bool loadServerBooks(ServerBooks& out) {
     out.count = 0;
     return false;
   }
+  StatsPull::forEachBookTitle(
+      [](const statsParsers::BookTitle& found, void* books) {
+        if (ServerBook* entry = find(*static_cast<ServerBooks*>(books), found.document)) fillTitle(*entry, found);
+      },
+      &out);
   return true;
 }
 
@@ -261,6 +272,12 @@ bool loadServerBook(const char* document, ServerBook& out, bool& found,
                              : forEachCountedRow(devices, [](const statsParsers::DeviceBook&) { return true; });
     if (!whole) return false;
   }
+  StatsPull::forEachBookTitle(
+      [](const statsParsers::BookTitle& title, void* book) {
+        auto& entry = *static_cast<ServerBook*>(book);
+        if (strcasecmp(entry.document, title.document) == 0) fillTitle(entry, title);
+      },
+      &out);
   days = makeUniqueNoThrow<statsParsers::BookActivity>();
   if (!days || !StatsPull::findBookActivity(document, *days)) days.reset();  // the chart stays local
   return true;

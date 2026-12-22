@@ -14,6 +14,8 @@ The examples use `...` as placeholders; here they hold valid values.
 | `device_stats.json` | `GET /api/v1/stats/global?device_id=&since=`. docs/API.md gives its shape in prose only (`{"devices": [{"device_id", "device", "updated_at", "stats": {...}}], "until": ...}`), so `stats` is the `PUT /api/v1/stats/global` example and `stats.daily` uses the `{"date", "seconds"}` items of `PUT /api/v1/stats/books` ("the same shape as the global upload's"). The days: 84 and 83 days before the newest (one dropped, one kept), the day before it, the newest day twice (900 and 300), and an invalid `2026-13-01`. |
 | `device_books.json` | `GET /api/v1/stats/books?device_id=&limit=&cursor=&since=`. From the example at docs/API.md commit `cbe191ee09907eab4ba8b565a20930b8db1526fa` (the older fixtures stay at their commit), with the `"...": "..."` placeholder in `stats` filled from the `PUT /api/v1/stats/books` item. Two items of device `A1B2C3D4` with 32-hex documents, `next` and `until`. The first one's `daily` has valid days, a day with no seconds and an invalid `2026-13-01`; `daily` is part of the documented shape but is not read. The second has no `daily`. |
 | `device_books_last_page.json` | The same answer with `next` null: the last page. |
+| `progress_page.json` | `GET /api/v1/progress?limit=&cursor=`, at docs/API.md commit `c5885df6d307e77d5dcfd8bf4e8aadf09d12ff9f`. The example item with a 32-hex `document` and the status, cover and Hardcover fields the text lists, then an item whose book details are all `null`. `next` is set. |
+| `progress_last_page.json` | One more item, with `next` null: the last page. |
 
 Broken copies of those examples:
 

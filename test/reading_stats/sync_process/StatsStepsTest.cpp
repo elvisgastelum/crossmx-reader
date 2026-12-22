@@ -478,6 +478,43 @@ TEST_F(StatsStepsTest, APageOver32KiBIsStillDropped) {
   EXPECT_EQ(info.deviceBookCount, 0u);
 }
 
+// get/activity.json with one more finished book that no reader has a row or a title for.
+fakehttp::Response withAnUntitledBook(const fakehttp::Request& request) {
+  fakehttp::Response response = crossPointSync(request);
+  if (shortUrl(request) == "GET stats/activity") {
+    response.body.insert(
+        response.body.find("{\"document\""),
+        "{\"document\":\"b2c3d4e5f60718293a4b5c6d7e8f90a2\",\"percentage\":1,\"finished_at\":1790600000},");
+  }
+  return response;
+}
+
+TEST_F(StatsStepsTest, TheTitleLookupRunsLastAndItsOutcomeNeverChangesTheStep) {
+  writeX4Log();
+  const std::string log = fake::contents(LOG);
+  serve(crossPointSync);
+  ASSERT_EQ(run().outcome, Outcome::DONE);
+  const std::string id = counterId();
+  Urls expected = joined({"GET " + PROBE}, DOWNLOADS);
+  expected.push_back("GET progress?limit=16");
+  for (const int status : {404, 403, 401, 500}) {
+    for (const Trigger trigger : ALL_TRIGGERS) {
+      serve([status](const fakehttp::Request& request) {
+        return startsWith(shortUrl(request), "GET progress") ? fakehttp::Response{status, ""}
+                                                             : withAnUntitledBook(request);
+      });
+      const auto report = run(trigger);
+      EXPECT_EQ(urls(), expected) << status;
+      EXPECT_EQ(report[StepId::STATS_DOWN].status, Status::DONE) << status;
+      EXPECT_EQ(report.outcome, Outcome::DONE) << status;
+      EXPECT_FALSE(statsSteps::lineHidden(report));
+      EXPECT_EQ(StatsPull::state(), State::OK);
+    }
+  }
+  EXPECT_EQ(fake::contents(LOG), log);
+  EXPECT_EQ(counterId(), id);
+}
+
 TEST_F(StatsStepsTest, NothingToDoIsSkippedWithoutANetworkAndDoesNotJoin) {
   fake_wifi::reset();
   expectSkipped(runStatsOnly(), Skip::NOTHING_TO_DO);

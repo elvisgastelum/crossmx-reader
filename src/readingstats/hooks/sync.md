@@ -563,3 +563,19 @@ before the retry). Known limits:
   Without a renderer the step is skipped (`NO_RENDERER`).
 
 Host test: `test/reading_stats/sync_process/StatsStepsTest.cpp`.
+
+### Titles from the progress list (SV2-22)
+
+After a download that ended OK, `progressTitles::fetch()` (`src/readingstats/sync/ProgressTitles.{h,cpp}`) looks for
+the titles of finished books that would show as "Untitled book".
+
+- The books are those Finished Books lists without a title from this device or from another reader's book rows. When
+  there are none, or when the screens show this device only, no request is sent.
+- It asks `GET /api/v1/progress` for pages of 16 items, newest progress first, at most 4 pages a run. It stops when
+  every wanted book was listed, at the last page, or at the first answer it cannot use, such as the 404 of an older
+  server. The result of the step does not change.
+- A title found is stored in `reading_stats_server.bin` and later syncs keep it. Finished Books, Book Stats and the
+  timeline show it offline.
+- A book without a title on the server stays "Untitled book". The next sync asks again, up to the same 4 requests.
+
+Host test: `test/reading_stats/progress_titles/ProgressTitlesTest.cpp`.

@@ -14,6 +14,11 @@ rs_add_test(StatsStepsTest
           ${REPO_ROOT}/src/readingstats/power/SyncAge.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsSteps.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsPull.cpp
+          ${REPO_ROOT}/src/readingstats/sync/ProgressTitles.cpp
+          ${REPO_ROOT}/src/readingstats/StatsMerge.cpp
+          ${REPO_ROOT}/src/readingstats/StatsSource.cpp
+          ${REPO_ROOT}/src/readingstats/ui/FinishedBooksRows.cpp
+          ${REPO_ROOT}/src/readingstats/DateFormat.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsParsers.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsUploader.cpp
           ${REPO_ROOT}/src/readingstats/sync/UploadState.cpp
@@ -36,5 +41,6 @@ rs_add_test(StatsStepsTest
            ${CMAKE_CURRENT_SOURCE_DIR}/../wifi_join/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../trustedtime_sync/stubs
            ${REPO_ROOT}/src/readingstats
-           ${REPO_ROOT}/src/readingstats/sync)
+           ${REPO_ROOT}/src/readingstats/sync
+  LIBS rs_i18n)
 target_compile_definitions(StatsStepsTest PRIVATE RS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
