@@ -25,7 +25,7 @@ keeps its values 0..8.
 | src/main.cpp | 763 | A silent start checks the battery, may correct the clock over a saved network, and sleeps again, or boots when power is pressed (APC-10, APC-11). |
 | src/main.cpp | 798 | SD card failure at boot: the saved Keep clock during sleep value is unknown, so the policy is off for this power-on and nothing is saved (APC-12). |
 | src/SilentRestart.h | 23 | Declares the silent restart that keeps the picture on the panel, for the end of the "Syncing device" page (APC-13). |
-| src/main.cpp | 233 | The silent restart to the book or Home without the loading popup (APC-13). |
+| src/main.cpp | 234 | The silent restart to the book or Home without the loading popup (APC-13). |
 | src/main.cpp | 986 | X4: a "Syncing device" page that ended in a crash or a reset is not shown again, and the wake target opens instead of the crash screen (APC-13). |
 | src/main.cpp | 1015 | X4: after the silent-restart targets and before Home or the book, shows the "Syncing device" page when the time is not trusted (APC-13). |
 | src/activities/util/BmpViewerActivity.cpp | 21 | Includes the sleep-stats style for "Set as sleep screen". |
@@ -164,7 +164,7 @@ The order:
    Plugin events they queue wait for the next delivery. The clock log gets its sync line at the next sleep.
 6. Book sync (APC-14), only when the time sync ended with `SYNCED`, the wake opens a book
    (`APP_STATE.openEpubPath`), it is an EPUB and a sync account exists. The page keeps Wi-Fi on and runs
-   `wakeSync::run`: progress, then clippings, bookmarks, reading sessions and statistics, also when Sync On Sleep is
+   `wakeSync::run`: progress, then clippings, bookmarks and reading sessions, also when Sync On Sleep is
    off. It shares the same 20 s. Then the radio is turned off. The details are in
    [sync.md](sync.md#book-sync-at-wake-apc-14). It can move the book to a further page of another device, or ask first;
    see [sync.md](sync.md#continue-from-another-device-apc-15). A question shows with Wi-Fi off and has no time limit

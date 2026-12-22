@@ -118,7 +118,8 @@ struct Context {
   void* stopContext = nullptr;
   // After each change of a step's status, with neither the render lock nor the framebuffer loan held: it may draw.
   void (*onStep)(void* context, StepId step, const Report& report) = nullptr;
-  // After the dating, with Wi-Fi still up when the run has it, so the caller can deliver the plugin events.
+  // After the dating and before the steps that send. Do not deliver plugin events here: a host that does not answer
+  // would use up the run. Deliver them after the last step (onStep), while Wi-Fi is up.
   void (*onDated)(void* context, const dating::Result& result) = nullptr;
   void* listenerContext = nullptr;  // for onStep and onDated
 };

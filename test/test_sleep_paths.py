@@ -44,6 +44,13 @@ assert len(re.findall(r"\bsleepNow\(", SETUP)) == 3
 in_order(SETUP, "case HalGPIO::WakeupReason::PowerButton:", "sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);")
 in_order(SETUP, "case HalGPIO::WakeupReason::AfterUSBPower:", "sleepNow(/*wakeOnHeldButton=*/false, /*panelAwake=*/true);")
 
+# The sync at sleep is one call of the shared process; the old dating and book calls stay for a flag-off build only.
+assert "dateBeforeUpload" not in MAIN
+sync_on_sleep = function("static void syncBookOnSleep(")
+in_order(sync_on_sleep, "if (!allowNetwork) {", "sleepSync::run(", "#else", "joinWifiForSleep(false)", "syncOnSleep()", "#endif")
+assert MAIN.count("sleepSync::run(") == 1 and MAIN.count("syncEngine::syncOnSleep()") == 1
+in_order(function("void enterDeepSleep("), "activityManager.goToSleep(", "syncBookOnSleep(", "redrawAfterDating(")
+
 # The latch is driven before its hold is released, the silent start is known before gpio.begin(), and a silent
 # start (timer wake, or the restart after a crash in a silent wake) ends before anything else starts.
 in_order(

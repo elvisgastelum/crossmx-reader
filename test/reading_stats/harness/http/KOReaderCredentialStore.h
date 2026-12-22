@@ -27,6 +27,10 @@ struct SyncCredentials {
   bool sendMetadata = false;
   KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::SMART;
 
+  bool readable = true;  // false: the saved file cannot be read
+  static const char* getFilePath() { return "/.crosspoint/koreader.json"; }
+  bool loadFromFile() { return readable; }
+
   KOReaderServerType getServerType() const { return serverType; }
   DocumentMatchMethod getMatchMethod() const { return matchMethod; }
   bool supportsRichProgress() const { return serverType == KOReaderServerType::CROSSPOINT; }
@@ -43,4 +47,5 @@ struct SyncCredentials {
   std::string getBaseUrl() const { return baseUrl; }
 };
 inline SyncCredentials syncCredentials;
+using KOReaderCredentialStore = SyncCredentials;
 #define KOREADER_STORE syncCredentials

@@ -9,8 +9,9 @@
 
 // What every upload path does before it uploads: get network time when held sessions need it, date
 // them, append them (dating::dateAndPublish), and only then let the caller upload. The upload paths are
-// Sync On Sleep, the All Devices Sync button and the manual book sync. Where network time arrives with no
-// upload (a Wi-Fi join from the Wi-Fi screen or a plugin), the main loop dates in the background.
+// the All Devices Sync button and the manual book sync; the sync at sleep dates in syncProcess::run(). Where
+// network time arrives with no upload (a Wi-Fi join from the Wi-Fi screen or a plugin), the main loop dates in the
+// background.
 //
 // Both entries run on the main task and touch the SD card, so call them before TLS starts and before the
 // framebuffer loan, never inside syncEngine::pull.
@@ -39,7 +40,7 @@ struct Upload {
 };
 
 // Waits for network time only when held sessions exist and the clock is not trusted network time (networkTime::needed),
-// shows the notices through `notice` (null for none, as on the sleep path), then dates and publishes. A held session is
+// shows the notices through `notice` (null for none), then dates and publishes. A held session is
 // never in the session log, so on TIMED_OUT the upload that follows sends none of them.
 Upload dateBeforeUpload(NoticeFn notice = nullptr, void* context = nullptr);
 
