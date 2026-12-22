@@ -29,6 +29,7 @@ namespace {
 using statsParsers::Activity;
 using statsParsers::ActivityBook;
 using statsParsers::BookActivity;
+using statsParsers::BookTitle;
 using statsParsers::DeviceBooks;
 using statsParsers::DeviceDays;
 using statsParsers::DeviceStats;
@@ -47,6 +48,7 @@ static_assert(std::is_trivially_copyable_v<BookActivity> && std::is_standard_lay
 static_assert(std::is_trivially_copyable_v<DeviceStats> && std::is_standard_layout_v<DeviceStats>);
 static_assert(std::is_trivially_copyable_v<DeviceBooks> && std::is_standard_layout_v<DeviceBooks>);
 static_assert(std::is_trivially_copyable_v<DeviceDays> && std::is_standard_layout_v<DeviceDays>);
+static_assert(std::is_trivially_copyable_v<BookTitle> && std::is_standard_layout_v<BookTitle>);
 static_assert(sizeof(Summary) == 748, "Summary layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(Overview) == 100, "Overview layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(Activity) == 3084, "Activity layout changed: bump StatsPull::VERSION");
@@ -54,6 +56,7 @@ static_assert(sizeof(BookActivity) == 1388, "BookActivity layout changed: bump S
 static_assert(sizeof(DeviceStats) == 472, "DeviceStats layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(DeviceBooks) == 5924, "DeviceBooks layout changed: bump StatsPull::VERSION");
 static_assert(sizeof(DeviceDays) == 1004, "DeviceDays layout changed: bump StatsPull::VERSION");
+static_assert(sizeof(BookTitle) == 172, "BookTitle layout changed: bump StatsPull::VERSION");
 
 constexpr size_t MAX_ACCOUNT = 512;
 constexpr size_t SECTIONS = 3;  // SUMMARY, OVERVIEW, ACTIVITY
@@ -111,11 +114,13 @@ size_t payloadSize(const uint8_t kind) {
       return sizeof(DeviceBooks);
     case Kind::DEVICE_DAYS:
       return sizeof(DeviceDays);
+    case Kind::BOOK_TITLE:
+      return sizeof(BookTitle);
   }
   return 0;
 }
 
-// Where a kind comes in the file. BOOK_ACTIVITY and DEVICE repeat, and DEVICE_BOOKS with its DEVICE_DAYS.
+// Where a kind comes in the file. BOOK_ACTIVITY, DEVICE and BOOK_TITLE repeat, and DEVICE_BOOKS with its DEVICE_DAYS.
 int fileRank(const Kind kind) {
   switch (kind) {
     case Kind::SUMMARY:
@@ -131,8 +136,10 @@ int fileRank(const Kind kind) {
       return 4;
     case Kind::BOOK_ACTIVITY:
       return 5;
-    case Kind::STATE:
+    case Kind::BOOK_TITLE:
       return 6;
+    case Kind::STATE:
+      return 7;
   }
   return -1;
 }
@@ -210,6 +217,11 @@ bool valid(const BookActivity& b) {
          b.dayCount <= statsParsers::MAX_BOOK_DAYS;
 }
 
+bool valid(const BookTitle& b) {
+  return b.document[0] != '\0' && terminated(b.document, sizeof(b.document)) && terminated(b.title, sizeof(b.title)) &&
+         terminated(b.author, sizeof(b.author));
+}
+
 // --- Reading the cache file ---
 
 struct Record {
@@ -229,6 +241,8 @@ struct Index {
   Record devices[StatsPull::MAX_OTHER_DEVICES];
   uint8_t deviceBookCount = 0;
   Record deviceBooks[StatsPull::MAX_OTHER_DEVICES];
+  uint8_t titleCount = 0;
+  uint32_t titlesAt = 0;  // the first BOOK_TITLE; the others follow it without a gap
   Record state;
 
   ~Index() { closeIfOpen(file); }
@@ -258,6 +272,9 @@ struct Index {
     if (!file) return false;
     if (scan(account, checkPayloads)) return true;
     file.close();
+    // The records counted before the damage are not kept either.
+    for (bool& section : has) section = false;
+    bookCount = deviceCount = deviceBookCount = titleCount = 0;
     return false;
   }
 
@@ -287,7 +304,7 @@ struct Index {
       const int rank = fileRank(kind);
       if (rank < last || daysDue != (kind == Kind::DEVICE_DAYS) ||
           (rank == last && kind != Kind::BOOK_ACTIVITY && kind != Kind::DEVICE && kind != Kind::DEVICE_BOOKS &&
-           kind != Kind::DEVICE_DAYS)) {
+           kind != Kind::DEVICE_DAYS && kind != Kind::BOOK_TITLE)) {
         return false;
       }
       daysDue = kind == Kind::DEVICE_BOOKS;
@@ -305,6 +322,9 @@ struct Index {
       } else if (kind == Kind::DEVICE_BOOKS) {
         if (deviceBookCount == StatsPull::MAX_OTHER_DEVICES) return false;
         deviceBooks[deviceBookCount++] = r;
+      } else if (kind == Kind::BOOK_TITLE) {
+        if (titleCount == StatsPull::MAX_BOOK_TITLES) return false;
+        if (titleCount++ == 0) titlesAt = r.offset;
       } else if (kind != Kind::DEVICE_DAYS) {  // readDays finds those behind their DEVICE_BOOKS
         has[static_cast<size_t>(kind)] = true;
         sections[static_cast<size_t>(kind)] = r;
@@ -328,8 +348,21 @@ struct Index {
 
   // The days of deviceBooks[i]: scan() made sure their record comes right after it.
   bool readDays(const uint8_t i, DeviceDays& out) {
+    return readAt(deviceBooks[i].offset + StatsPull::RECORD_HEADER_SIZE + sizeof(DeviceBooks), out);
+  }
+
+  // The i-th title, 0 .. titleCount - 1.
+  Record title(const uint8_t i) const {
     Record r;
-    r.offset = deviceBooks[i].offset + StatsPull::RECORD_HEADER_SIZE + sizeof(DeviceBooks);
+    r.offset = titlesAt + i * (StatsPull::RECORD_HEADER_SIZE + sizeof(BookTitle));
+    return r;
+  }
+
+  // Reads the record at offset, whose place scan() checked but did not keep.
+  template <typename T>
+  bool readAt(const uint32_t offset, T& out) {
+    Record r;
+    r.offset = offset;
     uint8_t rh[StatsPull::RECORD_HEADER_SIZE];
     if (!file.seek(r.offset) || file.read(rh, sizeof(rh)) != static_cast<int>(sizeof(rh))) return false;
     r.check = getU32(rh + 8);
@@ -452,6 +485,12 @@ class Writer {
 
   // Keeps every record of the old file, for a refresh that fetched nothing.
   void keepAll() {
+    keepSections();
+    keepTitles(0);
+  }
+
+  // Every record but the titles and the state.
+  void keepSections() {
     keep(Kind::SUMMARY);
     keep(Kind::OVERVIEW);
     keep(Kind::ACTIVITY);
@@ -462,6 +501,27 @@ class Writer {
 
   void keepBooks() {
     for (uint8_t i = 0; i < old_.bookCount; i++) copy(old_.books[i], sizeof(BookActivity));
+  }
+
+  // Keeps the old file's titles but the first skip ones, the oldest.
+  void keepTitles(const size_t skip) {
+    for (size_t i = skip; i < old_.titleCount; i++) copy(old_.title(static_cast<uint8_t>(i)), sizeof(BookTitle));
+  }
+
+  // The rewrite of a valid old file with these titles added after its own. False when it did not replace the file.
+  bool addTitles(const BookTitle* titles, const size_t count, const uint32_t now) {
+    if (!old_.file) return false;
+    size_t added = 0;
+    for (size_t i = 0; i < count; i++) added += titles[i].title[0] != '\0' ? 1 : 0;
+    if (added == 0 || added > StatsPull::MAX_BOOK_TITLES) return false;
+    keepSections();
+    const size_t total = old_.titleCount + added;
+    keepTitles(total > StatsPull::MAX_BOOK_TITLES ? total - StatsPull::MAX_BOOK_TITLES : 0);
+    for (size_t i = 0; i < count; i++) {
+      if (titles[i].title[0] != '\0') add(Kind::BOOK_TITLE, now, &titles[i], sizeof(BookTitle));
+    }
+    copy(old_.state, StatsPull::STATE_SIZE);
+    return replace();
   }
 
   // Keeps the old file's snapshot of this device, when it has it.
@@ -498,6 +558,12 @@ class Writer {
     putU32(payload + 4, now);
     putU32(payload + 8, syncedAt_);
     add(Kind::STATE, now, payload, sizeof(payload));
+    return replace();
+  }
+
+ private:
+  // Closes both files and moves the new one into place.
+  bool replace() {
     closeIfOpen(old_.file);
     ok_ = out_.close() && ok_;
     if (!ok_ || !Storage.replaceFile(StatsPull::TEMP_PATH, StatsPull::PATH)) {
@@ -508,7 +574,6 @@ class Writer {
     return true;
   }
 
- private:
   bool write(const void* data, const size_t size) { return out_.write(data, size) == size; }
 
   // The rows record and the days record right after it, in one go.
@@ -857,6 +922,7 @@ State fetchAll(StatsSyncClient& client, Writer& writer, const uint32_t now) {
   fetchDeviceBooks(client, writer, now, devices.get(), tally);
   // Last: these GETs only feed the Book Stats chart, so their failures cannot stop the others.
   fetchBooks(client, writer, now, offset, tally);
+  writer.keepTitles(0);
   return tally.state();
 }
 
@@ -1023,6 +1089,20 @@ bool StatsPull::readDeviceDays(const size_t index, DeviceDays& out) {
   Index file;
   return file.open(SyncRequest::account(), false) && index < file.deviceBookCount &&
          file.readDays(static_cast<uint8_t>(index), out);
+}
+
+void StatsPull::forEachBookTitle(const BookTitleVisitor visit, void* context) {
+  Index file;
+  if (!file.open(SyncRequest::account(), false)) return;
+  BookTitle title;
+  for (uint8_t i = 0; i < file.titleCount; i++) {
+    if (file.readAt(file.title(i).offset, title)) visit(title, context);
+  }
+}
+
+bool StatsPull::saveBookTitles(const BookTitle* titles, const size_t count) {
+  const auto writer = makeUniqueNoThrow<Writer>();
+  return writer && writer->begin(SyncRequest::account()) && writer->addTitles(titles, count, clockNow());
 }
 
 #endif

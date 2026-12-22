@@ -9,6 +9,11 @@ rs_add_test(ManualSyncTest
           ${REPO_ROOT}/src/readingstats/sync/ClockStep.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsSteps.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsPull.cpp
+          ${REPO_ROOT}/src/readingstats/sync/ProgressTitles.cpp
+          ${REPO_ROOT}/src/readingstats/StatsMerge.cpp
+          ${REPO_ROOT}/src/readingstats/StatsSource.cpp
+          ${REPO_ROOT}/src/readingstats/ui/FinishedBooksRows.cpp
+          ${REPO_ROOT}/src/readingstats/DateFormat.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsParsers.cpp
           ${REPO_ROOT}/src/readingstats/sync/StatsUploader.cpp
           ${REPO_ROOT}/src/readingstats/sync/UploadState.cpp
@@ -56,7 +61,8 @@ rs_add_test(ManualSyncTest
            ${REPO_ROOT}/src/readingstats
            ${REPO_ROOT}/src/readingstats/sync
            ${REPO_ROOT}/src/readingstats/dating
-           ${REPO_ROOT}/src/readingstats/time)
+           ${REPO_ROOT}/src/readingstats/time
+  LIBS rs_i18n)
 target_compile_definitions(ManualSyncTest PRIVATE FREEINK_DEVICE_X4=1
                            RS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
 
