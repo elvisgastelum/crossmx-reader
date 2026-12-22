@@ -116,7 +116,24 @@ Rules:
   Wi-Fi is different: without a network the step fails.
 - The clock step runs in every run on a board without a clock chip, and on a chip board only while the time is not set.
 
-Host tests: `test/reading_stats/sync_process/`.
+**Clock step.** `clockStep::make()` (`src/readingstats/sync/ClockStep.{h,cpp}`) makes the step and tells the run which
+clock the board has. The step only waits for new network time; the join, the radio and the dating stay with the process.
+Nothing in the firmware calls it yet.
+
+- "Not set" on a chip board: `clockHasBeenSynced` is off, the chip holds no plausible date (it lost its
+  power), or a manual setting marks the chip as wrong (`timeState::chipDate`).
+- After new network time a chip board writes the chip and turns `clockHasBeenSynced` on, so later runs skip the step.
+  When the chip write fails, the next run tries again. While a manual setting waits for its check, only `chipRepair`
+  writes the chip.
+- No answer in 10 s, the limit or a stop: unfinished. No network: failed.
+- With Automatic Sync off an automatic trigger gets no clock step.
+
+**Setting of a run.** `automaticSync::allowsWifi()` (`src/readingstats/sync/AutomaticSync.{h,cpp}`) loads the saved
+Automatic Sync setting and answers for the whole run. A file that cannot be read counts as off; without a file (a new
+install) the default of the board counts. `syncProcess::run()` does not ask: the caller asks first and starts no run
+when the answer is no, or the other steps would still join Wi-Fi.
+
+Host tests: `test/reading_stats/sync_process/` and `clock_step/`.
 
 ## Book sync at wake (APC-14)
 
