@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "sync/SyncRequest.h"
@@ -25,7 +26,8 @@ static_assert(SUMMARY_MAX_BODY < SyncRequest::BUFFER_SIZE && OVERVIEW_MAX_BODY <
               "a stats body must fit the SyncRequest buffer with its terminator");
 static_assert(std::is_trivially_copyable<Summary>::value && std::is_trivially_copyable<Overview>::value &&
                   std::is_trivially_copyable<Activity>::value && std::is_trivially_copyable<BookActivity>::value &&
-                  std::is_trivially_copyable<DeviceStats>::value && std::is_trivially_copyable<DeviceBooks>::value,
+                  std::is_trivially_copyable<DeviceStats>::value && std::is_trivially_copyable<DeviceBooks>::value &&
+                  std::is_trivially_copyable<DeviceDays>::value,
               "results are cleared with memset");
 
 // Deepest nesting each body needs, the root object being 1. Values the filter skips still count.
@@ -267,6 +269,190 @@ std::string urlEncode(const char* text) {
   return out;
 }
 
+// Steps through JSON text that ArduinoJson has already accepted, without heap. Every read stays before
+// end, and text it does not expect ends the walk.
+struct JsonText {
+  const char* at;
+  const char* end;
+
+  void space() {
+    while (at < end && (*at == ' ' || *at == '\t' || *at == '\n' || *at == '\r')) ++at;
+  }
+  bool take(const char c) {
+    space();
+    if (at == end || *at != c) return false;
+    ++at;
+    return true;
+  }
+  // A string without its quotes, escapes as they are.
+  bool string(std::string_view& out) {
+    if (!take('"')) return false;
+    const char* const start = at;
+    for (; at < end; ++at) {
+      if (*at == '\\') {
+        ++at;
+      } else if (*at == '"') {
+        out = std::string_view(start, at - start);
+        ++at;
+        return true;
+      }
+    }
+    at = end;
+    return false;
+  }
+  // Moves past one value of any type.
+  bool skip() {
+    space();
+    std::string_view ignored;
+    size_t depth = 0;
+    do {
+      if (at == end) return false;
+      if (*at == '"') {
+        if (!string(ignored)) return false;
+      } else if (*at == '{' || *at == '[') {
+        ++depth;
+        ++at;
+      } else if (*at == '}' || *at == ']') {
+        if (depth == 0) return false;
+        --depth;
+        ++at;
+      } else if (depth > 0) {
+        ++at;
+      } else {
+        const char* const start = at;
+        while (at < end && !strchr(",]} \t\r\n", *at)) ++at;
+        return at != start;
+      }
+    } while (depth > 0);
+    return true;
+  }
+  // The next key of the object being read, with at on its value. False at the object's end.
+  bool member(std::string_view& key) {
+    if (take('}')) return false;
+    take(',');
+    return string(key) && take(':');
+  }
+  // Moves to the value of this key in the object being read.
+  bool find(const std::string_view wanted) {
+    std::string_view key;
+    while (member(key)) {
+      if (key == wanted) return true;
+      if (!skip()) return false;
+    }
+    return false;
+  }
+  // Moves to the next value of the array being read. False at the array's end.
+  bool element() {
+    if (take(']')) return false;
+    take(',');
+    space();
+    return at < end;
+  }
+};
+
+// The text of a number as count() reads it: 0 unless it is a whole number that fits.
+uint32_t wholeNumber(const std::string_view text) {
+  if (text.empty() || text.size() > 10) return 0;
+  uint64_t value = 0;
+  for (const char c : text) {
+    if (c < '0' || c > '9') return 0;
+    value = value * 10 + static_cast<uint64_t>(c - '0');
+  }
+  return value <= UINT32_MAX ? static_cast<uint32_t>(value) : 0;
+}
+
+// Drops the entries at least this many days before the newest day.
+void dropDays(DeviceDays& out, const int32_t ago) {
+  uint16_t kept = 0;
+  for (uint16_t i = 0; i < out.count; ++i) {
+    if (out.days[i].ago < ago) out.days[kept++] = out.days[i];
+  }
+  out.count = kept;
+}
+
+void addDeviceDay(DeviceDays& out, const uint8_t book, const int32_t day, const uint32_t seconds) {
+  constexpr auto WINDOW = static_cast<int32_t>(MAX_DEVICE_BOOK_DAYS);
+  if (seconds == 0 || day == StatsMath::NO_DAY || (out.cutDay != StatsMath::NO_DAY && day <= out.cutDay)) return;
+  if (out.newestDay == StatsMath::NO_DAY) out.newestDay = day;
+  if (out.newestDay - day >= WINDOW) return;
+  if (day > out.newestDay) {
+    const int32_t moved = day - out.newestDay;
+    dropDays(out, WINDOW - moved);
+    for (uint16_t i = 0; i < out.count; ++i) out.days[i].ago = static_cast<uint8_t>(out.days[i].ago + moved);
+    out.newestDay = day;
+  }
+  const auto ago = static_cast<uint8_t>(out.newestDay - day);
+  const auto kept = static_cast<uint16_t>(seconds < UINT16_MAX ? seconds : UINT16_MAX);
+  uint8_t oldest = 0;
+  for (uint16_t i = 0; i < out.count; ++i) {
+    DeviceDay& entry = out.days[i];
+    if (entry.book == book && entry.ago == ago) {
+      if (kept > entry.seconds) entry.seconds = kept;  // the server keeps the larger value of a day sent twice
+      return;
+    }
+    if (entry.ago > oldest) oldest = entry.ago;
+  }
+  if (out.count == MAX_DEVICE_DAYS) {
+    // A day goes whole, so the days after cutDay stay whole. One day holds at most MAX_DEVICE_BOOKS
+    // entries, so a full list always has an older day to drop.
+    static_assert(MAX_DEVICE_DAYS > MAX_DEVICE_BOOKS);
+    if (ago <= oldest) dropDays(out, oldest);
+    out.cutDay = out.newestDay - (ago > oldest ? ago : oldest);
+    if (ago >= oldest) return;
+  }
+  out.days[out.count++] = DeviceDay{book, ago, kept};
+}
+
+// Walks items[] of a /stats/books body for each item's stats.daily, which the filter leaves out: a page
+// may hold about 900 days, more than DEVICE_BOOKS_MAX_HEAP once parsed.
+class DailyLists {
+ public:
+  explicit DailyLists(const char* body) : items{body, body + SyncRequest::BUFFER_SIZE} {
+    if (!items.take('{') || !items.find("items") || !items.take('[')) items.at = items.end;
+  }
+
+  // Moves to the next item. Its list is then what add() reads.
+  void next() {
+    list = {items.end, items.end};
+    if (!items.element()) {
+      items.at = items.end;
+      return;
+    }
+    JsonText item = items;
+    if (!items.skip()) items.at = items.end;
+    if (item.take('{') && item.find("stats") && item.take('{') && item.find("daily") && item.take('[')) list = item;
+  }
+
+  void add(const uint8_t book, const int32_t today, DeviceDays& out) {
+    while (list.element()) {
+      if (!list.take('{')) {
+        if (!list.skip()) return;
+        continue;
+      }
+      char date[11] = {};
+      uint32_t seconds = 0;
+      std::string_view key;
+      while (list.member(key)) {
+        list.space();
+        const char* const start = list.at;
+        if (!list.skip()) return;
+        const std::string_view value(start, list.at - start);
+        if (key == "date" && value.size() == sizeof(date) + 1 && value[0] == '"') {
+          memcpy(date, value.data() + 1, sizeof(date) - 1);
+        } else if (key == "seconds") {
+          seconds = wholeNumber(value);
+        }
+      }
+      const int32_t day = parseDay(date);
+      if (today == StatsMath::NO_DAY || day <= today + 1) addDeviceDay(out, book, day, seconds);
+    }
+  }
+
+ private:
+  JsonText items;
+  JsonText list{nullptr, nullptr};
+};
+
 Outcome finish(const Outcome outcome, const bool parsed, [[maybe_unused]] const char* endpoint) {
   if (outcome != Outcome::OK) return outcome;
   if (parsed) return Outcome::OK;
@@ -496,7 +682,15 @@ Outcome fetchDeviceStats(StatsSyncClient& client, const char* deviceId, const ui
   return Outcome::OK;
 }
 
-Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBooks& out, char (&next)[CURSOR_SIZE]) {
+void clearDeviceDays(DeviceDays& out, const char* deviceId) {
+  clear(out);
+  strcpy(out.deviceId, deviceId);
+  out.newestDay = StatsMath::NO_DAY;
+  out.cutDay = StatsMath::NO_DAY;
+}
+
+Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBooks& out, char (&next)[CURSOR_SIZE],
+                         DeviceDays* days, const int32_t today) {
   next[0] = '\0';
   if (!cursor) cursor = "";
   const size_t idLength = strnlen(out.deviceId, DEVICE_ID_SIZE);
@@ -523,7 +717,9 @@ Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBook
       client.get(Endpoint::BOOK_ACTIVITY, path, doc, filter, DEVICE_BOOKS_NESTING, DEVICE_BOOKS_MAX_BODY);
   if (outcome != Outcome::OK) return outcome;
   if (!doc["items"].is<JsonArrayConst>()) return finish(outcome, false, "device books");
+  DailyLists daily(client.body());
   for (const JsonObjectConst entry : doc["items"].as<JsonArrayConst>()) {
+    daily.next();  // every item counts, also the skipped ones
     const char* id = entry["device_id"].as<const char*>();
     if (!id || strcmp(id, out.deviceId) != 0) continue;
     const char* document = entry["document"].as<const char*>();
@@ -540,6 +736,7 @@ Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBook
       out.cut = true;
       continue;
     }
+    if (days) daily.add(out.count, today, *days);
     DeviceBook& book = out.books[out.count++];
     memset(&book, 0, sizeof(book));
     strcpy(book.document, document);

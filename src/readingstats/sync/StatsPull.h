@@ -24,7 +24,8 @@ class SyncRequest;
 // snapshot of each other device the summary just fetched lists (GET /stats/global?device_id=,
 // never this device's statsDeviceId), at most MAX_OTHER_DEVICES, in the summary's order, then
 // the book rows of the same devices in the same order (GET /stats/books?device_id=,
-// DEVICE_BOOKS_PAGE items a page, at most MAX_DEVICE_BOOK_PAGES pages each), and last the
+// DEVICE_BOOKS_PAGE items a page, at most MAX_DEVICE_BOOK_PAGES pages each; the same answers
+// carry the books' days), and last the
 // activity of up to MAX_BOOKS local books, most recently read first. The client uses
 // StatsSyncClient::Mode::REFRESH, so endpoints marked unsupported are tried again and a
 // success clears their mark; sleep sync keeps skipping them. After a 401, a failed cache
@@ -39,7 +40,7 @@ class SyncRequest;
 // or a 404) or one the new summary no longer lists is dropped. Every cached device is kept, with
 // its skipped count, when the summary GET fails, the clock is not set or there is no memory for
 // the device list. Book rows follow the same rules, except the clock: they need none. A device's
-// rows are replaced only when every page of them succeeded.
+// rows and their days are replaced together, only when every page of them succeeded.
 //
 // File PATH, written as TEMP_PATH and moved over the old one (Storage.replaceFile). After a
 // power loss between the two moves, BACKUP_PATH is read. Little-endian:
@@ -48,16 +49,17 @@ class SyncRequest;
 //   Records until the end of the file, each RECORD_HEADER_SIZE (12) bytes then its payload:
 //     0 u8 Kind   1..3 zero   4 u32 time fetched (Unix seconds; 0 when the clock was not set)
 //     8 u32 FNV-1a of the payload
-//   The payload of SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, DEVICE and DEVICE_BOOKS is the statsParsers
+//   The payload of SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, DEVICE, DEVICE_BOOKS and DEVICE_DAYS is the statsParsers
 //   struct as it is in memory (the parsers zero it first, so padding is zero); its size is fixed
 //   per kind. Order: SUMMARY, OVERVIEW and ACTIVITY at most once each, then up to
 //   MAX_OTHER_DEVICES DEVICE (DeviceStats), then up to MAX_OTHER_DEVICES DEVICE_BOOKS
-//   (DeviceBooks), then up to MAX_BOOKS BOOK_ACTIVITY, then exactly one STATE record, last:
+//   (DeviceBooks), each followed by the DEVICE_DAYS (DeviceDays) of the same device, then up to
+//   MAX_BOOKS BOOK_ACTIVITY, then exactly one STATE record, last:
 //     0 u8 State of the last refresh   1 u8 devices skipped (Info::devicesSkipped)   2..3 zero
 //     4 u32 last refresh time   8 u32 time of the last refresh that returned OK (0: none, or no clock)
 // A file with another version, another account, an unknown kind or a size that does not add
 // up reads as no cache. A bad checksum makes its record read as not cached, and before a
-// rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the six
+// rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the seven
 // statsParsers structs changes; StatsPull.cpp pins their sizes with static_asserts.
 //
 // Every reader opens the file on each call: call them on the task that runs refresh().
@@ -77,7 +79,7 @@ enum class State : uint8_t {
 constexpr char PATH[] = "/.crosspoint/reading_stats_server.bin";
 constexpr char TEMP_PATH[] = "/.crosspoint/reading_stats_server.tmp";
 constexpr char BACKUP_PATH[] = "/.crosspoint/reading_stats_server.bin.bak";
-constexpr uint8_t VERSION = 4;
+constexpr uint8_t VERSION = 5;
 constexpr size_t HEADER_SIZE = 12;
 constexpr size_t RECORD_HEADER_SIZE = 12;
 constexpr size_t STATE_SIZE = 12;
@@ -87,15 +89,20 @@ constexpr size_t MAX_BOOKS = 8;
 // Other devices whose snapshot is fetched and cached: each is one more request and about
 // 0.5 KB on the SD card.
 constexpr size_t MAX_OTHER_DEVICES = statsParsers::MAX_DEVICES;
+// The days of the other devices' books take 1,004 bytes and a record header, 1,016 bytes a device, 8,128
+// bytes for MAX_OTHER_DEVICES: each device keeps MAX_DEVICE_DAYS (240) entries of 4 bytes over all its
+// books. One entry for every device, book and day (8 x 32 x 84) would take 86,016 bytes.
+constexpr size_t DEVICE_DAYS_BYTES = RECORD_HEADER_SIZE + sizeof(statsParsers::DeviceDays);
+static_assert(DEVICE_DAYS_BYTES == 1016 && DEVICE_DAYS_BYTES * MAX_OTHER_DEVICES == 8128);
 // Pages of book rows asked of each other device: enough for MAX_DEVICE_BOOKS rows and one more
 // page to see the list end. A device with more pages is cached as cut.
 constexpr size_t MAX_DEVICE_BOOK_PAGES = statsParsers::MAX_DEVICE_BOOKS / statsParsers::DEVICE_BOOKS_PAGE + 1;
 // The days asked of /stats/overview: the server's default and the parser's limit.
 constexpr uint16_t OVERVIEW_DAYS = statsParsers::MAX_OVERVIEW_DAYS;
 
-// Append only: the byte is stored. The file order is not this order: DEVICE, DEVICE_BOOKS and
-// BOOK_ACTIVITY come before STATE.
-enum class Kind : uint8_t { SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, STATE, DEVICE, DEVICE_BOOKS };
+// Append only: the byte is stored. The file order is not this order: DEVICE, DEVICE_BOOKS,
+// DEVICE_DAYS and BOOK_ACTIVITY come before STATE.
+enum class Kind : uint8_t { SUMMARY, OVERVIEW, ACTIVITY, BOOK_ACTIVITY, STATE, DEVICE, DEVICE_BOOKS, DEVICE_DAYS };
 
 struct Info {
   State state = State::NEVER_SYNCED;  // of the last recorded refresh
@@ -109,7 +116,7 @@ struct Info {
   uint32_t activityAt = 0;
   uint8_t bookCount = 0;        // BOOK_ACTIVITY records, for readBookActivity
   uint8_t deviceCount = 0;      // DEVICE records, for readDeviceStats
-  uint8_t deviceBookCount = 0;  // DEVICE_BOOKS records, for readDeviceBooks
+  uint8_t deviceBookCount = 0;  // DEVICE_BOOKS records, for readDeviceBooks and readDeviceDays
   // Other devices whose snapshot was not fetched, as of the last refresh with a clock whose
   // summary GET succeeded: past the summary's list of statsParsers::MAX_DEVICES (this device
   // may be among them), or listed without an id. Saturates at 255.
@@ -133,7 +140,9 @@ State precheck();
 // 3 KB) beside the parser's own block, freed before the next request, plus the book list
 // (about 0.4 KB) during the per-book GETs and the device id list (about 0.3 KB) from the
 // summary GET to the end of the device-book GETs, and one block of the device book rows
-// (about 5.8 KB plus two page cursors, about 6 KB) during those GETs.
+// (about 5.8 KB plus two page cursors, about 6 KB) and one of their days (1 KB, taken out of the
+// parser's block: statsParsers::DEVICE_BOOKS_MAX_HEAP) during those GETs. When the connection drops
+// between two of them, the new TLS handshake runs beside those 7 KB; before the days it was 6 KB.
 State refresh(SyncRequest& sync);
 
 // The probe of refresh() alone: precheck()'s states, FAILED when sync is not ready, else what the
@@ -165,6 +174,8 @@ bool readDeviceStats(size_t index, statsParsers::DeviceStats& out, uint32_t* fet
 // The index-th DEVICE_BOOKS record (0 .. Info::deviceBookCount - 1), in the summary's order. Never
 // this device. DeviceBooks is about 5.8 KB: allocate it.
 bool readDeviceBooks(size_t index, statsParsers::DeviceBooks& out, uint32_t* fetchedAt = nullptr);
+// The days of the rows readDeviceBooks(index) gives, fetched with them. 1 KB: allocate it.
+bool readDeviceDays(size_t index, statsParsers::DeviceDays& out);
 
 }  // namespace StatsPull
 

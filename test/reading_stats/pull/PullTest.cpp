@@ -212,6 +212,16 @@ bool loadDeviceBooks(const std::string& id, statsParsers::DeviceBooks& out, uint
   return false;
 }
 
+// Where the DEVICE_DAYS record of a cache file with one device's rows starts: after the DeviceBooks record.
+size_t daysRecord(const std::string& bytes) {
+  const size_t account = static_cast<uint8_t>(bytes[4]) | static_cast<size_t>(static_cast<uint8_t>(bytes[5])) << 8;
+  constexpr size_t RH = StatsPull::RECORD_HEADER_SIZE;
+  const size_t at = StatsPull::HEADER_SIZE + account + RH + sizeof(statsParsers::Summary) + RH +
+                    sizeof(statsParsers::Overview) + RH + sizeof(statsParsers::Activity) + RH +
+                    sizeof(statsParsers::DeviceStats) + RH + sizeof(statsParsers::DeviceBooks);
+  return at < bytes.size() && bytes[at] == static_cast<char>(StatsPull::Kind::DEVICE_DAYS) ? at : std::string::npos;
+}
+
 uint8_t markBit(const StatsSyncClient::Endpoint endpoint) {
   return static_cast<uint8_t>(1u << static_cast<uint8_t>(endpoint));
 }
@@ -751,6 +761,9 @@ TEST_F(StatsPullTest, VersionThreeCacheIsIgnoredAndRebuilt) {
       case StatsPull::Kind::DEVICE_BOOKS:
         size = sizeof(statsParsers::DeviceBooks);
         break;
+      case StatsPull::Kind::DEVICE_DAYS:  // version 3 had none
+        at += StatsPull::RECORD_HEADER_SIZE + sizeof(statsParsers::DeviceDays);
+        continue;
     }
     ASSERT_GT(size, 0u);
     std::string payload = bytes.substr(at + StatsPull::RECORD_HEADER_SIZE, size);
@@ -782,6 +795,88 @@ TEST_F(StatsPullTest, VersionThreeCacheIsIgnoredAndRebuilt) {
   EXPECT_EQ(fake::contents(StatsPull::PATH), bytes);
   ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
   EXPECT_STREQ(rows->books[0].title, "T");
+}
+
+TEST_F(StatsPullTest, VersionFourCacheIsIgnoredUntilTheNextSync) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001"}, {DOC_A, DOC_B});
+  const std::string bytes = fake::contents(StatsPull::PATH);
+  const std::string log = fake::contents(LOG);
+  const std::string upload = fake::contents(UploadState::PATH);
+  // Version 4 had the same records without DEVICE_DAYS.
+  StatsPull::Info info;
+  const size_t days = daysRecord(bytes);
+  ASSERT_NE(days, std::string::npos);
+  std::string old = bytes.substr(0, days) + bytes.substr(days + StatsPull::DEVICE_DAYS_BYTES);
+  // The same bytes under this version do not read either: rows never come without their days.
+  fake::add(StatsPull::PATH, old);
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  old[0] = 4;
+  fake::add(StatsPull::PATH, old);
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  statsParsers::DeviceDays cached;
+  EXPECT_FALSE(StatsPull::readDeviceDays(0, cached));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+  EXPECT_EQ(fake::contents(StatsPull::PATH), old);
+
+  replyThroughDevices({"DEV00001"}, false);
+  replyBookRows({"DEV00001"}, {DOC_A, DOC_B});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_EQ(fake::contents(StatsPull::PATH), bytes);
+  EXPECT_EQ(fake::contents(LOG), log);
+  EXPECT_EQ(fake::contents(UploadState::PATH), upload);  // holds counter_id
+}
+
+TEST_F(StatsPullTest, CacheHoldsTheDaysOfEachDevicesBooks) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001", "DEV00002"}, {DOC_A, DOC_B});
+  statsParsers::DeviceDays days;
+  for (size_t i = 0; i < 2; i++) {
+    ASSERT_TRUE(StatsPull::readDeviceDays(i, days)) << i;
+    EXPECT_STREQ(days.deviceId, i == 0 ? "DEV00001" : "DEV00002");
+    EXPECT_EQ(days.newestDay, DAY_1 - 8);  // 2026-10-23
+    EXPECT_EQ(days.cutDay, StatsMath::NO_DAY);
+    ASSERT_EQ(days.count, 2u);
+    for (uint8_t b = 0; b < 2; b++) {
+      EXPECT_EQ(days.days[b].book, b);
+      EXPECT_EQ(days.days[b].ago, 0u);
+      EXPECT_EQ(days.days[b].seconds, 600u);
+    }
+  }
+  EXPECT_FALSE(StatsPull::readDeviceDays(2, days));
+  EXPECT_EQ(days.count, 0u);
+}
+
+TEST_F(StatsPullTest, AFailedPageKeepsTheOldRowsAndTheirDays) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001", "DEV00002"}, {DOC_A, DOC_B});
+  replyThroughDevices({"DEV00001", "DEV00002"}, false);
+  // The first page of DEV00001 is good, its second fails; DEV00002 answers with one book.
+  fakehttp::reply(200, deviceBooksBody("DEV00001", {docId(7)}, "next"));
+  fakehttp::reply(500, "");
+  replyBookRows({"DEV00002"}, {DOC_B});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  statsParsers::DeviceDays days;
+  ASSERT_TRUE(StatsPull::readDeviceDays(0, days));
+  EXPECT_STREQ(days.deviceId, "DEV00001");
+  EXPECT_EQ(days.count, 2u);
+  ASSERT_TRUE(StatsPull::readDeviceDays(1, days));
+  EXPECT_STREQ(days.deviceId, "DEV00002");
+  EXPECT_EQ(days.count, 1u);
+}
+
+TEST_F(StatsPullTest, DamagedDaysReadAsNotCached) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001"}, {DOC_A});
+  std::string bytes = fake::contents(StatsPull::PATH);
+  bytes[daysRecord(bytes) + StatsPull::RECORD_HEADER_SIZE + offsetof(statsParsers::DeviceDays, days)] ^= 1;
+  fake::add(StatsPull::PATH, bytes);
+  statsParsers::DeviceDays days;
+  EXPECT_FALSE(StatsPull::readDeviceDays(0, days));
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  EXPECT_TRUE(StatsPull::readDeviceBooks(0, *rows));
 }
 
 TEST_F(StatsPullTest, FetchedBookRowsLeaveTheLogAndCounterIdAlone) {

@@ -53,6 +53,9 @@ class StatsSyncClient {
   // GET baseUrl + path. On OK doc holds the body read through filter (see SyncRequest::exchange).
   Outcome get(Endpoint endpoint, const std::string& path, JsonDocument& doc, const JsonDocument& filter,
               uint8_t nestingLimit, size_t maxBody);
+  // The whole JSON text of the last get() that returned OK, until the next request. It has no terminator:
+  // stop at the end of the root object, below SyncRequest::BUFFER_SIZE.
+  const char* body() const;
   // PUT of the first length bytes at sync.body() to baseUrl + path. OK only when the answer
   // acknowledges counter ids, as docs/API.md requires; response then holds "until".
   Outcome put(Endpoint endpoint, const std::string& path, size_t length, JsonDocument& response);

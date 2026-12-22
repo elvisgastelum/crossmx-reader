@@ -4,8 +4,11 @@
 #include <SecureHttpClient.h>
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -50,6 +53,22 @@ class StatsParsers : public ::testing::Test {
     syncCredentials = SyncCredentials{};
     sync = std::make_unique<SyncRequest>();
     client = std::make_unique<StatsSyncClient>(*sync, true, StatsSyncClient::Mode::REFRESH);
+  }
+  // The days kept of one book whose stats.daily holds this text.
+  statsParsers::DeviceDays daysOfList(const std::string& list, const int32_t today = StatsMath::NO_DAY) {
+    fakehttp::reply(200,
+                    "{\"items\":[{\"device_id\":\"A1B2C3D4\",\"document\":\"aaaa\",\"stats\":{\"sessions\":1,"
+                    "\"seconds\":60,\"daily\":[" +
+                        list + "]}}],\"next\":null}");
+    auto books = std::make_unique<statsParsers::DeviceBooks>();
+    memset(books.get(), 0, sizeof(*books));
+    strcpy(books->deviceId, "A1B2C3D4");
+    char next[statsParsers::CURSOR_SIZE];
+    statsParsers::DeviceDays days;
+    statsParsers::clearDeviceDays(days, "A1B2C3D4");
+    EXPECT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next, &days, today), Outcome::OK);
+    EXPECT_EQ(books->count, 1u);
+    return days;
   }
   std::unique_ptr<SyncRequest> sync;
   std::unique_ptr<StatsSyncClient> client;
@@ -503,6 +522,23 @@ std::string bookItem(const std::string& document, const std::string& device = "A
          "\",\"stats\":{\"sessions\":1,\"seconds\":60,\"pages\":2}}";
 }
 
+// Days since 2000-01-01 of a YYYY-MM-DD date.
+int32_t dayOf(const char* date) {
+  std::tm t{};
+  std::sscanf(date, "%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday);
+  t.tm_year -= 1900;
+  t.tm_mon -= 1;
+  return static_cast<int32_t>(timegm(&t) / 86400 - 10957);
+}
+
+std::map<int32_t, uint32_t> daysOf(const statsParsers::DeviceDays& days, const uint8_t book) {
+  std::map<int32_t, uint32_t> out;
+  for (size_t i = 0; i < days.count; i++) {
+    if (days.days[i].book == book) out[days.newestDay - days.days[i].ago] = days.days[i].seconds;
+  }
+  return out;
+}
+
 TEST_F(StatsParsers, DeviceBooksReadsTheDocumentedFields) {
   fakehttp::reply(200, fixture("device_books.json"));
   auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
@@ -673,8 +709,100 @@ TEST_F(StatsParsers, DeviceBooksFullPageOfLongHistoriesFitsTheBudget) {
   fakehttp::reply(200, body);
   auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
   char next[statsParsers::CURSOR_SIZE];
-  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next), Outcome::OK);
+  statsParsers::DeviceDays days;
+  statsParsers::clearDeviceDays(days, "A1B2C3D4");
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next, &days), Outcome::OK);
   EXPECT_EQ(books->count, 8u);
+  // 2026-01-01 to 2026-04-06 without the days after the 28th: 8 books a day, so 30 days fill the list.
+  EXPECT_EQ(days.count, statsParsers::MAX_DEVICE_DAYS);
+  EXPECT_EQ(days.newestDay, dayOf("2026-04-06"));
+  EXPECT_EQ(days.cutDay, dayOf("2026-03-04"));
+  for (size_t i = 0; i < days.count; i++) EXPECT_GT(days.newestDay - days.days[i].ago, days.cutDay);
+}
+
+TEST_F(StatsParsers, DeviceDaysKeepTheDocumentedDays) {
+  fakehttp::reply(200, fixture("device_books.json"));
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  statsParsers::DeviceDays days;
+  statsParsers::clearDeviceDays(days, "A1B2C3D4");
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next, &days), Outcome::OK);
+  EXPECT_EQ(fakehttp::requests.size(), 1u);
+  // The day without seconds and the malformed date add nothing; the second book has no list.
+  EXPECT_EQ(days.newestDay, dayOf("2026-10-23"));
+  EXPECT_EQ(days.cutDay, StatsMath::NO_DAY);
+  EXPECT_EQ(daysOf(days, 0), (std::map<int32_t, uint32_t>{{dayOf("2026-10-23"), 900},
+                                                          {dayOf("2026-10-22"), 1500},
+                                                          {dayOf("2026-10-14"), 600},
+                                                          {dayOf("2026-08-31"), 300},
+                                                          {dayOf("2026-08-24"), 200}}));
+  EXPECT_EQ(days.count, 5u);
+}
+
+// The first day of a store's window stays when the other device is already on tomorrow.
+TEST_F(StatsParsers, DeviceDaysReachOneDayPastTheWindow) {
+  const auto days = daysOfList(
+      "{\"date\":\"2026-06-30\",\"seconds\":5},{\"date\":\"2026-07-01\",\"seconds\":10},"
+      "{\"date\":\"2026-09-23\",\"seconds\":60}",
+      dayOf("2026-09-22"));
+  EXPECT_EQ(daysOf(days, 0), (std::map<int32_t, uint32_t>{{dayOf("2026-07-01"), 10}, {dayOf("2026-09-23"), 60}}));
+}
+
+TEST_F(StatsParsers, DeviceDaysHoldTheWindowAndTheLargerOfADaySentTwice) {
+  const auto days = daysOfList(
+      "{\"date\":\"2026-06-30\",\"seconds\":10},{\"date\":\"2026-07-01\",\"seconds\":20},"
+      "{\"seconds\":70,\"date\":\"2026-09-22\"},{\"date\":\"2026-09-23\",\"seconds\":70000},"
+      "{\"date\":\"2026-09-22\",\"seconds\":60},{\"date\":\"2026-06-30\",\"seconds\":10}");
+  EXPECT_EQ(daysOf(days, 0), (std::map<int32_t, uint32_t>{
+                                 {dayOf("2026-07-01"), 20}, {dayOf("2026-09-22"), 70}, {dayOf("2026-09-23"), 65535}}));
+  EXPECT_EQ(days.count, 3u);
+  EXPECT_EQ(days.cutDay, StatsMath::NO_DAY);
+}
+
+TEST_F(StatsParsers, DeviceDaysIgnoreAWrongClock) {
+  const std::string list =
+      "{\"date\":\"2098-01-01\",\"seconds\":10},{\"date\":\"2026-09-22\",\"seconds\":60},"
+      "{\"date\":\"2026-09-23\",\"seconds\":70},{\"date\":\"2026-09-24\",\"seconds\":80}";
+  const auto days = daysOfList(list, dayOf("2026-09-22"));
+  EXPECT_EQ(daysOf(days, 0), (std::map<int32_t, uint32_t>{{dayOf("2026-09-22"), 60}, {dayOf("2026-09-23"), 70}}));
+  EXPECT_EQ(daysOfList(list).newestDay, dayOf("2098-01-01"));  // no clock here to tell
+}
+
+TEST_F(StatsParsers, DeviceDaysSkipMalformedEntries) {
+  const auto days = daysOfList(
+      "null,7,\"daily\",[5,\"]\"],{},{\"date\":\"2026-09-21\"},"
+      "{\"date\":20260921,\"seconds\":5},{\"date\":\"2026-09-22\",\"seconds\":\"5\"},"
+      "{\"date\":\"2026-09-22\",\"seconds\":-5},{\"date\":\"2026-09-22\",\"seconds\":1.5},"
+      "{\"date\":\"2026-09-22\",\"seconds\":99999999999},"
+      " { \"x\" : \"]}\\\"\" , \"date\" : \"2026-09-23\" , \"seconds\" : 40 } ");
+  EXPECT_EQ(daysOf(days, 0), (std::map<int32_t, uint32_t>{{dayOf("2026-09-23"), 40}}));
+  EXPECT_EQ(daysOfList("").count, 0u);
+}
+
+// The list is read from the text, not from the parsed items: both must stay on the same item.
+TEST_F(StatsParsers, DeviceDaysBelongToTheirBook) {
+  const auto item = [](const std::string& document, const std::string& device, const std::string& day) {
+    return "{\"title\":\"\\\"daily\\\":[{]}\",\"stats\":{\"daily\":[{\"date\":\"" + day +
+           "\",\"seconds\":60}],\"sessions\":1,\"seconds\":60,\"pages\":2},\"device_id\":\"" + device +
+           "\",\"document\":\"" + document + "\"}";
+  };
+  auto books = std::make_unique<statsParsers::DeviceBooks>(namedBooks());
+  char next[statsParsers::CURSOR_SIZE];
+  statsParsers::DeviceDays days;
+  statsParsers::clearDeviceDays(days, "A1B2C3D4");
+  fakehttp::reply(200, "{\"until\":[1,{\"items\":[]}],\"items\":[" + item("aaaa", "A1B2C3D4", "2026-09-01") + "," +
+                           item("bbbb", "OTHER", "2026-09-02") + ",null," + item("cccc", "A1B2C3D4", "2026-09-03") +
+                           "],\"next\":\"c\"}");
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "", *books, next, &days), Outcome::OK);
+  // A document already held keeps the days of its first item.
+  fakehttp::reply(200, "{\"items\":[" + item("AAAA", "A1B2C3D4", "2026-09-04") + "," +
+                           item("dddd", "A1B2C3D4", "2026-09-05") + "],\"next\":null}");
+  ASSERT_EQ(statsParsers::fetchDeviceBooks(*client, "c", *books, next, &days), Outcome::OK);
+  ASSERT_EQ(books->count, 3u);
+  EXPECT_EQ(days.count, 3u);
+  EXPECT_EQ(daysOf(days, 0), (std::map<int32_t, uint32_t>{{dayOf("2026-09-01"), 60}}));
+  EXPECT_EQ(daysOf(days, 1), (std::map<int32_t, uint32_t>{{dayOf("2026-09-03"), 60}}));
+  EXPECT_EQ(daysOf(days, 2), (std::map<int32_t, uint32_t>{{dayOf("2026-09-05"), 60}}));
 }
 
 TEST_F(StatsParsers, DeviceBooksItemWithoutSecondsIsTransient) {
