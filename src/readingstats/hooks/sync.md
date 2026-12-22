@@ -199,8 +199,8 @@ sync, that Smart Sync also looks for a record under the other document match met
 **Move.** The server's page is written to `progress.bin` (`EpubReaderUtils::saveProgress`, as the manual sync does) and
 the last line says "Moved from 12.34% to 45.67%". The old position and both percentages go to the pending-position file
 (`pendingPosition::recordMove`) for Go back; "Continue from there" does the same. The page is saved first, then the old
-position, then the handled record. An older Go back of the book ends before that. When only the
-old position cannot be stored, the move stays and there is no Go back. The reader menu does not offer Go back yet
+position, then the handled record. An older Go back of the book ends before that; if it cannot
+be removed, the page stays and the next sync tries again. When only the old position cannot be stored, the move stays and there is no Go back. The reader menu does not offer Go back yet
 (SV2-9); until then use Go to %.
 
 **Kept question.** With `canAsk` off the server's position goes to the same file (`pendingPosition::keepRemote`) and the

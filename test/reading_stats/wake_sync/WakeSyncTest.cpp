@@ -2078,3 +2078,25 @@ TEST_F(WakeSyncTest, AnUploadOrARecordTheManualSyncHandledEndsAKeptQuestion) {
     EXPECT_FALSE(hasPendingFile());
   }
 }
+
+TEST_F(WakeSyncTest, AMoveWaitsWhenTheGoBackOfAnOlderMoveCannotBeRemoved) {
+  // An older move and a kept question share the file, so removing the move needs a write.
+  ASSERT_TRUE(pendingPosition::recordMove(documentId, {.spineIndex = 1, .oldPercentage = 0.1f, .newPercentage = 0.5f}));
+  ASSERT_TRUE(pendingPosition::keepRemote(documentId, {.document = documentId, .progress = "old", .percentage = 0.6f}));
+  serverFurther();
+  fake::failWrite = 0;
+
+  const Woke first = wakeNow();
+
+  fake::failWrite = -1;
+  EXPECT_EQ(first.result, Result::FAILED);
+  EXPECT_EQ(first.continuation.kind, Kind::NONE);
+  EXPECT_EQ(progressBin(), OLD_PAGE);
+  EXPECT_EQ(handled(serverRecord()), seenRecords::Match::NONE);
+
+  EXPECT_EQ(wakeNow().continuation.kind, Kind::MOVED);
+  pendingPosition::Move move;
+  ASSERT_TRUE(pendingPosition::loadMove(documentId, move));
+  EXPECT_EQ(move.spineIndex, 3);
+  EXPECT_EQ(move.oldPercentage, 0.5f);
+}

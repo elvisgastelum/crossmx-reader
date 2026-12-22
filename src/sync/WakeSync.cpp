@@ -134,13 +134,12 @@ bool savePage(const Epub& epub, const CrossPointPosition& position) {
   return EpubReaderUtils::saveProgress(epub, position.spineIndex, position.pageNumber, 0, offset);
 }
 
-// Saves the server's page and stores the old one for "Go back". False: the page could not be saved.
+// Saves the server's page and stores the old one for "Go back". False: not moved, the next sync tries again.
 // The order is safe at every power cut. An older "Go back" goes first: it must not outlive this move. The page comes
 // before the new "Go back", so there is none for a move that did not happen. The handled record goes last: a cut
 // before it only means that both sides are equal at the next sync.
 bool move(const Epub& epub, const Continuation& continuation) {
-  pendingPosition::moveUsed(continuation.book);
-  if (!savePage(epub, continuation.position)) return false;
+  if (!pendingPosition::moveUsed(continuation.book) || !savePage(epub, continuation.position)) return false;
   const CrossPointPosition& old = continuation.local;
   pendingPosition::Move record{.spineIndex = static_cast<uint16_t>(old.spineIndex),
                                .pageNumber = static_cast<uint16_t>(old.pageNumber),
