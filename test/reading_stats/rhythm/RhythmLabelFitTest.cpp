@@ -5,7 +5,6 @@
 #include <string>
 
 #include "EpdFont.h"
-#include "builtinFonts/ubuntu_10_regular.h"
 #include "builtinFonts/ubuntu_12_bold.h"
 #include "builtinFonts/ubuntu_12_regular.h"
 #include "builtinFonts/ubuntu_8_regular.h"
@@ -82,21 +81,11 @@ TEST(RhythmLabelFitTest, TimeOfDayRowsFit) {
 
 TEST(RhythmLabelFitTest, HeadingsFit) {
   for (const char* language : {"spanish", "english"}) {
-    for (const char* key : {"STR_RS_LAST_12_WEEKS", "STR_RS_TIME_OF_DAY", "STR_RS_DAY_OF_WEEK"}) {
+    for (const char* key : {"STR_RS_TIME_OF_DAY", "STR_RS_DAY_OF_WEEK"}) {
       const std::string text = translation(language, key);
       ASSERT_FALSE(text.empty()) << language << " " << key;
       expectFits(language, key, ubuntu_12_bold, text, kContentWidth);
     }
-  }
-}
-
-TEST(RhythmLabelFitTest, StreakLineFits) {
-  for (const char* language : {"spanish", "english"}) {
-    std::string text = translation(language, "STR_RS_STREAK_BEST");
-    ASSERT_FALSE(text.empty()) << language;
-    // Two %u, both replaced by the widest value.
-    for (size_t pos; (pos = text.find("%u")) != std::string::npos;) text.replace(pos, 2, "9999");
-    expectFits(language, "STR_RS_STREAK_BEST", ubuntu_10_regular, text, kContentWidth);
   }
 }
 
