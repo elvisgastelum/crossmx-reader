@@ -1,0 +1,6 @@
+{
+  "fact": "Other boards have no wake sync: they open the book at once; their triggers are sleep and manual sync",
+  "id": 942631353776073818,
+  "source": "src/main.cpp:1019-1028",
+  "topic": "sync"
+}

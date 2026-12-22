@@ -1,0 +1,11 @@
+{
+  "done_when": "1. RhythmActivity draws time of day and day of week from the summed StatsSource figures; no scopeText call and no scope line.\n2. The grid page is gone: renderGridPage (RhythmActivity.cpp:216 and its call at :205-206), the hasGrid_ flag (RhythmActivity.h:50, set at .cpp:127 and :188) and gridPlaceholder_ (RhythmActivity.h:43) with the addChart call that reserved its page are removed, plus any include or member used only by them; git grep for renderGridPage, hasGrid_ and gridPlaceholder_ under src finds nothing.\n3. A host test in test/reading_stats/rhythm checks the page count of the paged view for loaded content: it equals the pages of the time-of-day and day-of-week charts only (one page fewer than before for the same data), and the last page is the day-of-week chart.\n4. RhythmModelTest and RhythmLabelFitTest pass and a new case checks the model and labels with no scope input.\n5. No this-device or all-devices wording remains in RhythmActivity; Back returns to the caller (host test with a stub caller); flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeenp3vnmyz7",
+  "kind": "story",
+  "outcome": "Reading Rhythm keeps time of day and day of week and shows no scope line. Its 12-week grid page (RhythmActivity.cpp:188-260) is removed, because the heat map lives on the hub only.",
+  "size": "P2",
+  "title": "Reading Rhythm without scope line and without its 12-week grid page",
+  "touches": "src/readingstats/ui/RhythmActivity.h, src/readingstats/ui/RhythmActivity.cpp, src/readingstats/ui/RhythmModel.h, test/reading_stats/rhythm",
+  "tracker_id": "SV2-11"
+}

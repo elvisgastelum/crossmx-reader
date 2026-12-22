@@ -1,0 +1,11 @@
+{
+  "detail": "Stats steps need a book hash for the capability probe (StatsPull.cpp:815-850, SyncEngine.cpp:41)",
+  "id": 942632081628829607,
+  "kind": "gap",
+  "lens": "design",
+  "recommendation": "Probe without a book",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "A new reader never downloads the account"
+}

@@ -1,0 +1,11 @@
+{
+  "detail": "New strings list includes keys that exist (Clock, Last 12 Weeks, Less, More, Finished)",
+  "id": 942632699567590718,
+  "kind": "smell",
+  "lens": "draft",
+  "recommendation": "List only new keys",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Duplicate keys"
+}

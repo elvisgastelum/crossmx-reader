@@ -1,0 +1,11 @@
+{
+  "detail": "Splash on all boards needs its X4-only gates removed and size checks on default and x4pro",
+  "id": 942632081628832104,
+  "kind": "risk",
+  "lens": "delivery",
+  "recommendation": "Own story with size checks",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Flash budget"
+}

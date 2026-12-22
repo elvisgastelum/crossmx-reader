@@ -1,0 +1,11 @@
+{
+  "done_when": "1. New files src/readingstats/sync/StatsSteps.h and StatsSteps.cpp wrap the existing uploader and pull; the probe book hash comes from the newest book in the session log (StatsPull.cpp:813-817).\n2. Host test: an empty session log gives a skipped step (NO_SESSIONS); a 404 on the stats endpoints (stock KOSync, recorded as a fixture under test/reading_stats/fixtures) maps to UNSUPPORTED and a skipped step; in both cases the process result is not Not synced and the step is flagged hidden for the splash line.\n3. Counter and log safety: after two runs in a host test the UploadState counter_id and the session log file are byte-identical to before, and the PUT bodies equal test/reading_stats/fixtures/put/counters_global_x4.json and counters_books_x4.json (uploads stay cumulative snapshots).\n4. Only endpoints the firmware already calls are used; pages over 32 KB are still dropped; no new heap buffer larger than today (stated in the test comment with the DeviceBooks size of 2,596 bytes for 32 rows as the reference).\n5. test/reading_stats/pull and test/reading_stats/upload still pass.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeekessf6wry",
+  "kind": "story",
+  "outcome": "Statistics up and statistics down exist as steps of the shared process. They use the newest book of the session log for the capability probe, so no open book is needed. On a stock KOSync server or an empty session log the step counts as skipped, never as Not synced. No server change and no new endpoint.",
+  "size": "P3",
+  "title": "Statistics steps for the shared process, safe on stock KOSync",
+  "touches": "src/readingstats/sync/StatsSteps.h, src/readingstats/sync/StatsSteps.cpp, src/readingstats/sync/StatsPull.h, src/readingstats/sync/StatsPull.cpp, test/reading_stats/sync_process, test/reading_stats/pull, test/reading_stats/upload, test/reading_stats/fixtures",
+  "tracker_id": "SV2-7"
+}

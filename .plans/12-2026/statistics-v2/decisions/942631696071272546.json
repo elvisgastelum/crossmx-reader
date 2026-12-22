@@ -1,0 +1,8 @@
+{
+  "answer": "It fetches and stores the newest remote position; the page moves, or the question is asked, at the next user wake without waiting for Wi-Fi",
+  "decided_by": "user",
+  "id": 942631696071272546,
+  "question": "How does the silent wake handle the book?",
+  "topic": "silent wake",
+  "why": "The page mapping needs the display memory and the book"
+}

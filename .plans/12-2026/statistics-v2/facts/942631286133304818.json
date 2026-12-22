@@ -1,0 +1,6 @@
+{
+  "fact": "Wake sync honours Smart Sync and Ask Every Time already; Smart asks once when no record was handled (seen NONE)",
+  "id": 942631286133304818,
+  "source": "src/sync/WakeDecision.h:26-43; src/sync/WakeSync.cpp:123-184",
+  "topic": "sync"
+}

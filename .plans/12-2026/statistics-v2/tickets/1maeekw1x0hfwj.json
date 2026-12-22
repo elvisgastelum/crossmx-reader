@@ -1,0 +1,11 @@
+{
+  "done_when": "1. KOReaderCredentialStore keeps the key syncOnSleep. Host test test/reading_stats/credential_default: new X4 install gives on; an old X4 file with false becomes on once and a user who then turns it off stays off after another load; X3 and X4 Pro old false stays false and old true stays true.\n2. The file written keeps every existing field with the same bytes (username, password hash, server, sync behavior) plus at most one migration marker; a test loads a file written by the previous format and compares those fields.\n3. A policy helper returns no Wi-Fi for every trigger when Automatic Sync is off, including the X4 time fetch; tested for sleep, wake splash and silent wake.\n4. The settings row in src/activities/settings/KOReaderSettingsActivity.cpp and src/SettingsList.cpp shows the label from STR_SYNC_ON_SLEEP and works unchanged.\n5. Flag-off size check passes on default and x4pro; any code growth in lib/ is recorded in the Accepted code growth line.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeekw1x0hfwj",
+  "kind": "story",
+  "outcome": "One setting, Automatic Sync, covers sleep, wake splash and silent wake. It is on for the X4 on new installs and switched on once for existing X4s at the update. X3 and X4 Pro keep the saved Sync on Sleep value. The saved key syncOnSleep stays. Off means no automatic Wi-Fi at all.",
+  "size": "P3",
+  "title": "Automatic Sync setting: X4 default on, one-time switch-on, off means no Wi-Fi",
+  "touches": "lib/KOReaderSync/KOReaderCredentialStore.h, lib/KOReaderSync/KOReaderCredentialStore.cpp, src/SettingsList.cpp, src/activities/settings/KOReaderSettingsActivity.cpp, test/reading_stats/credential_default",
+  "tracker_id": "SV2-6"
+}

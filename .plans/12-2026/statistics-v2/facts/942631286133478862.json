@@ -1,0 +1,6 @@
+{
+  "fact": "Library refresh icon is touch only; button boards use the row options menu",
+  "id": 942631286133478862,
+  "source": "src/activities/library/LibraryListActivity.cpp:991-999",
+  "topic": "ui"
+}

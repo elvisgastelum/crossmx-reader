@@ -1,0 +1,8 @@
+{
+  "answer": "Splash 20 s and silent wake 28 s as today; sleep 30 s; manual sync has no overall limit and stops with Back. Unfinished parts continue at the next sync",
+  "decided_by": "user",
+  "id": 942631849099734864,
+  "question": "Time limits per trigger?",
+  "topic": "limits",
+  "why": "Battery at sleep; the user watches a manual sync"
+}

@@ -1,0 +1,11 @@
+{
+  "done_when": "1. New files src/readingstats/sync/SyncProcess.h and SyncProcess.cpp inside the reading-stats flag; no caller yet; flag-off size check passes on both default and x4pro.\n2. Host test test/reading_stats/sync_process: for each trigger (sleep, wake splash, silent wake, manual) fake steps run in the order clock, statistics up, book, statistics down.\n3. Time limit test per trigger with a fake clock: splash 20 s, silent wake 28 s, sleep 30 s, manual none. No new step starts after the limit; unfinished steps are reported as unfinished so the next run starts there.\n4. Cancel flag set during a step: no later step starts and the result is Cancelled; only the manual trigger can set it.\n5. Clock step rule tested for both board kinds: a board without a clock chip runs it on every run; a chip board runs it only while the time is not set.\n6. A step that needs the renderer or the book is skipped with a reason, not failed, when the context has no display (silent wake).\n7. One Wi-Fi join per run through wifiJoin::join with the pick policy of the trigger as today (sleep SCAN_IF_SEVERAL, stats refresh LAST_THEN_OTHER, clock SCAN_ALWAYS), and dateBeforeUpload/dateAndPublish is called once per run; both asserted in the test.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeekafhc9tyd",
+  "kind": "story",
+  "outcome": "One process object runs Clock, Statistics up, Book, Statistics down in that order for any trigger. Each step declares what it needs (Wi-Fi, display, renderer, book hash, clock chip) and each trigger gives a context with its time limit, Wi-Fi pick policy and cancel flag. Nothing in the firmware calls it yet, so there is no behavior change.",
+  "size": "P5",
+  "title": "Shared sync process core: step order, step needs, time limits, cancel",
+  "touches": "src/readingstats/sync/SyncProcess.h, src/readingstats/sync/SyncProcess.cpp, test/reading_stats/sync_process",
+  "tracker_id": "SV2-3"
+}

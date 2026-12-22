@@ -1,0 +1,11 @@
+{
+  "detail": "No empty or first-run states defined",
+  "id": 942632081628699152,
+  "kind": "gap",
+  "lens": "experience",
+  "recommendation": "Define each state with existing strings where possible",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Screens would show blank areas"
+}

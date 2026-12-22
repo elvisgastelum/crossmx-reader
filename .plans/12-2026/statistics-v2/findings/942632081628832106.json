@@ -1,0 +1,11 @@
+{
+  "detail": "X3 is marked untested on hardware (src/readingstats/README.md:35)",
+  "id": 942632081628832106,
+  "kind": "gap",
+  "lens": "delivery",
+  "recommendation": "Ask which readers the owner can test",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Nobody confirms it there"
+}

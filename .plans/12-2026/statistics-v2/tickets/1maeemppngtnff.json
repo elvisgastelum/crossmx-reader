@@ -1,0 +1,11 @@
+{
+  "done_when": "1. EpubReaderMenuActivity shows one extra entry only while a pending-position record exists for the open book; its label is formatted with the old percent (MenuItem today holds only a StrId, EpubReaderMenuActivity.h:36-39); no extra heap beyond one fixed label buffer.\n2. Selecting it returns to the old position and marks the record used.\n3. The entry is gone after the move is used, after 2 pages read, and after the book is closed for Home or another book; it stays after sleep; a newer move replaces it. Host test test/reading_stats/reader_menu covers each case through the pending-position API.\n4. Menu rows with and without the entry fit and keep their order (a label-fit case in test/reading_stats/reader_menu modelled on test/reading_stats/ui/MenuLabelFitTest.cpp).\n5. Flag-off size check passes on default and x4pro; the in-place upstream change is listed for the docs story.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeemppngtnff",
+  "kind": "story",
+  "outcome": "After an automatic move, the reader menu offers Go back to 38% (the old percent) so the move can be undone.",
+  "size": "P3",
+  "title": "Reader menu entry Go back to 38 percent",
+  "touches": "src/activities/reader/EpubReaderMenuActivity.h, src/activities/reader/EpubReaderMenuActivity.cpp, src/activities/reader/EpubReaderActivity.h, src/activities/reader/EpubReaderActivity.cpp, test/reading_stats/reader_menu",
+  "tracker_id": "SV2-9"
+}

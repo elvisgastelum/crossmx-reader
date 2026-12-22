@@ -1,0 +1,8 @@
+{
+  "answer": "An X4 without a kept clock treats the sync as due at every user wake; chip boards compare with the chip time",
+  "decided_by": "recommendation",
+  "id": 942632428452585835,
+  "question": "The 3 h rule without a time base?",
+  "topic": "splash",
+  "why": "It cannot know how long it slept"
+}

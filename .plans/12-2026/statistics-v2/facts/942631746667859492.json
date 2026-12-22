@@ -1,0 +1,6 @@
+{
+  "fact": "startSyncSplash and SplashRun are compiled only for X4 and need keepsClock; timer wake from deep sleep exists only on X4 with Keep Clock in Sleep on",
+  "id": 942631746667859492,
+  "source": "src/main.cpp:74-77,985-1027; SplashRun.cpp:1; SleepPolicy.cpp:30; HalPowerManager.cpp:100-108",
+  "topic": "boards"
+}

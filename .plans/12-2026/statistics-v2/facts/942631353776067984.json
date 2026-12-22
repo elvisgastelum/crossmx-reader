@@ -1,0 +1,6 @@
+{
+  "fact": "The silent wake runs before Storage.begin, settings, renderer.begin and fonts, and mounts the card itself; documented as no screen, book, session, dating or upload",
+  "id": 942631353776067984,
+  "source": "src/main.cpp:766,796,676-700; ClockSleep.cpp:78-82; ClockSyncRun.h:10-11",
+  "topic": "sync"
+}

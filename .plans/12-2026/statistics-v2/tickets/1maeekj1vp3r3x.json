@@ -1,0 +1,11 @@
+{
+  "done_when": "1. New files src/readingstats/sync/PendingPosition.h and PendingPosition.cpp; one file under /.crosspoint with a version byte; fixed size record (static_assert on its size), so heap use does not grow with the number of books.\n2. Host test test/reading_stats/pending_position: record a remote position; record a move with old and new percent; a newer move replaces the older one.\n3. Go back lifetime tested: it ends when used, when the book is closed for Home or another book, and after 2 pages read after the move; it does not end on sleep.\n4. A corrupted, truncated or older-version file is ignored and removed without a crash; a write that fails halfway (fake storage) leaves the previous file intact.\n5. The test shows the session log and the UploadState counter_id untouched by every operation of this store.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeekj1vp3r3x",
+  "kind": "story",
+  "outcome": "A small versioned file keeps, for one book, the newest remote position that was fetched but not yet applied or asked about, and the local position from before an automatic move. This is the store behind Ask Every Time at the next user wake and behind Go back to 38 percent. No caller yet.",
+  "size": "P3",
+  "title": "Pending-position file for a fetched remote position and the old position",
+  "touches": "src/readingstats/sync/PendingPosition.h, src/readingstats/sync/PendingPosition.cpp, test/reading_stats/pending_position",
+  "tracker_id": "SV2-4"
+}

@@ -1,0 +1,6 @@
+{
+  "fact": "Books with progress but no stats rows need GET /api/v1/progress for titles",
+  "id": 942631286133478858,
+  "source": "docs/API.md:253-277",
+  "topic": "stats"
+}

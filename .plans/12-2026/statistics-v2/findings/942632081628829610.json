@@ -1,0 +1,11 @@
+{
+  "detail": "12 weeks of per-book days from other readers costs heap and card space; fetch pages fail past about 100 days a book",
+  "id": 942632081628829610,
+  "kind": "risk",
+  "lens": "design",
+  "recommendation": "Sparse day entries, capped, streamed to card; bump cache version; add title",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "May fail on the ESP32-C3 with TLS open"
+}

@@ -1,0 +1,6 @@
+{
+  "fact": "The splash shows only when the clock is not Trusted, at most every 3 h, X4 only",
+  "id": 942631353776067986,
+  "source": "src/readingstats/power/SplashRule.h:30-33; src/main.cpp:985-1018",
+  "topic": "sync"
+}

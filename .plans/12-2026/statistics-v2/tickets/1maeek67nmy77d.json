@@ -1,0 +1,11 @@
+{
+  "done_when": "1. One function in src/readingstats/StatsMath.h holds the 98 percent rule; StatsMath.cpp, StatsCache.cpp, StatsMerge.cpp and AllDevicesActivity.h call it, and git grep finds no other literal 100 percent finished test under src/readingstats.\n2. Host test test/reading_stats/math: 97 percent is not finished, 98 percent and 100 percent are; a server finished_at or manual status wins over a local 97 percent.\n3. The stats cache format version is bumped. Host test test/reading_stats/cache: an old-version cache is discarded and rebuilt from the session log, and a book at 98 percent in the log is finished after the rebuild.\n4. Host test in test/reading_stats/cache: after the rebuild the session log bytes (/.crosspoint/reading_sessions.jsonl) and the UploadState counter_id are byte-identical to before.\n5. test/reading_stats/merge still passes for Finished Books and Book Stats data. No new heap allocation.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeek67nmy77d",
+  "kind": "story",
+  "outcome": "A book counts as finished here as soon as local progress reaches 98 percent, from one helper used in every place that decides it. Past books follow the rule after the stats cache is rebuilt from the session log. A server finished date or manual status still wins when known. No screen changes yet.",
+  "size": "P3",
+  "title": "One finished rule at 98 percent and a rebuilt stats cache",
+  "touches": "src/readingstats/StatsMath.h, src/readingstats/StatsMath.cpp, src/readingstats/StatsCache.h, src/readingstats/StatsCache.cpp, src/readingstats/StatsMerge.cpp, src/readingstats/ui/AllDevicesActivity.h, test/reading_stats/math, test/reading_stats/cache, test/reading_stats/merge",
+  "tracker_id": "SV2-2"
+}

@@ -1,0 +1,11 @@
+{
+  "done_when": "1. Header shows the count, for example 31 this year; month headings with their count; each row shows the title, then a line such as Dec 21, 3 days, 2 h 35 min.\n2. Select opens Book Stats; Back returns to the hub; the layout follows orientation.\n3. Empty state reads No finished books yet. A book counts when you reach 98%.; estimated-date note shows when dates are estimates.\n4. No scopeText call and no this-device or all-devices wording remains in FinishedBooksActivity.\n5. Host tests in test/reading_stats/finished: month grouping and counts, row text for the example, fit at 480x800 and 800x480 (extend FinishedBooksFitTest and FinishedBooksRowsTest).",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeenh6r5mny7",
+  "kind": "story",
+  "outcome": "Finished Books lists finished books grouped by month, with count, title, finish date, days and reading time. It does not show a scope line.",
+  "size": "P3",
+  "title": "Finished Books screen grouped by month",
+  "touches": "src/readingstats/ui/FinishedBooksActivity.h, src/readingstats/ui/FinishedBooksActivity.cpp, src/readingstats/ui/FinishedBooksRows.h, src/readingstats/ui/FinishedBooksRows.cpp, test/reading_stats/finished",
+  "tracker_id": "SV2-26"
+}

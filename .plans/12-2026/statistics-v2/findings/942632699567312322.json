@@ -1,0 +1,11 @@
+{
+  "detail": "Rhythm story says no heat map, but RhythmActivity draws a 12-week grid page (RhythmActivity.cpp:188-260)",
+  "id": 942632699567312322,
+  "kind": "gap",
+  "lens": "draft",
+  "recommendation": "Name renderGridPage, hasGrid_, gridPlaceholder_ for removal and test the page count",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "The duplicate map would stay"
+}

@@ -1,0 +1,6 @@
+{
+  "fact": "A server-only finished book shows its document hash as title today",
+  "id": 942631286133466467,
+  "source": "src/readingstats/ui/FinishedBooksRows.cpp:106; src/readingstats/StatsMerge.cpp:301",
+  "topic": "stats"
+}

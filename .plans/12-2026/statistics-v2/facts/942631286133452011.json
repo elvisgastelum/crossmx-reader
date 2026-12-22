@@ -1,0 +1,6 @@
+{
+  "fact": "Silent wake and splash run at 3 h intervals",
+  "id": 942631286133452011,
+  "source": "src/readingstats/power/SleepPolicy.h:20; SplashRule.h:16",
+  "topic": "sync"
+}

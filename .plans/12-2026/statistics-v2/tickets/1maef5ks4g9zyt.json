@@ -1,0 +1,11 @@
+{
+  "done_when": "1. A fetch-only option of the book step in src/sync/WakeSync.h/.cpp and src/sync/RemotePosition.cpp: no compareRemote, no renderer and no framebuffer use (the host test fails if the renderer stub is touched); the book hash comes from the last open book record without opening the EPUB.\n2. Host test test/reading_stats/wake_sync: a further remote position is written to the pending-position file; a same or older one writes nothing; a newer fetch replaces the older stored one.\n3. At the next user wake the stored position is applied without Wi-Fi: Smart Sync moves (and Go back is offered as usual), Ask Every Time asks when the book opens (test through the pending-position API with Wi-Fi stubbed off).\n4. Stock KOSync server: the fetch uses the same progress GET as today and works; no new endpoint.\n5. The session log and UploadState counter_id stay byte-identical; flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maef5ks4g9zyt",
+  "kind": "story",
+  "outcome": "The book step gains a fetch-only mode for the silent wake: it fetches the newest remote position of the last open book and stores it in the pending-position file, with no renderer, no framebuffer and no compare of the open page. The page moves, or the question is asked, at the next user wake without waiting for Wi-Fi.",
+  "size": "P3",
+  "title": "Book step fetch-only mode for a wake with no screen",
+  "touches": "src/sync/WakeSync.h, src/sync/WakeSync.cpp, src/sync/RemotePosition.cpp, test/reading_stats/wake_sync",
+  "tracker_id": "SV2-16"
+}

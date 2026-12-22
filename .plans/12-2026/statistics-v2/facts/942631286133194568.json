@@ -1,0 +1,6 @@
+{
+  "fact": "syncExtensions runs clippings, bookmarks, session upload, stats upload and probes with a book document hash, so stats need a book",
+  "id": 942631286133194568,
+  "source": "src/sync/SyncEngine.cpp:25-50",
+  "topic": "sync"
+}

@@ -1,0 +1,6 @@
+{
+  "fact": "compareRemote needs the renderer and borrows the framebuffer; the silent wake never starts the display",
+  "id": 942631353776067985,
+  "source": "src/sync/SyncEngine.h:67-85; lib/GfxRenderer/GfxRenderer.cpp:211",
+  "topic": "sync"
+}

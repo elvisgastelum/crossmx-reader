@@ -1,0 +1,11 @@
+{
+  "detail": "Stock KOSync servers without stats endpoints",
+  "id": 942632081628832103,
+  "kind": "gap",
+  "lens": "risk",
+  "recommendation": "Treat unsupported as skipped; test per trigger",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Splash would say Not synced though the book synced"
+}

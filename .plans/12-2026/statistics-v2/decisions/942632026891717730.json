@@ -1,0 +1,8 @@
+{
+  "answer": "Tickets merge into one epic branch; after a dev build test it merges once into crossmx-development",
+  "decided_by": "user",
+  "id": 942632026891717730,
+  "question": "How is the work delivered?",
+  "topic": "delivery",
+  "why": "No half-changed screens"
+}

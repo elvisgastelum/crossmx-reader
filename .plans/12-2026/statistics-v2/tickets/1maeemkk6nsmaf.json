@@ -1,0 +1,11 @@
+{
+  "done_when": "1. Host test test/reading_stats/silent_sync: order clock, statistics up, book (the fetch-only mode from its own story), statistics down; the clock step runs on every silent wake (the X4 has no chip); no new step after 28 s with a fake clock. A further position under Ask Every Time is kept and asked when the book next opens.\n2. No display: the renderer and framebuffer stubs are never touched; the card is mounted by the silent path itself as today (src/main.cpp:676-700, 766, 796).\n3. Automatic Sync off: the timer wake does nothing and joins no Wi-Fi (test).\n4. X3 and X4 Pro never arm the timer wake (SleepPolicy test in test/reading_stats/sleep_policy still passes).\n5. The comments that say no book, session, dating or upload (ClockSyncRun.h:10-11, ClockSleep.cpp:78-82) are corrected to the new behavior.\n6. Session log and counter_id are byte-identical after a run in the test; flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeemkk6nsmaf",
+  "kind": "story",
+  "outcome": "On the X4 only, the timer wake runs the same shared process with no screen: clock, statistics up, the newest remote position fetched and stored, statistics down. A further position under Ask Every Time is kept and asked at the next user wake.",
+  "size": "P5",
+  "title": "Silent timer wake on the X4 runs the full process within 28 seconds",
+  "touches": "src/readingstats/power/SilentSync.h, src/readingstats/power/SilentSync.cpp, src/readingstats/power/ClockSyncRun.h, src/readingstats/power/ClockSyncRun.cpp, src/readingstats/power/ClockSleep.cpp, src/main.cpp, test/reading_stats/silent_sync",
+  "tracker_id": "SV2-20"
+}

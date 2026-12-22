@@ -1,0 +1,6 @@
+{
+  "fact": "Local session log holds doc, title, start, seconds, fromBp, toBp",
+  "id": 942631286133478859,
+  "source": "src/readingstats/SessionLogReader.h:30",
+  "topic": "stats"
+}
