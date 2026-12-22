@@ -290,6 +290,16 @@ bool loadMove(const std::string& book, Move& out) {
 
 bool moveUsed(const std::string& book) { return drop(book, FLAG_MOVE, dropMove); }
 
+bool endOtherMove(const std::string& book) {
+  auto record = allocate();
+  if (!record) return false;
+  const Loaded loaded = load(*record);
+  if (loaded == Loaded::FAILED) return false;
+  if (loaded == Loaded::EMPTY || !(record->flags & FLAG_MOVE) || isBook(*record, book)) return true;
+  dropMove(*record);
+  return save(*record);
+}
+
 bool pageRead(const std::string& book) {
   auto record = allocate();
   if (!record) return true;

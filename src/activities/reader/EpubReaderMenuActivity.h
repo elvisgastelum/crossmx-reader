@@ -30,7 +30,10 @@ class EpubReaderMenuActivity final : public UiListActivity {
     GO_HOME,
     SYNC,
     DELETE_CACHE,
-    DICTIONARY
+    DICTIONARY,
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    GO_BACK,
+#endif
   };
 
   struct MenuItem {
@@ -44,7 +47,12 @@ class EpubReaderMenuActivity final : public UiListActivity {
   explicit EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title,
                                   const int currentPage, const int totalPages, const int bookProgressPercent,
                                   const uint8_t currentOrientation, const bool hasFootnotes, bool hasBookmarks,
-                                  bool hasClippings, MenuAction& selectedAction);
+                                  bool hasClippings, MenuAction& selectedAction
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+                                  ,
+                                  const char* goBackLabel  // the first row, null for none; must outlive the menu
+#endif
+  );
 
   void onEnter() override;
   void onExit() override;
@@ -57,7 +65,11 @@ class EpubReaderMenuActivity final : public UiListActivity {
   // fixed-capacity array avoids any heap allocation for the row list. Labels
   // are set once in the constructor (buildMenuRowItems()); buildScreen()
   // only refreshes rows whose values reflect live state.
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  static constexpr size_t MAX_MENU_ITEMS = 20;
+#else
   static constexpr size_t MAX_MENU_ITEMS = 19;
+#endif
   freeink::ui::ListItem menuRowItems[MAX_MENU_ITEMS]{};
   void buildMenuRowItems();
 

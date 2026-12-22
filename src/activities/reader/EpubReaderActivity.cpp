@@ -351,6 +351,9 @@ bool EpubReaderActivity::loadBook() {
   if (!CLIPPINGS.loadForBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), "epub")) {
     LOG_ERR("CLIP", "Failed to load clippings for %s", epub->getPath().c_str());
   }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  goBack.open(bookPath);
+#endif
   return true;
 }
 
@@ -392,7 +395,12 @@ void EpubReaderActivity::openReaderMenu() {
   startActivityForResult(std::make_unique<EpubReaderMenuActivity>(
                              renderer, mappedInput, epub->getTitle(), position.displayPage(), position.totalPages,
                              bookProgressPercent, SETTINGS.orientation, !currentPageFootnotes.empty(),
-                             !cachedBookmarks.empty(), CLIPPINGS.hasClippings(), selectedMenuAction),
+                             !cachedBookmarks.empty(), CLIPPINGS.hasClippings(), selectedMenuAction
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+                             ,
+                             goBack.label()
+#endif
+                                 ),
                          [this](const ActivityResult& result) {
                            const auto& menu = std::get<MenuResult>(result.data);
 
@@ -792,6 +800,9 @@ void EpubReaderActivity::openClippings() {
 }
 
 void EpubReaderActivity::loop() {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  goBack.savePagesRead(bookPath);
+#endif
   if (loadFailurePopup.isActive()) {
     loadFailurePopup.handleInput(mappedInput, [this] { requestUpdate(); });
     return;
@@ -1392,6 +1403,27 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
           });
       break;
     }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    case EpubReaderMenuActivity::MenuAction::GO_BACK: {
+      if (const auto move = goBack.use(bookPath)) {
+        RenderLock lock;
+        // As loadBook() takes a saved position, and without a jump left over from a chapter that did not load.
+        pendingPercentJump = false;
+        pendingPageJump.reset();
+        pendingAnchor.clear();
+        currentSpineIndex = move->spineIndex;
+        nextPageNumber = move->pageNumber;
+        cachedSpineIndex = move->spineIndex;
+        cachedChapterTotalPageCount = move->pageCount;
+        cachedVisibleTextOffset.reset();
+        pendingOffsetJump = move->visibleTextOffset;
+        if (isAtEndOfBook()) onReturnFromEndOfBook();
+        section.reset();
+      }
+      requestUpdate();
+      break;
+    }
+#endif
     case EpubReaderMenuActivity::MenuAction::DICTIONARY: {
       openDictionaryWordSelect();
       break;
@@ -1489,6 +1521,9 @@ bool EpubReaderActivity::launchKOReaderSync() {
   // and drains that outbox; a failed join exits back to the reader with the
   // events still queued.
   if (!KOREADER_STORE.hasCredentials()) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    keepGoBack = true;
+#endif
     activityManager.replaceActivity(std::make_unique<KOReaderSyncActivity>(
         renderer, mappedInput, epub->getPath(), getCurrentPosition(), SavedProgressPosition{}, "",
         /*pluginEventsOnly=*/true));
@@ -1540,6 +1575,9 @@ bool EpubReaderActivity::launchKOReaderSync() {
   }
   LOG_DBG("KOSync", "Epub released (heap after: %u)", (unsigned)ESP.getFreeHeap());
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  keepGoBack = true;
+#endif
   activityManager.replaceActivity(std::make_unique<KOReaderSyncActivity>(
       renderer, mappedInput, savedEpubPath, localPos, std::move(localKoPos), std::move(localChapterName)));
   return true;
@@ -1608,6 +1646,9 @@ bool EpubReaderActivity::pageTurnLocked(bool isForwardTurn) {
   bleturner::acknowledgeLinkNote();
   clearDeferredReposition();
   if (isForwardTurn) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    goBack.pageTurned();
+#endif
     if (section->currentPage < section->pageCount - 1 || section->isBuilding()) {
       section->currentPage++;
       pendingTurnDirection = 1;
@@ -3490,9 +3531,19 @@ void EpubReaderActivity::buildMoreActions() {
                                    return item.action == MA::SELECT_CHAPTER || item.action == MA::TEXT_SETTINGS;
                                  }),
                   moreItems.end());
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (goBack.label()) moreItems.insert(moreItems.begin(), {MA::GO_BACK, StrId::STR_RS_GO_BACK_TO});
+#endif
 }
 
 std::string EpubReaderActivity::moreRowName(int row) const {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (row >= 0 && row < static_cast<int>(moreItems.size()) &&
+      moreItems[row].action == EpubReaderMenuActivity::MenuAction::GO_BACK) {
+    const char* label = goBack.label();
+    return label ? label : "";
+  }
+#endif
   return row >= 0 && row < static_cast<int>(moreItems.size()) ? I18N.get(moreItems[row].labelId) : "";
 }
 
@@ -3714,7 +3765,18 @@ void EpubReaderActivity::restoreSavedPosition() {
   requestUpdate();
 }
 
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void EpubReaderActivity::onExit() {
+  if (!keepGoBack) goBack.closed(bookPath);
+  ReaderActivity::onExit();
+}
+#endif
+
 void EpubReaderActivity::prepareForSleep() {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  keepGoBack = true;
+  goBack.savePagesRead(bookPath);
+#endif
   ReaderActivity::prepareForSleep();
   if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
   // Sync On Sleep runs after this activity is gone, so hand over the position now.
