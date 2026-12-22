@@ -25,3 +25,20 @@ rs_add_test(ClockSetModelTest
            ${REPO_ROOT}/src/readingstats/time
            ${REPO_ROOT}/src/readingstats/ui
   LIBS rs_i18n)
+
+# ReadingStatsMenuView.cpp: the hub's texts, layout and drawing, with the recording renderer of ../sleep/stubs.
+rs_add_test(ReadingStatsHubViewTest
+  SOURCES HubViewTest.cpp
+          ${REPO_ROOT}/src/readingstats/ui/ReadingStatsMenuView.cpp
+          ${REPO_ROOT}/src/readingstats/ui/FinishedBooksRows.cpp
+          ${REPO_ROOT}/src/readingstats/ui/HeatMap.cpp
+          ${REPO_ROOT}/src/readingstats/ui/WrapText.cpp
+          ${REPO_ROOT}/src/readingstats/DateFormat.cpp
+          ${REPO_ROOT}/src/readingstats/StatsMath.cpp
+          ${REPO_ROOT}/lib/EpdFont/EpdFont.cpp
+          ${REPO_ROOT}/lib/Utf8/Utf8.cpp
+  INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/../sleep/stubs
+           ${REPO_ROOT}/src/readingstats
+           ${REPO_ROOT}/lib/EpdFont
+           ${REPO_ROOT}/lib/Utf8
+  LIBS rs_i18n)

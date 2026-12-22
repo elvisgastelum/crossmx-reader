@@ -281,6 +281,36 @@ size_t serverOnlyFinished(const ServerBooks& server) {
   return count;
 }
 
+bool forEachFinished(ServerBooks* server, const FinishedVisitor visit, void* context) {
+  struct Walk {
+    ServerBooks* server;
+    FinishedVisitor visit;
+    void* context;
+    uint32_t index;
+  } walk{server, visit, context, 0};
+  const bool read = StatsCache::forEachBook(
+      [](const StatsCache::Book& book, void* state) {
+        auto& w = *static_cast<Walk*>(state);
+        const uint32_t index = w.index++;
+        ServerBook* entry = w.server != nullptr ? find(*w.server, book.doc) : nullptr;
+        if (entry != nullptr) entry->matched = true;
+        MergedBook merged;
+        mergeBook(book, entry, nullptr, merged);
+        if (merged.finished) w.visit(merged, index, w.context);
+        return true;
+      },
+      &walk);
+  if (!read) return false;
+  for (size_t i = 0; server != nullptr && i < server->count; i++) {
+    const ServerBook& entry = server->books[i];
+    if (!entry.finished || entry.matched) continue;
+    MergedBook merged;
+    serverOnlyBook(entry, merged);
+    visit(merged, SERVER_ROW | static_cast<uint32_t>(i), context);
+  }
+  return true;
+}
+
 void mergeBook(const StatsCache::Book& local, const ServerBook* server, const statsParsers::BookActivity* days,
                MergedBook& out) {
   out.book = local;

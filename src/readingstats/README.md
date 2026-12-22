@@ -51,10 +51,10 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 3 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. Version 3 keeps the layout and counts a book as finished from 98%; the next upload sends the books this changed again, under the same `counter_id`. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:80`) | 5 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device). Until Sync, Finished Books and Book Stats show this device only. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:82`) | 5 | The hub shows "Not synced yet" until the next sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device). Until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
-| `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
+| `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. No screen on the hub shows it. Nothing else is lost. |
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
 | `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
@@ -260,7 +260,7 @@ one.
 
 1. **Home row.** Home > "Reading Statistics" ("Estadísticas de lectura"),
    after the Plugins or OPDS slot and before File Transfer, in every theme.
-   Expected: Confirm or a tap opens the Reading Stats menu. Failure signs: the
+   Expected: Confirm or a tap opens the Reading Statistics hub. Failure signs: the
    row is missing, or opens another screen, or the rows below it move.
 2. **Home paging.** In a list theme, press Down on the last row and Up on the
    first. Expected: rows that do not fit go to a second page; no row sits under
@@ -268,38 +268,39 @@ one.
    finger. Failure signs: a hidden row, a tap on the wrong row, a stuck
    selection.
 3. **Cover Grid tab.** Cover Grid theme > the sixth tab, the Reading Stats
-   icon, with and without the Plugins or OPDS slot. Expected: the same menu
+   icon, with and without the Plugins or OPDS slot. Expected: the same hub
    opens; tabs keep their order. Failure signs: five tabs, a tap one tab off,
    a blank or wrong icon.
-4. **Menu.** Expected rows: This Device, All Devices, Reading Rhythm, Finished
-   Books, on every board, the X4 included. Failure signs: Rhythm missing on
-   the X4, a row cut off in Spanish.
+4. **Statistics hub.** Expected, after a short "Loading": three boxes (today, 7-day
+   avg, Current Streak), "Last 12 Weeks" with a column per week, the labels Mo, We,
+   Fr and Su, short month names above and the legend Less to More, then
+   "All time: <time>, N books" (finished books), and three rows on every board: Timeline
+   ("Yesterday: <book>"), Finished Books ("N this year") and Reading Rhythm (the
+   reader type). The figures are this reader's plus the other readers' from the last
+   sync, and no text names a reader or a scope. Confirm on Timeline does nothing until
+   its screen exists. With an estimated date: the note "Estimated until Wi-Fi sync".
+   Never synced time: "--" in the boxes and the never-synced note in place of the map;
+   the all-time line stays. No sessions: "No reading sessions yet…". Without a sync account: the
+   local figures and no sync note; after a rejected sign-in or with a KOSync server: that
+   message above the map. With an account and no sync yet: "Not synced yet…"; after a failed sync:
+   "Sync failed…". Both name a Sync button that the hub does not have yet. In landscape the map is on the left, the boxes and the rows
+   on the right. Failure signs: overlapping text, a row under the button hints, a
+   shortened Spanish label, today not in the last column.
 5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
-   close it. Expected: This Device shows Sessions +1 and Pages Turned +20.
-   Open and close a book within 10 s: no new session. Failure signs: back turns
+   close it. Expected: today and the all-time line of the hub grow by
+   the minutes read. Open and close a book within 10 s: no new session. Failure signs: back turns
    counted, fast taps counted twice, a session from a short open.
-6. **This Device.** Expected: Today, 7-Day Avg, streak, a "Last 7 Days" chart
-   and the totals. On the X4 after a Wi-Fi sync: the same rows. On the X4 with only
-   an estimated date: the same rows and the note "Estimated until Wi-Fi sync".
-   Never synced: the Today rows and the chart are hidden, the never-synced
-   note shows, and the totals stay. With no sessions:
-   "No reading sessions yet. Open a book to start." Failure signs: a wrong
-   weekday under a bar, Today not updating after step 5.
-7. **All Devices.** Without a sync account: "Sync is not set up…", and the
-   action opens CrossPoint Sync. With a test account: the action is Sync
-   (Confirm on button boards, the sync icon in the header on touch boards). It
-   shows "Syncing…", uploads this device's stats, then downloads all devices'.
-   Expected notes: "Synced <date> · N devices" ("· 1 device" for one) and an
-   upload line: "Uploaded <date>, <time>",
-   "Upload failed" or "Not uploaded yet". The Devices section has two rows:
-   This Device (local reading time) and Other Devices (the other devices'
-   time summed; "--" when there is none). Wi-Fi is off again afterwards. With
-   Wi-Fi out of range: "Sync failed. Showing saved data…". Failure signs: a hang
-   or blank screen after Sync, Wi-Fi left on, no way back from the settings screen.
+6. **Hub after reading.** Open the hub after step 5, then rebuild its cache (step 13).
+   Expected: the boxes, the map's shade of today and the all-time line agree with
+   what was read. Failure signs: today not updating, a wrong day shaded.
+7. **Sync from the hub.** Not there yet, and a manual sync in CrossPoint Sync does not
+   download statistics. Sleep with Automatic Sync on and a saved network in range, wake,
+   then open the hub. Expected: the figures include the other readers. The This
+   Device and All Devices screens still exist in the code but nothing opens them.
 8. **Reading Rhythm.** Expected: a reader
    type with a percentage, Time of Day rows and, last, a Day of Week chart: one
    page in portrait, two in landscape. No calendar, streak or scope line. With a
-   test account where another device has read, press Sync on All Devices first:
+   test account where another device has read, sync at sleep first (step 7):
    the figures are this device's plus the other device's, not the larger of the
    two. Without a sync, or when the device list was cut, they are local only.
    Failure signs: an empty extra page, a scope line, the wrong weekday in solid
@@ -314,8 +315,8 @@ one.
    Device" or "All Devices" line. Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 98%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
-   With a test account where another device read a finished book: press
-   Sync on All Devices, then open Finished Books. Expected: it says "All
+   With a test account where another device read a finished book: sync
+   at sleep (step 7), then open Finished Books. Expected: it says "All
    Devices", and the book's time is this device's plus the other device's,
    not the larger of the two; Book Stats sessions are the sum. Read only on
    this device, then reopen Finished Books without Sync: the new minutes
@@ -331,8 +332,8 @@ one.
     book, with 4 shades by minutes per day: an outline for no reading, light
     under 15 min, medium for 15 to 44 min, black for 45 min or more. It is
     hidden while the time is never synced; an estimated date shows it with the
-    estimate note under the stats. After a Sync
-    on All Devices, all sleep styles show this device's figures plus the other
+    estimate note under the stats. After a sync
+    at sleep (step 7), all sleep styles show this device's figures plus the other
     devices'; without one, this device's only (the page has no scope line).
     Then Cover + Statistics: the book cover with a white
     band at the bottom (date, Today, streak, book percent). Then Custom +
@@ -355,18 +356,16 @@ one.
     from the book menu after another device has read. Expected: the lines
     "Getting network time..." (always on the X4), "Syncing…", the book's own
     line and "Syncing…" again, then the result or the compare screen, and
-    `[SYNC] Manual sync: outcome=0 …` on the serial log. All Devices shows the
-    new "Synced <date>" note and the other device's time without pressing Sync.
+    `[SYNC] Manual sync: outcome=0 …` on the serial log. The hub adds the
+    other device's time.
     With Smart Sync and the server ahead, the book opens at the server's page
     instead. Repeat it and hold Back during each line: the book opens within
     about 5 s (longer on a bad network) and stays open, at the same page unless
     the last line showed after a Smart Sync move. The next sync sends the rest.
-    Do the same with Sync on All Devices: Back ends the sync and the screen
-    stays. Failure signs: Back ignored, Back also leaving the book or All
-    Devices, a page move that starts after Back, a radio error on the compare screen's
+    Failure signs: Back ignored, Back also leaving the book, a page move that starts after Back, a radio error on the compare screen's
     upload, a
     hang on sleep sync or manual sync, a sleep sync much longer than 30 s, the same history counted twice on the
-    server, stale All Devices figures after a manual sync. On the X4 with only
+    server, stale hub figures after a manual sync. On the X4 with only
     an estimated date, the upload still sends today's figures for the
     estimated day; a reader who never synced sends anchor day 0 and no day
     of its own.
@@ -385,8 +384,8 @@ one.
     never synced; the status bar clock follows the clock. Failure signs: the
     date over the time, battery or title; a clock on the X4 before any time
     was given; the old hour after a battery sleep.
-13. **State files.** Delete `/.crosspoint/reading_stats.bin` and open This
-    Device. Expected: the same figures after a slower first load. Never delete
+13. **State files.** Delete `/.crosspoint/reading_stats.bin` and open the
+    hub. Expected: the same figures after a slower first load. Never delete
     `reading_stats_upload.bin` on a real account (see State files).
 14. **Flag off.** Flash a `default-rs-off` or `x4pro-rs-off` build. Expected:
     no Reading Statistics row or tab, a one-page Home menu, no header date, the
@@ -409,7 +408,7 @@ one.
     keeps it after a restart. Still in this power-on, try Set Time: it shows
     "Network time already set the clock". Restart with Wi-Fi off, then Set
     Time about 1 hour off. Expected: the header clock and Today follow the
-    manual time. Read a few pages: the session reaches This Device only after
+    manual time. Read a few pages: the session reaches the hub only after
     the next Wi-Fi sync. That sync shows the check note (see step 15) and puts
     the clock back on network time. Restart again: the chip shows the network
     time, not the manual time. Failure signs: the chip shows the manual time
@@ -465,8 +464,8 @@ Awake, with a saved network in range:
    Expected: the level read is within a few percent of the SDK curve (3.74 V is 20%), moves in steps
    smaller than 10%, and USB plugged in and unplugged is each seen correctly. Failure signs: a level of
    0% or 100% at mid charge, jumps between reads, USB seen as present after unplugging.
-3. **Wi-Fi join.** Join a saved network from the Wi-Fi screen, run "Sync Clock Now", refresh All Devices
-   with Wi-Fi off, then sleep with Automatic Sync on. Expected: each path joins and gets the time, normally
+3. **Wi-Fi join.** Join a saved network from the Wi-Fi screen, run "Sync Clock Now", use Sync Progress in a
+   book with Wi-Fi off, then sleep with Automatic Sync on. Expected: each path joins and gets the time, normally
    within 5 s. Failure signs: a hang, a network in range not joined, a time that arrives only after 5 s or
    more.
 4. **Sync Progress screen.** Open a book and use Sync Progress with the server record ahead, behind and equal, each

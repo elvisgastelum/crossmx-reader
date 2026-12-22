@@ -8,7 +8,7 @@
 
 class GfxRenderer;
 
-// 12-week heat map of the Full sleep page, shaded by minutes read per day. The
+// 12-week heat map of the Full sleep page and the statistics hub, shaded by minutes read per day. The
 // pure parts are constexpr so host tests need no renderer.
 namespace readingstats {
 namespace HeatMap {
@@ -50,6 +50,9 @@ constexpr int gridWidth(const Grid& grid) {
   return grid.cell == 0 ? 0 : static_cast<int>(StatsMath::CALENDAR_WEEKS) * grid.pitch - (grid.pitch - grid.cell);
 }
 constexpr int gridHeight(const Grid& grid) { return grid.cell == 0 ? 0 : 7 * grid.pitch - (grid.pitch - grid.cell); }
+
+// One square of the grid, also a swatch of the hub's legend.
+void drawCell(const GfxRenderer& renderer, int x, int y, int cell, Shade shade);
 
 // Draws the grid with its top-left corner at (x, y). calendar and seconds are
 // the CALENDAR_DAYS cells of ScreenDays and StatsSource::View. Cells after

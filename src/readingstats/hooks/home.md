@@ -1,8 +1,8 @@
 # Home hooks
 
 Reading Statistics row on Home, and its menu (RST-16). Cover Grid shows the
-same entry as a tab; see [cover_grid.md](cover_grid.md). The menu lists all four
-rows on every board, Reading Rhythm included (IRS-14): it follows the time state,
+same entry as a tab; see [cover_grid.md](cover_grid.md). The menu is the
+statistics hub; its three rows show on every board, Reading Rhythm included (IRS-14): it follows the time state,
 not a clock chip.
 
 | File | Line | Why |

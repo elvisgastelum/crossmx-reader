@@ -62,9 +62,14 @@ void copyTitle(char* out, size_t size, const char* title);
 // else "7 finished". STR_RS_NEWEST_FIRST is left out: in Spanish it pushes the
 // line past the narrowest list row (FinishedBooksFitTest).
 bool formatSummary(char* out, size_t size, uint32_t finished, uint32_t finishedThisYear, int currentYear);
+// Ends a formatSummary() text after its books ("7 books") and returns the rest ("5 this year"),
+// or nullptr when it has no year part.
+const char* splitSummary(char* summary);
 
 // Calendar year of a day number; 0 for NO_DAY.
 int yearOfDay(int32_t day);
+// Month of a day number, 1..12; 0 for NO_DAY.
+int monthOfDay(int32_t day);
 // Day of the month, 1..31; 0 for NO_DAY.
 int dayOfMonth(int32_t day);
 // DateFormat long date of a day number. False, with an empty string, for NO_DAY.
