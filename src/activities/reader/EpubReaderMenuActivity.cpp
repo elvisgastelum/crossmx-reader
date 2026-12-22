@@ -19,7 +19,12 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(GfxRenderer& renderer, MappedInpu
                                                const std::string& title, const int currentPage, const int totalPages,
                                                const int bookProgressPercent, const uint8_t currentOrientation,
                                                const bool hasFootnotes, const bool hasBookmarks,
-                                               const bool hasClippings, MenuAction& selectedAction)
+                                               const bool hasClippings, MenuAction& selectedAction
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+                                               ,
+                                               const char* goBackLabel
+#endif
+                                               )
     : UiListActivity("EpubReaderMenu", renderer, mappedInput),
       selectedAction(selectedAction),
       title(title),
@@ -28,7 +33,13 @@ EpubReaderMenuActivity::EpubReaderMenuActivity(GfxRenderer& renderer, MappedInpu
       totalPages(totalPages),
       bookProgressPercent(bookProgressPercent) {
   buildMenuItems(menuItems, hasFootnotes, hasBookmarks, hasClippings);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (goBackLabel) menuItems.insert(menuItems.begin(), MenuItem{MenuAction::GO_BACK, StrId::STR_RS_GO_BACK_TO});
+#endif
   buildMenuRowItems();
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (goBackLabel) menuRowItems[0].label = goBackLabel;
+#endif
 }
 
 void EpubReaderMenuActivity::onEnter() {
