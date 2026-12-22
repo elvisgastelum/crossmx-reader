@@ -106,6 +106,10 @@ in_order(
     "} else if (!splashDied && readingstats::startSyncSplash(",
     "} else if (wakeToHome) {",
 )
+# Only a power-button wake may show it, so neither a timer wake nor a restart does. Main.cpp routes alike on every board.
+assert "const bool isSleepWake = wakeupReason == HalGPIO::WakeupReason::PowerButton;" in SETUP
+assert "startSyncSplash(renderer, mappedInputManager, isSleepWake, !wakeToHome)" in SETUP
+assert "FREEINK_DEVICE" not in SETUP[SETUP.index("const bool wakeToHome =") : SETUP.index("} else if (wakeToHome) {")]
 assert len(re.findall(r"resume == BootResume::Silent", SETUP[SETUP.index("takeMarker()") :])) >= 4
 
 # The restart behind the page keeps the picture; the others still show the loading popup.
@@ -159,14 +163,15 @@ drawers = sorted(
 assert drawers == ["SleepStyleFull.cpp", "SleepStyleFull.h", "SyncSplashActivity.cpp"], drawers
 
 # The book sync at wake runs only from the page, and the page starts only when splashRun::start() says so: it says no
-# with the setting off (test/reading_stats/policy_off).
+# with Automatic Sync off (test/reading_stats/wake_splash).
 callers = sorted(
     path.name for path in (ROOT / "src").rglob("*.cpp") if re.search(r"\bwakeSync::run\(", path.read_text())
 )
 assert callers == ["SyncSplashActivity.cpp"], callers
 in_order(
     SPLASH_CPP[SPLASH_CPP.index("bool startSyncSplash(") :],
-    "{\n  if (!splashRun::start(userWake)) return false;\n",
+    "if (clockPolicy::board() != sleepPolicy::Board::X4) return false;\n",
+    "if (!splashRun::start(userWake)) return false;\n",
     "makeUniqueNoThrow<SyncSplashActivity>(",
 )
 

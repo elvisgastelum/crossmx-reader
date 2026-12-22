@@ -19,12 +19,6 @@ namespace {
 
 using syncProcess::Status;
 
-// A chip that lost its power, or that a manual setting marks as wrong, holds no date, whatever the setting says.
-bool chipTimeSet() {
-  int64_t chip = 0;
-  return SETTINGS.clockHasBeenSynced && timeState::chipDate(chip);
-}
-
 // Without this the step would run in every sync of a chip board. While a manual setting waits for its check only
 // chipRepair may write the chip; a later run then sets it here.
 void setChip() {
@@ -48,6 +42,12 @@ syncProcess::StepResult waitForTime(void*, const syncProcess::StepInput& input) 
 }
 
 }  // namespace
+
+bool clockStep::chipTimeSet() {
+  int64_t chip = 0;
+  // The setting stays on when the chip loses its power.
+  return SETTINGS.clockHasBeenSynced && timeState::chipDate(chip);
+}
 
 syncProcess::Step clockStep::make(syncProcess::Context& context) {
   context.clockChip = halClock.isAvailable();

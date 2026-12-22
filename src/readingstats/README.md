@@ -58,6 +58,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
 | `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
+| `sync_age.bin` | `syncAge::VERSION` (`power/SyncAge.h`) | 1 | 16 bytes: when the last complete sync or wake page was, in the time of the clock that runs through sleep ([hooks/sleep.md](hooks/sleep.md#syncing-device-page-at-wake-apc-13)). If deleted or another version: the age is unknown, so the 3-hour check passes at the next wake. |
 | `sync_seen_v1.bin` | `seenRecords::VERSION` (`sync/SeenRecords.h`) | 1 | Per book, the last server progress record this device handled ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)). If deleted or another version: started over; the next book sync then moves or asks once more per book when the server is further. At most 256 books, the oldest goes first. |
 | `pending_position.bin` | `pendingPosition::VERSION` (`sync/PendingPosition.h`) | 1 | One book: a fetched remote position not yet applied or asked about, and the position before a move, written by the book sync ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)) and by the fetch of a wake with no screen ([hooks/sync.md](hooks/sync.md#book-step-without-a-screen-sv2-16)); the reader menu offers the position before the move as "Go back to 38%" ([hooks/reader.md](hooks/reader.md#go-back-sv2-9)). A damaged file or another version is removed. Then, or if it is deleted, the question is not asked until the next sync and Go back is not offered. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
@@ -121,8 +122,9 @@ without the X4 do not contain the setting.
   the timer, the setting can only change while awake, and the default in memory is on.
 - When the SD card fails at boot, the saved value is unknown. `src/main.cpp` turns the policy off for this power-on and
   saves nothing, so the sleep cuts the power.
-- Setting off is the behavior from before the feature: the battery is cut at sleep, no timer wake, no silent sync, no "Syncing device" page, no log
-  line, the hour is hidden after a sleep, no "~" and no "--:--".
+- Setting off is the behavior from before the feature: the battery is cut at sleep, no timer wake, no silent sync, no log
+  line, the hour is hidden after a sleep, no "~" and no "--:--". The "Syncing device" page does not depend on the setting: it then
+  shows at every wake while Automatic Sync is on ([its rule](hooks/sleep.md#syncing-device-page-at-wake-apc-13)).
 - Turning it off while sessions wait for a date: they are dated with the first sync of this power-on. When a sync has
   already set the clock, they are published with their own start, which can be some minutes off per hour since that sync.
   Until the next sleep cuts the power, a clock that ran through earlier sleeps still counts as trusted, so its hour shows
@@ -130,7 +132,7 @@ without the X4 do not contain the setting.
 
 With the policy on an X4 above 20% keeps its clock through sleep, checks the battery every 3 hours and corrects the
 clock over a saved network (see [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10) and
-[the silent sync](hooks/sleep.md#silent-clock-sync-apc-11)), and a wake with a time that is not trusted shows the
+[the silent sync](hooks/sleep.md#silent-clock-sync-apc-11)), and a wake 3 hours or more after the last sync shows the
 ["Syncing device" page](hooks/sleep.md#syncing-device-page-at-wake-apc-13). The clock log is written
 ([power/drift-log.md](power/drift-log.md)). It also changes the trust rule, the clock texts and the dating of held
 sessions. Details of the setting: [hooks/settings.md](hooks/settings.md#keep-clock-during-sleep-apc-12).
@@ -416,7 +418,7 @@ one.
 The owner runs this list. It must pass on an X4 with a dev build (a `crossmx-dev-<hash>` prerelease) before any
 stable release.
 
-X4 only, with the setting on (see "The setting" above). How it works:
+X4 only, with the setting on (see "The setting" above) unless a line says otherwise. How it works:
 [hooks/sleep.md](hooks/sleep.md#sleep-with-the-clock-running-apc-10). Lines of the clock log:
 [power/drift-log.md](power/drift-log.md). Flash used by strings: [hooks/i18n.md](hooks/i18n.md).
 
@@ -428,18 +430,19 @@ before (`test/reading_stats/wake_route`, `sleep_policy`, `clock_log`, `clock_pol
 Wi-Fi and cannot loop, that `clockSyncRun::run()` scans, stops on a stop request or the time limit, turns the
 radio off before it saves the correction and leaves held sessions held, and that the stop is checked
 within one poll in the scan, the join and the wait. `wake_splash` proves when the "Syncing device" page shows, its 20 s
-limit, that it dates the held sessions, what a power press and a crash leave behind, and that with the policy off it
-touches neither the SD card nor the radio. `wake_sync` proves the book sync of that page: the order of its phases, the
+limit, that it dates the held sessions, what a power press and a crash leave behind, and that with Automatic Sync
+off it writes no file and starts no radio. `wake_sync` proves the book sync of that page: the order of its phases, the
 shared limit, the stop and memory checks before each phase, that unsent data stays queued, and when the page moves to
 another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. It also proves that a wake with no screen
 only fetches and keeps the position, with no renderer, framebuffer or book, and that the next wake applies it without
 Wi-Fi. `seen_records` proves the file of handled records and
 `credential_default` the start value of Sync Behavior.
 
-`policy_off` covers the whole flow in one test with the setting off: sleep, wake, clock text, sessions, the clock log
-and the "Syncing device" page. Its expected values are the output of the firmware from before the setting (commit
+`policy_off` covers the whole flow in one test with the setting off: sleep, wake, clock text, sessions and the clock
+log. Its expected values are the output of the firmware from before the setting (commit
 69c6f563), recorded by `policy_off/record_baseline.sh`; never record them again from newer code.
-`test/test_crossmx_strings.py` proves that this is the only setting added since that commit.
+`test/test_crossmx_strings.py` proves that this is the only setting added since that commit. `policy_off` also proves that with the setting off the "Syncing device"
+page follows Automatic Sync alone.
 
 Only the device proves that the pins hold their level in sleep, that nothing dips, what the panel shows
 and how much battery the sleep uses. Run the lines in this order.
@@ -493,14 +496,16 @@ Low battery:
     and the 24-hour clock. Expected: every text is complete. "--:--" may sit slightly higher in the header than digits
     do. Failure signs: cut text, or text over the battery, the title or the page progress.
 
-The "Syncing device" page. It needs a time that is not trusted ("~13:00" or "--:--") and a saved network, and shows
-at most once in 3 hours unless the battery was cut. A good sync makes the time trusted again, so before each run cut
-the power (sleep at 20% or less off USB, or pull the battery), then wake:
+The "Syncing device" page. It needs Automatic Sync on, a saved network, and a last sync 3 hours ago or more,
+whatever the time shows. "Make a sync due" below means: delete `/.crosspoint/sync_age.bin`, or cut the power (sleep at
+20% or less off USB, or pull the battery). A complete sync at sleep starts the 3 hours again, so delete the file with
+the card out, after the sleep. Then wake:
 
-14. **"Syncing device" shows only when needed.** Wake with a time that is not trusted and a saved
-    network in range. Expected: the page shows once and the clock becomes "13:00". Sleep and wake again: no page. Failure
-    signs: the page with "13:00", at every wake, on an X3, with the setting off or with no saved network. Also wake
-    with 4% battery off USB: no page.
+14. **"Syncing device" shows only when a sync is due.** Make a sync due and wake with a saved network in range.
+    Expected: the page shows once and the clock is "13:00". Sleep and wake again: no page. Then make a sync due and wake
+    with Automatic Sync off, with no saved network, and with 4% battery off USB: no page, and no Wi-Fi in the log. With
+    the setting off: the page at every wake. With no sync account and "13:00": no page. On an X3 and an X4 Pro: never a
+    page yet.
 15. **Restart after "Syncing device".** Expected: the page changes to the book or Home with no loading popup and no white
     page in between. Buttons, free memory and the Bluetooth page turner then work as usual.
 16. **"Syncing device" ends by itself.** Do it again with the network out of range, then with a network that has no
@@ -513,16 +518,17 @@ the power (sleep at 20% or less off USB, or pull the battery), then wake:
 
 Book sync on that page, with a sync account and, unless the line says otherwise, an EPUB open:
 
-19. **Book sync at wake.** Turn Automatic Sync off, read a few pages, then wake with an untrusted time. Expected: the
-    book opens on the same page, and the server has the position, the session with the right date and the statistics.
+19. **Book sync at wake.** Read a few pages, sleep with no network in range, make a sync due, then wake with the network
+    in range. Expected: the book opens on the same page, and the server has the position and the session with the right
+    date.
 20. **Home or another format.** Wake to Home, and in another run into a book that is not an EPUB. Expected: the page only
     fixes the clock.
-21. **Book sync on a slow network.** On a slow or throttled network, wake with an
-    untrusted time. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
+21. **Book sync on a slow network.** On a slow or throttled network, make a sync due
+    and wake. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
     uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
     bookmark is missing or doubled on the server, the server's progress moved back.
 22. **Smart Sync at wake.** With Smart Sync, sync the book on the X4 first, read further on another device and sync it
-    there, then wake with an untrusted time. Expected: "Moved from ... to ...", and the book opens on that page. Then
+    there, then make a sync due and wake. Expected: "Moved from ... to ...", and the book opens on that page. Then
     delete `/.crosspoint/sync_seen_v1.bin`, go back to an earlier page and repeat: it moves again, without a
     question.
 23. **Ask Every Time at wake.** The same with Ask Every Time. Expected: a question with both positions; "Continue from

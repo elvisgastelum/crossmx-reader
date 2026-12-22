@@ -26,6 +26,9 @@ rs_add_test(WakeSyncTest
           ${REPO_ROOT}/src/readingstats/StatsCache.cpp
           ${REPO_ROOT}/src/readingstats/StatsMath.cpp
           ${REPO_ROOT}/src/readingstats/power/SplashRun.cpp
+          ${REPO_ROOT}/src/readingstats/power/SyncAge.cpp
+          ${REPO_ROOT}/src/readingstats/sync/AutomaticSync.cpp
+          ${REPO_ROOT}/src/readingstats/sync/ClockStep.cpp
           ${REPO_ROOT}/src/readingstats/power/ClockSyncRun.cpp
           ${REPO_ROOT}/src/readingstats/power/SilentSync.cpp
           ${REPO_ROOT}/src/readingstats/power/SleepPolicy.cpp
@@ -48,6 +51,8 @@ rs_add_test(WakeSyncTest
            ${CMAKE_CURRENT_SOURCE_DIR}/../trustedtime_sync/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../sync_process/stubs
            ${CMAKE_CURRENT_SOURCE_DIR}/../harness/http
+           ${CMAKE_CURRENT_SOURCE_DIR}/../chip_repair/stubs
+           ${CMAKE_CURRENT_SOURCE_DIR}/../clock_step/stubs  # CrossPointSettings.h; harness/http comes first
            ${CMAKE_CURRENT_SOURCE_DIR}/../harness  # its PersistableStore.h must shadow the one in lib/Serialization
            ${REPO_ROOT}/lib/Serialization
            ${CMAKE_CURRENT_SOURCE_DIR}/../../fs_helpers/stubs
