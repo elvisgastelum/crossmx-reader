@@ -10,7 +10,8 @@ class GfxRenderer;
 
 // The sync of a timer wake: the shared process with the silent-wake trigger, so clock, statistics up, the newest
 // position of the last open book, statistics down, all within silentSync::RADIO_MS of the wake. No screen: the book
-// step is wakeSync::fetchStep, and the position it keeps is for wakeSync::applyKept at a later user wake (no caller yet).
+// step is wakeSync::fetchStep, and the position it keeps is for wakeSync::applyKept at a later user wake (no caller
+// yet).
 //
 // A timer wake runs it before setup() has loaded anything, so it loads the sync account, the settings (for the time
 // zone) and the last open book itself. A normal boot that follows a power press loads them again.
