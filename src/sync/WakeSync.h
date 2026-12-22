@@ -15,8 +15,8 @@
 class GfxRenderer;
 
 // The book sync: progress of one EPUB, then its reading data, with Wi-Fi up already and under one time limit. Loop
-// task only. It also continues from another device: see WakeDecision.h. The "Syncing device" page calls run(); the
-// shared sync process runs it as its book step. A wake with no screen splits the work: fetchStep() fetches, and
+// task only. It also continues from another device: see WakeDecision.h. The shared sync process runs it as its book
+// step, for the "Syncing device" page at wake. A wake with no screen splits the work: fetchStep() fetches, and
 // applyKept() decides later, without Wi-Fi or a time limit.
 namespace wakeSync {
 
@@ -65,6 +65,7 @@ bool wanted(const std::string& bookPath);
 // Compares the saved position with the server's: uploads it, or takes the server's page over (MOVED: already saved,
 // with the old position in the pending-position file for "Go back"), or leaves the choice to the caller (ASK). Then
 // syncs the extensions. `continuation` is valid for every result. The caller has Wi-Fi up and turns it off afterwards.
+// Firmware code uses bookStep(); this is its body, public for the host tests.
 Result run(const Options& options, Continuation& continuation);
 
 // run() as the book step of the shared process. Read `continuation` only after syncProcess::run has returned: the
@@ -99,10 +100,14 @@ syncProcess::Step fetchStep(FetchStep& step);
 bool applyKept(GfxRenderer& renderer, const std::string& bookPath, bool canAsk, Continuation& continuation);
 
 // The two answers to ASK. Neither needs Wi-Fi, and the same server record is not asked about again.
+//
 // Saves the server's page as the book's position, as a move does. False: it could not be saved, and the next sync asks
 // again.
 bool continueThere(const std::string& bookPath, const Continuation& continuation);
 void stayHere(const Continuation& continuation);
+// No answer now: keeps the question of an ASK for the next time the book opens (KEPT). False: it could not be saved,
+// and the next sync asks again.
+bool keepForLater(Continuation& continuation);
 
 }  // namespace wakeSync
 

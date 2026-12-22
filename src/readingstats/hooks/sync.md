@@ -10,7 +10,7 @@ The shared sync process and the places that start a sync.
 | src/sync/SyncEngine.cpp | 83 | Notes when the server gave no answer for the other match method, so the fetch of a wake with no screen does not drop the record it kept from there (SV2-16). |
 | src/sync/SyncEngine.h | 34 | Declares the field for it (SV2-16). |
 | src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the book sync does with the server's record (APC-15). |
-| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the shared process; also `wakeSync::fetchStep` and `wakeSync::applyKept`, for a wake with no screen (SV2-16). |
+| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the "Syncing device" page; also `wakeSync::fetchStep` and `wakeSync::applyKept`, for a wake with no screen (SV2-16). |
 | src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run` and `wakeSync::bookStep`: progress first, then `syncEngine::syncExtensions`, under one `SyncDeadline` when the run has a limit (APC-14). Also implements `wakeSync::fetchStep` and `wakeSync::applyKept` (SV2-16). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync and what its screen reads (SV2-17). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 92 | Stores the server record whose page the manual sync applied as handled (APC-15), and ends an older "Go back" (SV2-17). |
@@ -40,9 +40,8 @@ The shared sync process and the places that start a sync.
 | platformio.ini | 320 | Turns lwIP's random SNTP startup delay off in every C3 env, so a time request goes out at once. It is a core setting, so the C3 flag-off build has it too (APC-4). |
 
 `syncExtensions` sends no statistics: the statistics steps of the shared process do it. The sync at sleep and the
-manual sync run them. The "Syncing device" page does not run the process yet and sends no statistics snapshots; the next
-sleep with Automatic Sync on, or a manual sync, sends them, and nothing is lost, because a snapshot holds the whole
-history.
+manual sync run them, and so does the "Syncing device" page. What a run does not send goes with the next one, and nothing
+is lost, because a snapshot holds the whole history.
 
 The uploader keeps its state in `/.crosspoint/reading_stats_upload.bin`
 (`src/readingstats/sync/UploadState.h`): the per-device `counter_id` and the
@@ -71,13 +70,10 @@ start or stop between two checks can add to that.
 `limitMs` and `stop`; `syncProcess::run()` passes the last two as well. It joins with a scan, waits for a new SNTP step (`networkTime::waitForNewStep`
 takes the same `stop` function and ends with `STOPPED`), and turns the radio off. Only the option
 `keepRadio` changes this: after `SYNCED` the radio then stays on, and the caller must call
-`radioOff()` (the wake book sync, APC-14, is the one caller that does). After any other result the
+`radioOff()` (no caller uses it since SV2-24). After any other result the
 radio is always off. Then it moves the queued correction to the SD card with `stepLog::save()`. It needs the SD card mounted
-and starts no screen, session, dating, upload or plugin event. It does not depend on the silent
-wake: the "Syncing device" page of a normal wake uses it too, with 5 s for the time request
-(`timeWaitMs`) instead of 10 s. The silent wake is described in
-[sleep.md](sleep.md#silent-clock-sync-apc-11), the page in
-[sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
+and starts no screen, session, dating, upload or plugin event. Only the silent wake uses it, described in
+[sleep.md](sleep.md#silent-clock-sync-apc-11).
 The caller owns the radio: after any result but `JOINED` it must turn the radio off.
 
 Every join asks for network time again with `wifiJoin::requestNetworkTime()`, also when SNTP
@@ -89,8 +85,8 @@ Host tests: `test/reading_stats/wifi_join/`.
 ## Shared sync process (SV2-3)
 
 `syncProcess::run()` (`src/readingstats/sync/SyncProcess.{h,cpp}`) runs one sync in a fixed order: clock,
-statistics up, book, statistics down. The sync at sleep and the manual sync run it (below); the wake paths on this page
-still run on their own.
+statistics up, book, statistics down. The sync at sleep, the manual sync and the
+["Syncing device" page](sleep.md#syncing-device-page-at-wake-apc-13) run it; the silent wake still runs on its own.
 
 Limit and Wi-Fi pick of each trigger:
 
@@ -170,17 +166,10 @@ Host tests: `test/reading_stats/sync_process/` and `clock_step/`.
 
 ## Book sync at wake (APC-14)
 
-After the "Syncing device" page has set the clock (`SYNCED`) and dated the held sessions, it can
-also sync the book that the wake opens. `wakeSync::run` (`src/sync/WakeSync.{h,cpp}`) does it,
-with the radio kept on (`keepRadio`) and the same Wi-Fi connection.
-
-When it runs. All of these must be true:
-
-- The time sync ended with `SYNCED`. Without network time there is no book sync.
-- The wake opens a book (`APP_STATE.openEpubPath`), and it is an EPUB.
-- A sync account is set up.
-
-The page starts only with Automatic Sync on, so `wakeSync::run` does not read the setting again.
+The book step of the "Syncing device" page: `wakeSync::bookStep` over `wakeSync::run` (`src/sync/WakeSync.{h,cpp}`). It
+syncs the last open book (`APP_STATE.openEpubPath`), also when the wake goes to Home. It needs a sync account and an EPUB
+whose file is there; it does not need the network time. The page starts only with Automatic Sync on, so the step does not
+read the setting again.
 
 Order:
 
@@ -210,19 +199,20 @@ Guard. Before each phase, and again after each load of the book (before the GET 
 A power press during a request is seen only after that phase ends, because a request cannot be
 stopped in the middle.
 
-Page text. The text changes only between the phases ("Sync Progress", then "Syncing…"), because
-the framebuffer is lent while a request runs. The last line tells about the clock
-("Clock synced" or "Sync failed"), or about the move when the page moved.
+Page text. The text changes only when a step starts ("Syncing…" for the statistics, "Sync Progress" for the book),
+because the framebuffer is lent while a request runs. The last line is "Clock synced" when every step ended well or
+this run set the clock, else "Sync failed", also without a network. When the page moved it tells about the move.
 
-This sync neither sends nor downloads statistics.
+This step neither sends nor downloads statistics: the steps before and after it do.
 
 The page is described in [sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
 
 **Book step.** `wakeSync::bookStep` makes a `syncProcess::Step` of the same run, for every board. It needs Wi-Fi, the
 renderer and the book. The caller keeps the `BookStep` and reads its `continuation` after `syncProcess::run()`, so a
-question never holds up the steps that follow. Nothing in the firmware calls it yet; the wake page still calls `run()`.
+question never holds up the steps that follow. `splashSync::run()` is its caller.
 
 - `canAsk` off, for a wake to Home or a trigger without a screen: a question is not returned but kept (`KEPT`).
+  `wakeSync::keepForLater()` does the same with a question that was returned but cannot be asked any more.
 - Skipped: no sync account, or the book is not an EPUB.
 - Failed: no document id, too little memory, a book or saved position that cannot be read, a failed progress request, a position or question that could not be
   saved, or failed clippings. Other reading data that was not sent only stays queued.
@@ -234,7 +224,7 @@ Host tests: `test/reading_stats/wake_sync`.
 ## Book step without a screen (SV2-16)
 
 A silent wake cannot find the page of a server position: that needs the book, the renderer and the framebuffer. So the
-work has two parts. Nothing in the firmware calls them yet.
+work has two parts. Nothing in the firmware calls the first one yet.
 
 **Fetch.** `wakeSync::fetchStep` is the book step for that wake. It needs Wi-Fi and the path of the last open book. It
 sends the same progress GET as the book sync (two with Smart Sync, one per match method), and keeps the record in the
@@ -254,7 +244,9 @@ heap, so the step borrows no framebuffer, also on a C3.
 - The step does not know whether the record is further than our page. A record behind it can be kept; the second part
   removes it.
 
-**Apply.** `wakeSync::applyKept` decides at the next user wake, without Wi-Fi, with the rules of the next section: Smart
+**Apply.** `wakeSync::applyKept` decides at a later user wake, without Wi-Fi, with the rules of the next section. Its
+caller is `splashSync::run()`, for a wake into the book when the book step did not end as done. Opening a book without the
+"Syncing device" page does not call it yet (SV2-28). Smart
 Sync moves and stores Go back, Ask Every Time returns the question (or leaves it kept with `canAsk` off), and a record
 that is not further, was handled before or belongs to a book finished here is removed. Call it before the reader reads
 `progress.bin`, and draw the whole screen afterwards: it borrows the framebuffer. The record stays for the next time if
@@ -291,10 +283,11 @@ applied from the other match method leaves the question. Whoever asks a kept que
 `seenRecords::match` does not say `SAME`; `applyKept()` does.
 
 **Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue from there" and "Stay here".
-It takes input only after it is drawn and Confirm and Back were up for 150 ms, so a press made during the sync does
-not answer it. Back is "Stay here". So is no answer: the question stays until auto-sleep, and `prepareForSleep()` then stores the
+It takes input only after it is drawn and nothing was held for 150 ms, neither a button except power nor a finger on
+the screen, so a press made during the sync does not answer it. Back is "Stay here". So is no answer: the question stays until auto-sleep, and `prepareForSleep()` then stores the
 record as handled. "Stay here" uploads nothing, and the next wake still opens the book. A power press during the sync
-opens the book without the question; it comes back at a later page.
+opens the book without the question; a question that was already found is kept for later. So is a
+question that the Home gesture leaves open.
 
 **Handled records.** `/.crosspoint/sync_seen_v1.bin` (`readingstats/sync/SeenRecords.h`) holds, per book, the last server
 record this device handled: server timestamp and position. These paths write it:

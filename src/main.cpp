@@ -1012,7 +1012,7 @@ void setup() {
     activityManager.goHome();
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   } else if (!splashDied && readingstats::startSyncSplash(renderer, mappedInputManager, isSleepWake, !wakeToHome)) {
-    // The page opens the target chosen here after its sync, through a silent restart.
+    // The page opens the target chosen here after its sync.
 #endif
   } else if (wakeToHome) {
     activityManager.goHome(HomeMenuItem::NONE, cleanInitialHome);

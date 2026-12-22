@@ -2,7 +2,6 @@
 
 #include "SplashRun.h"
 
-#include <Arduino.h>
 #include <HalClock.h>
 #include <HalGPIO.h>
 #include <HalPowerManager.h>
@@ -13,7 +12,6 @@
 #include "SplashRule.h"
 #include "SyncAge.h"
 #include "WifiCredentialStore.h"
-#include "readingstats/dating/Dating.h"
 #include "readingstats/sync/AutomaticSync.h"
 #include "readingstats/sync/ClockStep.h"
 #include "readingstats/time/ClockPolicy.h"
@@ -72,27 +70,8 @@ bool start(const bool userWake) {
     LOG_ERR("CLK", "Splash marker not written, no splash");
     return false;
   }
-  syncAge::restart();
+  syncAge::restart();  // also for a run that crashes
   return true;
-}
-
-clockSyncRun::Result sync(const uint32_t startedAt, const wifiJoin::StopFn stop, void* const stopContext,
-                          const bool keepRadio) {
-  const uint32_t spent = static_cast<uint32_t>(millis()) - startedAt;
-  if (spent >= LIMIT_MS) return clockSyncRun::Result::TIME_LIMIT;
-  const clockSyncRun::Result result = clockSyncRun::run({.logTag = "CLK",
-                                                         .limitMs = LIMIT_MS - spent,
-                                                         .timeWaitMs = TIME_WAIT_MS,
-                                                         .stop = stop,
-                                                         .stopContext = stopContext,
-                                                         .keepRadio = keepRadio});
-  // With the radio off the SD card is free for the dating; with keepRadio the dating runs with Wi-Fi up, as Sync On
-  // Sleep does.
-  if (result == clockSyncRun::Result::SYNCED) {
-    syncAge::restart();  // the clock may have moved by hours since start()
-    dating::dateAndPublish(DATING_PASSES);
-  }
-  return result;
 }
 
 void ended() {

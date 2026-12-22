@@ -481,6 +481,12 @@ void stayHere(const Continuation& continuation) {
   pendingPosition::clearRemote(continuation.book);
 }
 
+bool keepForLater(Continuation& continuation) {
+  if (!keepRecord(continuation.book, continuation.remote)) return false;
+  continuation.kind = Continuation::Kind::KEPT;
+  return true;
+}
+
 }  // namespace wakeSync
 
 #endif
