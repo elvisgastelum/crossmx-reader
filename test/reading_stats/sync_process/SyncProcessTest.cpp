@@ -12,6 +12,7 @@
 #include "readingstats/power/ClockSyncRun.h"
 #include "readingstats/power/SilentSync.h"
 #include "readingstats/power/SplashRun.h"
+#include "readingstats/power/SyncAge.h"
 #include "readingstats/sync/SyncProcess.h"
 #include "readingstats/time/NetworkTime.h"
 #include "readingstats/time/StepLog.h"
@@ -37,6 +38,7 @@ struct Fakes {
   size_t held = 0;
   bool timeNeeded = false;
   std::vector<uint32_t> waits;
+  int ageRestarts = 0;
 } fakes;
 
 }  // namespace
@@ -53,6 +55,10 @@ Result join(const Options& options) {
 namespace clockSyncRun {
 void radioOff() { fakes.events.emplace_back("radioOff"); }
 }  // namespace clockSyncRun
+
+namespace syncAge {
+void restart() { fakes.ageRestarts++; }
+}  // namespace syncAge
 
 namespace dating {
 Result dateAndPublish(const size_t maxPasses, uint16_t) {
@@ -485,6 +491,32 @@ TEST_F(SyncProcessTest, AClockStepThatEndsPastTheLimitIsStillDatedAndReported) {
   EXPECT_EQ(calls(), (Names{"join", "clock", "date", "onDated", "radioOff", "save"}));
   EXPECT_EQ(published, 3);
   EXPECT_EQ(report.resumeAt, StepId::STATS_UP);
+}
+
+TEST_F(SyncProcessTest, OnlyARunThatLeavesNothingAndDidSomethingRestartsTheSyncAge) {
+  run(Trigger::MANUAL);
+  EXPECT_EQ(fakes.ageRestarts, 1);
+
+  book.result = {Status::SKIPPED, Skip::NO_ACCOUNT};
+  run(Trigger::SLEEP);
+  EXPECT_EQ(fakes.ageRestarts, 2);
+
+  for (const Status status : {Status::FAILED, Status::UNFINISHED}) {
+    book.result = {status};
+    run(Trigger::SLEEP);
+  }
+  book.result = {Status::DONE};
+  for (const uint8_t need : {syncProcess::NEED_DISPLAY, syncProcess::NEED_RENDERER}) {
+    steps.book.needs = syncProcess::NEED_WIFI | need;
+    run(Trigger::SILENT_WAKE);
+  }
+  steps.book.needs = syncProcess::NEED_WIFI;
+  fakes.joinResult = wifiJoin::Result::NO_NETWORK;
+  run(Trigger::SLEEP);
+  fakes.joinResult = wifiJoin::Result::JOINED;
+  for (FakeStep* step : {&clock, &statsUp, &book, &statsDown}) step->result = {Status::SKIPPED, Skip::NOTHING_TO_DO};
+  run(Trigger::SLEEP);
+  EXPECT_EQ(fakes.ageRestarts, 2);
 }
 
 TEST_F(SyncProcessTest, SkippedStepsKeepTheRunDoneAndUnfinishedResultsDoNotEndIt) {

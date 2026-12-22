@@ -21,6 +21,10 @@ namespace clockStep {
 // (Skip::NO_STEP) when automaticSync::allowsWifi() says no. That covers this step only: the caller asks for the run.
 syncProcess::Step make(syncProcess::Context& context);
 
+// Whether the clock chip holds the time. False without a chip, for a chip that lost its power, and for one that a
+// manual setting marks as wrong.
+bool chipTimeSet();
+
 }  // namespace clockStep
 
 #endif

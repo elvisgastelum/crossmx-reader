@@ -466,7 +466,6 @@ class WakeSyncTest : public ::testing::Test {
     timeSource::begin();
     manualClock::detail::reset();
     dating::setPublished(nullptr);
-    splashRun::detail::rtc = splashRun::Record{};
     fake_arduino::ticks = START;
     fake_arduino::onDelay = sntpTask;
     fake_sntp::enabled = true;

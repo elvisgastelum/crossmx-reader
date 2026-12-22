@@ -5,6 +5,7 @@ rs_add_test(ClockStepTest
           ${REPO_ROOT}/src/readingstats/sync/AutomaticSync.cpp
           ${REPO_ROOT}/src/readingstats/sync/ClockStep.cpp
           ${REPO_ROOT}/src/readingstats/sync/SyncProcess.cpp
+          ${REPO_ROOT}/src/readingstats/power/SyncAge.cpp
           ${REPO_ROOT}/src/readingstats/time/NetworkTime.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeSource.cpp
           ${REPO_ROOT}/src/readingstats/time/TimeState.cpp

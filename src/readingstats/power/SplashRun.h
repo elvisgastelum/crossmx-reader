@@ -10,7 +10,6 @@
 
 // The work behind the "Syncing device" page at a power-button wake: whether it runs (SplashRule.h), the marker file
 // that shows a crash in it, and the clock sync with its time limit. It draws nothing; the caller owns the page.
-// The attempt record lives in RTC memory, so it survives deep sleep and a restart, not a power loss.
 namespace splashRun {
 
 // From the start of the page, the join included.
@@ -20,23 +19,11 @@ constexpr uint32_t TIME_WAIT_MS = 5000;
 constexpr size_t DATING_PASSES = 4;
 constexpr char MARKER_PATH[] = "/.crosspoint/sync_splash.run";
 
-// Plain: RTC memory is not constructed.
-struct Record {
-  uint32_t magic;
-  uint32_t span;        // the power-on span of the attempt
-  int64_t lastAttempt;  // raw clock, successful or not
-};
-
-namespace detail {
-extern Record rtc;  // exposed so a host test can clear it like a power loss
-}  // namespace detail
-
-// True when the last splash ended in a crash, a reset or a power loss. Removes the marker file. With the clock
-// policy off it returns false and does not touch the SD card.
+// True when the last splash ended in a crash, a reset or a power loss. Removes the marker file.
 bool takeMarker();
 
-// Should the splash run? If so, writes the marker file and notes the attempt. A marker that cannot be written means
-// no splash: a crash in it would not be seen.
+// Should the splash run? If so, writes the marker file and restarts syncAge. A marker that cannot be written means
+// no splash: a crash in it would not be seen. Loads KOREADER_STORE after a user wake.
 bool start(bool userWake);
 
 // `startedAt` is millis() at the start of the page. Dates held sessions after a sync. Returns with the radio off,

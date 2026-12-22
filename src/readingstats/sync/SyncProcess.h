@@ -139,6 +139,7 @@ constexpr bool settingAllowsWifi(const Trigger trigger, const bool automaticSync
 
 // Joins at most once, and not at all when Wi-Fi is already up. With a network, held sessions are dated once: after the
 // clock step and before anything is sent. Turns the radio off at the end only when this run tried to join.
+// A run that leaves nothing for the next one restarts syncAge.
 Report run(const Context& context, const Steps& steps);
 
 }  // namespace syncProcess

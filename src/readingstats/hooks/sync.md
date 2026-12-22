@@ -17,15 +17,15 @@ The shared sync process and the places that start a sync.
 | src/activities/reader/KOReaderSyncActivity.cpp | 161 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 191 | Marks the manual sync's `syncEngine::pull`, for the statistics hook. No effect until the manual sync runs the shared process (SV2-17). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 269 | Stores a server record that is already the local page as handled (APC-15). |
-| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), on the X4 the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the sync at sleep (SV2-14), the background dating (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
-| src/main.cpp | 489 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
-| src/main.cpp | 497 | The sync at sleep also runs without an open book (SV2-14). |
-| src/main.cpp | 511 | The sync at sleep is one call of `sleepSync::run` (SV2-14). It keeps how many held sessions were dated for the redraw (IRS-15). A flag-off build keeps the join and `syncEngine::syncOnSleep` of upstream. |
-| src/main.cpp | 628 | Clears the dated-session count before Sync On Sleep (IRS-15). |
-| src/main.cpp | 640 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
-| src/main.cpp | 838 | Policy on only: restores the clock floor before the clock chip is read, and learns whether the clock was lost (APC-10). |
-| src/main.cpp | 856 | Policy off: restores the clock floor as upstream; policy on: already done (APC-10). Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on or a lost clock starts a new span, deep sleep keeps it (IRS-6); policy on: notes the wake for the clock log (APC-10); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
-| src/main.cpp | 1378 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
+| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the sync at sleep (SV2-14), the background dating (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
+| src/main.cpp | 487 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
+| src/main.cpp | 495 | The sync at sleep also runs without an open book (SV2-14). |
+| src/main.cpp | 509 | The sync at sleep is one call of `sleepSync::run` (SV2-14). It keeps how many held sessions were dated for the redraw (IRS-15). A flag-off build keeps the join and `syncEngine::syncOnSleep` of upstream. |
+| src/main.cpp | 626 | Clears the dated-session count before Sync On Sleep (IRS-15). |
+| src/main.cpp | 638 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
+| src/main.cpp | 836 | Policy on only: restores the clock floor before the clock chip is read, and learns whether the clock was lost (APC-10). |
+| src/main.cpp | 854 | Policy off: restores the clock floor as upstream; policy on: already done (APC-10). Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on or a lost clock starts a new span, deep sleep keeps it (IRS-6); policy on: notes the wake for the clock log (APC-10); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1376 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9) and the manual clock check read by the first-join chip sync (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 544 | On the first join, skips the chip sync while `manualClock::chipSyncAllowed()` is false; `trustedtime::startSync` and `dating::requestBackground` still run, and `clockHasBeenSynced` is unchanged (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 559 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
@@ -152,7 +152,7 @@ When it runs. All of these must be true:
 - The wake opens a book (`APP_STATE.openEpubPath`), and it is an EPUB.
 - A sync account is set up.
 
-It ignores the Sync On Sleep setting. The setting is not read.
+The page starts only with Automatic Sync on, so `wakeSync::run` does not read the setting again.
 
 Order:
 
@@ -289,8 +289,8 @@ to move pages by itself. A saved choice is kept.
 
 **Automatic Sync.** One setting for the sync at sleep, the wake page and the silent wake. It is the former Sync On
 Sleep and keeps its key `syncOnSleep`. `syncProcess::settingAllowsWifi()` is its rule: off means no Wi-Fi for these
-three, not even for the time of the X4; the sync at sleep already obeys the setting, the wake page and the silent wake
-do not ask the rule yet. A new install starts with it on on an X4 and off on any other board. An existing
+three, not even for the time of the X4; the sync at sleep and the wake page obey the setting, the silent wake does
+not ask the rule yet. A new install starts with it on on an X4 and off on any other board. An existing
 file is switched on once on a confirmed X4 and gets `"autoSyncSet": true`, so turning it off afterwards stays. Other
 boards keep the saved value and never add the marker, but keep one they find. Older firmware ignores the marker and
 drops it with its next save of these settings; after an update from there the X4 is switched on once more.

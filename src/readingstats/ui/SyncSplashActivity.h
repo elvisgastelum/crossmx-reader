@@ -1,5 +1,7 @@
 #pragma once
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4
+#if CROSSMX_READING_STATS
+
+#if FREEINK_DEVICE_X4
 
 #include <cstdint>
 #include <string>
@@ -53,9 +55,22 @@ class SyncSplashActivity final : public Activity {
   char movedLine_[64] = "";
 };
 
-// Shows the page when this wake needs it (splashRun::start). False: the caller opens the wake target itself.
+// Shows the page when this wake needs it (splashRun::start). Only on a confirmed X4. False: the caller opens the wake
+// target itself.
 bool startSyncSplash(GfxRenderer& renderer, MappedInputManager& mappedInput, bool userWake, bool toBook);
 
 }  // namespace readingstats
+
+#else
+
+class GfxRenderer;
+class MappedInputManager;
+
+namespace readingstats {
+// The page ends with a restart, which these boards must not do, so they open the wake target directly.
+inline bool startSyncSplash(GfxRenderer&, MappedInputManager&, bool, bool) { return false; }
+}  // namespace readingstats
+
+#endif
 
 #endif
