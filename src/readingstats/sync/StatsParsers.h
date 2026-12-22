@@ -85,7 +85,7 @@ struct Summary {
   uint32_t sessions;
   uint32_t seconds;
   uint32_t pages;
-  // Books the server counts as completed. Never shown in place of the local 100% rule.
+  // Books the server counts as completed. Never shown in place of StatsMath::isFinished.
   uint32_t serverCompleted;
   uint32_t tod[StatsMath::TIME_OF_DAY_COUNT];  // seconds, StatsMath::TimeOfDay order
   uint32_t dow[7];
@@ -108,8 +108,8 @@ struct Overview {
   uint32_t readingDays;
   uint32_t currentStreak;
   uint32_t longestStreak;
-  // The server's finished counts. Parsed for completeness; never shown in place of the local
-  // 100% rule (books_finished counts every source and a manual status).
+  // The server's finished counts. Parsed for completeness; never shown: the screens
+  // count books with StatsMath::isFinished.
   uint32_t serverBooksFinished;
   uint32_t serverFinishedThisYear;
   uint32_t pagesRead;
@@ -128,7 +128,7 @@ struct ActivityBook {
   uint32_t pageCount;
   uint32_t pagesRead;
   int32_t daysToFinish;   // -1 when null
-  uint16_t percentageBp;  // 0..StatsMath::FINISHED_BP
+  uint16_t percentageBp;  // 0..StatsMath::PROGRESS_FULL_BP
 };
 
 // GET /api/v1/stats/activity?tz=. Required: books (an array). The per-day "days" list is not read.

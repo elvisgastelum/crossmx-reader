@@ -222,7 +222,7 @@ void addToBook(Book& b, const SessionLogReader::Session& session, const int32_t 
   }
   if (session.title[0] != '\0') std::memcpy(b.title, session.title, sizeof(b.title));
   b.lastToBp = session.toBp;
-  if (!b.finished && session.fromBp < StatsMath::FINISHED_BP && session.toBp == StatsMath::FINISHED_BP) {
+  if (!b.finished && StatsMath::sessionFinishes(session.fromBp, session.toBp)) {
     b.finished = true;
     b.finishDay = day;
   }

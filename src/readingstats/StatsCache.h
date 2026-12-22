@@ -46,7 +46,7 @@
 // rebuilds its own layout; neither ever reads the held sessions file. Otherwise it reads only
 // the log bytes after the stored offset. Bump VERSION whenever the layout changes
 // or a StatsMath rule stored here changes (localDay, localHour, timeOfDay,
-// weekday, FINISHED_BP).
+// weekday, sessionFinishes).
 //
 // update() and the readers below open the file on each call: run them on one
 // task, or a reader may see a newer file than the Summary it loaded.
@@ -54,7 +54,7 @@ namespace StatsCache {
 
 constexpr char PATH[] = "/.crosspoint/reading_stats.bin";
 constexpr char TEMP_PATH[] = "/.crosspoint/reading_stats.tmp";
-constexpr uint8_t VERSION = 2;
+constexpr uint8_t VERSION = 3;
 constexpr size_t HEADER_SIZE = 124;
 constexpr size_t DAY_RECORD_SIZE = 6;
 constexpr size_t BOOK_RECORD_SIZE = 180;
@@ -79,7 +79,7 @@ struct Book {
   int32_t newestWeek;                          // Monday of weekSeconds[BOOK_WEEKS - 1]; NO_DAY when none
   uint32_t weekSeconds[BOOK_WEEKS];            // Monday-first weeks, oldest first
   uint16_t lastToBp;                           // progress at the end of the newest session
-  bool finished;  // StatsMath finished rule: first session with fromBp < 10000 and toBp == 10000
+  bool finished;                               // a session passed StatsMath::sessionFinishes()
 };
 
 // Header and day records of the cache, about 4.5 KB: allocate it, not on a task

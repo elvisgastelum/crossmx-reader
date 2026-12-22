@@ -48,7 +48,7 @@ All files are under `/.crosspoint/` on the SD card.
 
 | File | Version constant | Version | If it is deleted or has another version |
 | --- | --- | --- | --- |
-| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 2 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. |
+| `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 3 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. Version 3 keeps the layout and counts a book as finished from 98%; the next upload sends the books this changed again, under the same `counter_id`. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
 | `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:79`) | 3 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); until Sync, Finished Books and Book Stats show this device only. |
@@ -59,9 +59,10 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
 | `sync_seen_v1.bin` | `seenRecords::VERSION` (`sync/SeenRecords.h`) | 1 | X4 only, written only while the clock policy is on: per book, the last server progress record this device handled ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)). If deleted or another version: started over; the wake page then asks once per book when the server is further. At most 256 books, the oldest goes first. |
+| `pending_position.bin` | `pendingPosition::VERSION` (`sync/PendingPosition.h`) | 1 | One book: a fetched remote position not yet applied or asked about, and the position before an automatic move; no caller yet. A damaged file or another version is removed. Then, or if it is deleted, the question is not asked until the next sync and Go back is not offered. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
-`reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin`, `reading_steps.bin` and `sync_seen_v1.bin` also have a `.bak`
+`reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin`, `reading_steps.bin`, `sync_seen_v1.bin` and `pending_position.bin` also have a `.bak`
 copy while `Storage.replaceFile` swaps them, and the readers use it after a
 power cut. `reading_sessions.jsonl` is upstream's session log, the source of
 every figure. It has no fork version byte, and the feature never rewrites it.
@@ -300,7 +301,7 @@ one.
    says "This Device" and shows local figures only. Failure signs: the
    calendar not on the last page, a wrong today marker, the larger figure
    instead of the sum.
-9. **Finished Books and Book Stats.** Read a short book to 100 %. Expected: it
+9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
    heads the list ("N books · M this year"); selecting it opens Book Stats with
    a "Minutes per Week" chart; Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 100%." Failure signs: the

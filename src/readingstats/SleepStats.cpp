@@ -127,7 +127,8 @@ void fillFullPage(const StatsCache::Summary& summary, const bool hasClockChip, c
            static_cast<unsigned>(summary.totals().booksFinished));
   page.boxes[page.boxCount++].label = tr(STR_RS_BOOKS_FINISHED);
 
-  if (bookTitle != nullptr && bookTitle[0] != '\0' && bookProgress < 100) setBook(page, bookTitle, bookProgress);
+  const bool finished = bookProgress >= 0 && StatsMath::isFinished(static_cast<uint16_t>(bookProgress * 100));
+  if (bookTitle != nullptr && bookTitle[0] != '\0' && !finished) setBook(page, bookTitle, bookProgress);
 }
 
 void fillSplashPage(const StatsCache::Summary& summary, const bool datesKnown, const int32_t today,
