@@ -11,11 +11,12 @@
 #include <esp_attr.h>
 
 #include "ClockLog.h"
-#include "ClockSyncRun.h"
 #include "SilentSync.h"
 #include "SleepPolicy.h"
 #include "WakeRoute.h"
 #include "WifiCredentialStore.h"
+#include "readingstats/sync/AutomaticSync.h"
+#include "readingstats/sync/SilentWakeSync.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/TimeSource.h"
 #include "readingstats/time/TimeState.h"
@@ -86,12 +87,14 @@ void mountCard() {
   }
 }
 
-// Only asked when it can matter: with Wi-Fi blocked or a sync not near, the answer is no.
-bool savedWifi(const uint32_t secondsSinceSyncAttempt) {
+// Whether a silent sync could run: a saved network, and Automatic Sync on. With the setting off the answer must be no
+// here too, or an overdue sync would wake the device every 15 minutes for nothing. Only asked when it can matter: with
+// Wi-Fi blocked or a sync not near, the answer is no.
+bool wifiForSync(const uint32_t secondsSinceSyncAttempt) {
   if (!silentSync::due(secondsSinceSyncAttempt)) return false;
   mountCard();
   if (WIFI_STORE.getCredentialCount() == 0) WIFI_STORE.loadFromFile();
-  return WIFI_STORE.getCredentialCount() > 0;
+  return WIFI_STORE.getCredentialCount() > 0 && automaticSync::allowsWifi(syncProcess::Trigger::SILENT_WAKE);
 }
 
 uint32_t secondsSinceAttempt() { return silentSync::secondsSinceAttempt(timeSource::snapshot(), timeState::rawTime()); }
@@ -119,19 +122,17 @@ bool syncDue() {
   sleepPolicy::Inputs in = batteryInputs(kept);
   if (in.board != sleepPolicy::Board::X4 || !sleepPolicy::decide(in).keepClock) return false;
   in.secondsSinceSyncAttempt = secondsSinceAttempt();
-  in.savedWifi = savedWifi(in.secondsSinceSyncAttempt);
+  in.savedWifi = wifiForSync(in.secondsSinceSyncAttempt);
   const sleepPolicy::Decision decision = sleepPolicy::decide(in);
   return decision.keepClock && decision.wifiAllowed && silentSync::due(in.secondsSinceSyncAttempt) &&
          millis() < silentSync::RADIO_MS;
 }
 
 // Returns with the radio off. The result is not needed here: the next plan() reads the new time since the attempt.
-void runSync(PressLatch& latch) {
+void runSync(GfxRenderer& renderer, PressLatch& latch) {
   clockLog::wake();  // needs the clock and the battery from before the sync
   silentSync::started(timeState::rawTime());
-  const unsigned long now = millis();
-  const uint32_t left = now < silentSync::RADIO_MS ? silentSync::RADIO_MS - now : 1;
-  clockSyncRun::run({.logTag = "CLK", .limitMs = left, .stop = latchPress, .stopContext = &latch});
+  silentWakeSync::run(renderer, latchPress, &latch);
   latchPress(&latch);
 }
 }  // namespace
@@ -147,7 +148,7 @@ HalPowerManager::ClockSleep clockSleep::plan(const bool bluetoothOff) {
   if (in.board == sleepPolicy::Board::X4) {
     in.secondsSinceSyncAttempt = secondsSinceAttempt();
     // A battery that means cut never starts Wi-Fi, so the saved networks stay unread.
-    if (sleepPolicy::decide(in).keepClock) in.savedWifi = savedWifi(in.secondsSinceSyncAttempt);
+    if (sleepPolicy::decide(in).keepClock) in.savedWifi = wifiForSync(in.secondsSinceSyncAttempt);
   }
   const sleepPolicy::Decision decision = sleepPolicy::decide(in);
   lastBattery = decision.batteryLow ? BATTERY_LOW : 0;
@@ -170,13 +171,13 @@ HalPowerManager::ClockSleep clockSleep::plan(const bool bluetoothOff) {
   return {decision.keepClock, decision.holdLatch, decision.timerSeconds};
 }
 
-bool clockSleep::timerWakeBoots() {
+bool clockSleep::timerWakeBoots(GfxRenderer& renderer) {
   cardWaits = clockPolicy::keepsClock();  // with the policy off plan() mounts nothing
   kept = Reading{};
   PressLatch latch;
   wakeRoute::Route route = wakeRoute::route(/*silent=*/true, gpio.isPowerButtonPhysicallyPressed());
   if (route == wakeRoute::Route::TimerCheck && syncDue()) {
-    runSync(latch);
+    runSync(renderer, latch);
     route = wakeRoute::route(/*silent=*/true, latch.pressed);
   }
   if (!wakeRoute::probesPanel(route)) return false;

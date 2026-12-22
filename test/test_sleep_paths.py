@@ -59,7 +59,7 @@ in_order(
     "BoardConfig::holdPowerRails();",
     "silentSync::begin(gpio.isTimerWake(), gpio.isCrashRestart());",
     "gpio.begin(wakeRoute::probesPanel(",
-    "if (silentStart && !clockSleep::timerWakeBoots()) sleepNow(",
+    "if (silentStart && !clockSleep::timerWakeBoots(renderer)) sleepNow(",
     "gpio.getWakeupReason()",
     "Storage.begin()",
     "SETTINGS.loadFromFile()",
@@ -146,14 +146,16 @@ on_exit = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::onExit()") :]
 on_exit = on_exit[: on_exit.index("\n}\n")]
 in_order(on_exit, "Kind::ASK) wakeSync::keepForLater(result_.continuation);", "splashRun::ended();", "Activity::onExit();")
 answer = SPLASH_CPP[SPLASH_CPP.index("void SyncSplashActivity::answer(") :]
-in_order(answer, "wakeSync::continueThere(", "result_.continuation.kind = wakeSync::Continuation::Kind::NONE;", "finish(text);")
+in_order(answer, "wakeSync::continueThere(", "result_.continuation.kind = wakeSync::Continuation::Kind::NONE;", "finish();")
 question = SPLASH_CPP[SPLASH_CPP.index("splashSync::run(") :]
-in_order(question, "ask();", "finish(moved ?")
+in_order(question, "ask();", "finish();")
 assert "preventAutoSleep" not in SPLASH_H
 # The question is drawn before it takes input, and a move is told also when a power press ended the sync.
-in_order(question, "if (stopped) {", "showStatus(movedLine());", "enterPowerPress();", "ask();")
+in_order(question, "if (stopped) {", "page_.hold(result_.report);", "requestUpdateAndWait();", "enterPowerPress();", "ask();")
 in_order(SPLASH_CPP, "if (!inputOpen_) {", "inputOpen_ = inputQuiet();", "question_.handleInput(")
 in_order(question, "void SyncSplashActivity::ask() {", "requestUpdateAndWait();", "lastHeld_ = millis();")
+# During the sync the page is drawn only when the model says so: when a step ended (test/reading_stats/wake_splash).
+in_order(question, ".onStep =", "page_.stepChanged(", ")) return;", "self.requestUpdateAndWait();", "result_);")
 for word in ("isReaderActivity", "emit", "drawPopup"):
     assert word not in SPLASH_CPP.replace("isReaderActivity() and", ""), word
     assert word not in SPLASH_H, word
@@ -179,7 +181,7 @@ assert len(re.findall(r"silentRestart\w*\(", SPLASH_CPP)) == 1
 assert SPLASH_CPP.count("FREEINK_DEVICE") == 1
 assert "FREEINK_DEVICE" not in SPLASH_H
 
-# Only main.cpp starts the page, and only the page and its style file draw the sync icon.
+# Only main.cpp starts the page, and only the page draws itself.
 users = sorted(
     path.name
     for path in (ROOT / "src").rglob("*")
@@ -189,9 +191,9 @@ assert users == ["main.cpp"], users
 drawers = sorted(
     path.name
     for path in (ROOT / "src").rglob("*")
-    if path.suffix in (".cpp", ".h") and "drawSyncSplashPage(" in path.read_text()
+    if path.suffix in (".cpp", ".h") and "drawSyncSplash(" in path.read_text()
 )
-assert drawers == ["SleepStyleFull.cpp", "SleepStyleFull.h", "SyncSplashActivity.cpp"], drawers
+assert drawers == ["SyncSplashActivity.cpp", "SyncSplashView.cpp", "SyncSplashView.h"], drawers
 
 # The book sync at wake runs only from the page, and the page starts only when splashRun::start() says so: it says no
 # with Automatic Sync off (test/reading_stats/wake_splash).

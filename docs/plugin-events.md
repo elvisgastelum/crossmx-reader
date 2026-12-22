@@ -129,7 +129,7 @@ after the manual set is held the same way.
 When the dating happens in the background with
 Wi-Fi up, the queued events are delivered at once, without toasts. In Automatic Sync at sleep they are
 delivered after the sync, also without toasts; if its 30 seconds are used up, they stay queued for the
-next delivery. A device with a clock
+next delivery. In a silent sync during sleep they always stay queued for the next delivery. A device with a clock
 chip, or a session read after the device already had a date, queues the event
 at the end of the reading turn as before. A session that was held is announced
 at most once: a power cut in the moment between its history line and its

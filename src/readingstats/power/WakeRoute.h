@@ -9,7 +9,7 @@ namespace wakeRoute {
 
 enum class Route : uint8_t {
   Boot,
-  TimerCheck,  // check the battery, maybe correct the clock, and sleep again
+  TimerCheck,  // check the battery, maybe run the silent sync, and sleep again
 };
 
 // A start nobody asked for: the sleep timer, or the restart after a crash in a silent wake (it must sleep again).
