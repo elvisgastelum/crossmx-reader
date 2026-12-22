@@ -56,6 +56,8 @@ void readingstats::BarChart::draw(GfxRenderer& renderer, int, int, int, int, con
   drawnChart = data;
   renderer.drawText(0, 0, 0, kChart);
 }
+// PagedStatsView links it; Reading Rhythm has no progress bar.
+void readingstats::BarChart::drawProgress(GfxRenderer&, int, int, int, int, uint8_t) { FAIL(); }
 
 namespace {
 
