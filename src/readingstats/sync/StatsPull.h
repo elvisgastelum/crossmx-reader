@@ -55,7 +55,8 @@ class SyncRequest;
 //   MAX_BOOKS BOOK_ACTIVITY, then up to MAX_BOOK_TITLES BOOK_TITLE (BookTitle), oldest first, then exactly one
 //   STATE record, last:
 //     0 u8 State of the last refresh   1 u8 devices skipped (Info::devicesSkipped)   2..3 zero
-//     4 u32 last refresh time   8 u32 time of the last refresh that returned OK (0: none, or no clock)
+//     4 u32 last refresh time   8 u32 time of the last refresh that returned OK and was not cut (0: none, or
+//     no clock)
 // A file with another version, another account, an unknown kind or a size that does not add
 // up reads as no cache. A bad checksum makes its record read as not cached, and before a
 // rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the eight
@@ -119,7 +120,7 @@ enum class Kind : uint8_t {
 struct Info {
   State state = State::NEVER_SYNCED;  // of the last recorded refresh
   uint32_t refreshedAt = 0;           // time of that refresh; 0 when the clock was not set
-  uint32_t syncedAt = 0;              // time of the last refresh that returned OK
+  uint32_t syncedAt = 0;              // time of the last refresh that returned OK and was not cut
   bool hasSummary = false;
   bool hasOverview = false;
   bool hasActivity = false;
