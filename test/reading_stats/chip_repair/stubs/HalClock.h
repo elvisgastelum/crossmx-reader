@@ -7,6 +7,7 @@ inline time_t chipNow = 0;        // 0: the chip answers nothing
 inline bool chipPresent = false;  // halClock.isAvailable()
 inline int chipWrites = 0;        // setUtc() calls
 inline time_t chipWritten = 0;    // the last value setUtc() wrote
+inline bool chipWriteFails = false;
 inline void (*onChipRead)() = nullptr;
 }  // namespace fake
 
@@ -19,7 +20,7 @@ class HalClock {
     return true;
   }
   bool setUtc(time_t utc) {
-    if (!fake::chipPresent) return false;
+    if (!fake::chipPresent || fake::chipWriteFails) return false;
     ++fake::chipWrites;
     fake::chipWritten = utc;
     fake::chipNow = utc;
