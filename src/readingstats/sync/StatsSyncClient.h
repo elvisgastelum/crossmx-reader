@@ -42,8 +42,8 @@ class StatsSyncClient {
 
   // The upstream gate for sync extensions (src/sync/SyncEngine.cpp:24-37): not a KOSync server,
   // credentials set, and the bookmarks probe answers sync_version 2. Sends one request.
-  // A copy, because syncExtensions keeps its gate local; keep both in step. The sleep sync passes
-  // syncExtensions' own result to the constructor instead. documentHash is any known book's hash,
+  // A copy, because syncExtensions keeps its gate local; keep both in step. The statistics
+  // steps use StatsPull::probe() instead. documentHash is any known book's hash,
   // such as the newest session-log line's; with none, the gate is closed.
   static bool offered(SyncRequest& sync, const std::string& documentHash);
 

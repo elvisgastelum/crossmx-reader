@@ -156,8 +156,6 @@ const std::string CLIPPINGS = "GET /fake/clippings";
 std::string probeGet() { return "GET /api/v1/bookmarks/" + documentId + "?cursor=0&limit=1"; }
 const std::string BOOKMARKS = "GET /fake/bookmarks";
 const std::string SESSIONS = "PUT /api/v1/stats/sessions";
-const std::string STATS_GLOBAL = "PUT /api/v1/stats/counters/global";
-const std::string STATS_BOOKS = "PUT /api/v1/stats/counters/books";
 
 // How the fake server answers; the hook below queues one response per request.
 struct Server {
@@ -539,8 +537,8 @@ TEST_F(WakeSyncTest, TheWholeSplashRunsNetworkTimeFirstThenTheProgressThenTheRea
   Probe probe;
   EXPECT_EQ(runWake(probe), Result::DONE);
 
-  EXPECT_EQ(trace(), (std::vector<std::string>{progressGet(), PROGRESS_PUT, CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS,
-                                               STATS_GLOBAL, STATS_BOOKS}));
+  EXPECT_EQ(trace(),
+            (std::vector<std::string>{progressGet(), PROGRESS_PUT, CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS}));
   const std::string sessions = bodyOf(SESSIONS);
   EXPECT_NE(sessions.find("\"started_at\":" + std::to_string(corrected) + ","), std::string::npos) << sessions;
   EXPECT_NE(sessions.find("\"started_at\":" + std::to_string(FLOOR - 5000) + ","), std::string::npos) << sessions;
@@ -564,7 +562,7 @@ TEST_F(WakeSyncTest, EachPhaseIsAnnouncedBeforeItsFirstRequestWithNoLockAndEvery
   EXPECT_EQ(probe.requestsBefore, (std::vector<size_t>{0, 2})) << "the progress GET and PUT come first";
   EXPECT_EQ(probe.lockHeld, (std::vector<bool>{false, false}));
   EXPECT_EQ(probe.loanLent, (std::vector<bool>{false, false}));
-  ASSERT_GE(fakehttp::requests.size(), 8u);
+  ASSERT_GE(fakehttp::requests.size(), 6u);
   expectAll(seen.locked, true, fakehttp::requests.size());
   expectAll(seen.lent, true, fakehttp::requests.size());
   EXPECT_EQ(fake_lock::held, 0) << "the lock is free again";
@@ -581,7 +579,7 @@ TEST_F(WakeSyncTest, EveryRequestGetsAtMostFiveSecondsOrTheTimeLeftOfTheSharedLi
 
     EXPECT_EQ(runWake(probe, START - spent), Result::DONE);
 
-    ASSERT_GE(fakehttp::requests.size(), 8u);
+    ASSERT_GE(fakehttp::requests.size(), 6u);
     for (const auto& request : fakehttp::requests) {
       EXPECT_EQ(request.timeoutMs, expected) << request.method << " " << request.url;
       EXPECT_TRUE(request.abortable) << request.method << " " << request.url;
@@ -858,7 +856,7 @@ TEST_F(WakeSyncTest, NoUsablePositionOrNoBookSendsNoProgressRequestAndTheReading
     EXPECT_EQ(runWake(probe), c.result);
 
     const auto sent = trace();
-    EXPECT_EQ(sent, (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS, STATS_GLOBAL, STATS_BOOKS}));
+    EXPECT_EQ(sent, (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS}));
     EXPECT_EQ(probe.phases, (std::vector<Phase>{Phase::PROGRESS, Phase::READING_DATA}));
     EXPECT_TRUE(mappedPositions.empty());
   }
@@ -909,10 +907,10 @@ TEST_F(WakeSyncTest, SyncOnSleepKeepsItsOrderWithTheExtensionsFirstThenTheProgre
   syncEngine::noteSleepBook(BOOK, CrossPointPosition{3, 7, 20});
   ASSERT_TRUE(syncEngine::prepareSleepSync());
 
-  syncEngine::syncOnSleep();
+  EXPECT_TRUE(syncEngine::syncOnSleep());
 
-  EXPECT_EQ(trace(), (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS, STATS_GLOBAL, STATS_BOOKS,
-                                               progressGet(), PROGRESS_PUT}));
+  EXPECT_EQ(trace(),
+            (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS, progressGet(), PROGRESS_PUT}));
   for (const auto& request : fakehttp::requests) {
     EXPECT_EQ(request.timeoutMs, 0u) << "no SyncDeadline: " << request.url;
     EXPECT_FALSE(request.abortable) << request.url;
@@ -929,10 +927,9 @@ TEST_F(WakeSyncTest, SyncOnSleepDoesNotMoveTheServerBackwards) {
   syncEngine::noteSleepBook(BOOK, CrossPointPosition{3, 7, 20});
   ASSERT_TRUE(syncEngine::prepareSleepSync());
 
-  syncEngine::syncOnSleep();
+  EXPECT_TRUE(syncEngine::syncOnSleep());
 
-  EXPECT_EQ(trace(),
-            (std::vector<std::string>{probeGet(), BOOKMARKS, SESSIONS, STATS_GLOBAL, STATS_BOOKS, progressGet()}));
+  EXPECT_EQ(trace(), (std::vector<std::string>{probeGet(), BOOKMARKS, SESSIONS, progressGet()}));
 }
 
 TEST_F(WakeSyncTest, APullSyncsTheExtensionsBeforeTheProgressGet) {
@@ -941,8 +938,7 @@ TEST_F(WakeSyncTest, APullSyncsTheExtensionsBeforeTheProgressGet) {
 
   const syncEngine::Pull pull = syncEngine::pull(BOOK, false);
 
-  EXPECT_EQ(trace(), (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS, STATS_GLOBAL, STATS_BOOKS,
-                                               progressGet()}));
+  EXPECT_EQ(trace(), (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS, progressGet()}));
   EXPECT_EQ(pull.documentHash, documentId);
   EXPECT_TRUE(pull.extensionsSynced);
   EXPECT_EQ(pull.result, KOReaderSyncClient::OK);
@@ -957,9 +953,9 @@ TEST_F(WakeSyncTest, WhenClippingsAreOnAndFailSyncOnSleepAsksForNoProgress) {
   syncEngine::noteSleepBook(BOOK, CrossPointPosition{3, 7, 20});
   ASSERT_TRUE(syncEngine::prepareSleepSync());
 
-  syncEngine::syncOnSleep();
+  EXPECT_FALSE(syncEngine::syncOnSleep());
 
-  EXPECT_EQ(trace(), (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS, STATS_GLOBAL, STATS_BOOKS}))
+  EXPECT_EQ(trace(), (std::vector<std::string>{CLIPPINGS, probeGet(), BOOKMARKS, SESSIONS}))
       << "the other extensions still go; the progress does not";
 }
 
@@ -1733,6 +1729,8 @@ Processed process(const ProcessOptions& options = {}) {
 const std::vector<std::string> ALL_IN_ORDER = {"clock", "statsUp", "book", "statsDown"};
 bool hasPendingFile() { return fake::files.count(pendingPosition::PATH) != 0; }
 std::string counterId() { return fake::contents(UploadState::PATH).substr(4, UploadState::COUNTER_ID_BYTES); }
+// As the statistics upload leaves it: the book step must not touch it.
+void saveCounterId() { fake::add(UploadState::PATH, "head" + std::string(UploadState::COUNTER_ID_BYTES, 'i')); }
 
 }  // namespace
 
@@ -2012,7 +2010,8 @@ TEST_F(WakeSyncTest, NoOutcomeOfTheBookStepChangesTheSessionLogOrTheCounterId) {
     SCOPED_TRACE(c.name);
     SetUp();
     queueSession();
-    process();  // the first upload makes the counter id
+    saveCounterId();
+    process();  // sends the first session
     queueSession(FLOOR - 4000);
     const std::string log = fake::contents(LOG);
     const std::string id = counterId();
@@ -2522,7 +2521,8 @@ TEST_F(WakeSyncTest, FetchingAndApplyingLeaveTheSessionLogAndTheCounterIdAlone) 
     SCOPED_TRACE(smart ? "smart" : "ask every time");
     SetUp();
     queueSession();
-    process();  // the first upload makes the counter id
+    saveCounterId();
+    process();  // sends the first session
     queueSession(FLOOR - 4000);
     const std::string log = fake::contents(LOG);
     const std::string id = counterId();

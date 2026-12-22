@@ -1,15 +1,13 @@
 # Sync hooks
 
-Stats snapshot upload on sleep sync and manual sync (RST-26); the manual sync
-also downloads the stats (RST-44).
+The shared sync process and the places that start a sync.
 
 | File | Line | Why |
 | --- | --- | --- |
-| src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook and the handled server records (APC-15). |
-| src/sync/SyncEngine.cpp | 47 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
-| src/sync/SyncEngine.cpp | 103 | `push()` stores each accepted upload as the handled server record of its book (APC-15) and ends its kept question. |
-| src/sync/SyncEngine.cpp | 117 | Stores a server record whose page was taken over, or is already the local one, as handled (APC-15) and ends the question kept under its id. |
-| src/sync/SyncEngine.cpp | 87 | Notes when the server gave no answer for the other match method, so the fetch of a wake with no screen does not drop the record it kept from there (SV2-16). |
+| src/sync/SyncEngine.cpp | 13 | Includes the handled server records (APC-15). |
+| src/sync/SyncEngine.cpp | 99 | `push()` stores each accepted upload as the handled server record of its book (APC-15) and ends its kept question. |
+| src/sync/SyncEngine.cpp | 113 | Stores a server record whose page was taken over, or is already the local one, as handled (APC-15) and ends the question kept under its id. |
+| src/sync/SyncEngine.cpp | 83 | Notes when the server gave no answer for the other match method, so the fetch of a wake with no screen does not drop the record it kept from there (SV2-16). |
 | src/sync/SyncEngine.h | 34 | Declares the field for it (SV2-16). |
 | src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the book sync does with the server's record (APC-15). |
 | src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the shared process; also `wakeSync::fetchStep` and `wakeSync::applyKept`, for a wake with no screen (SV2-16). |
@@ -17,11 +15,12 @@ also downloads the stats (RST-44).
 | src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
 | src/activities/reader/KOReaderSyncActivity.cpp | 90 | Stores the server record whose page the manual sync applied as handled (APC-15). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 161 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
-| src/activities/reader/KOReaderSyncActivity.cpp | 191 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
+| src/activities/reader/KOReaderSyncActivity.cpp | 191 | Marks the manual sync's `syncEngine::pull`, for the statistics hook. No effect until the manual sync runs the shared process (SV2-17). |
 | src/activities/reader/KOReaderSyncActivity.cpp | 269 | Stores a server record that is already the local page as handled (APC-15). |
-| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), on the X4 the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
-| src/main.cpp | 488 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
-| src/main.cpp | 509 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
+| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), on the X4 the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the sync at sleep (SV2-14), the background dating (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
+| src/main.cpp | 489 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
+| src/main.cpp | 497 | The sync at sleep also runs without an open book (SV2-14). |
+| src/main.cpp | 511 | The sync at sleep is one call of `sleepSync::run` (SV2-14). It keeps how many held sessions were dated for the redraw (IRS-15). A flag-off build keeps the join and `syncEngine::syncOnSleep` of upstream. |
 | src/main.cpp | 628 | Clears the dated-session count before Sync On Sleep (IRS-15). |
 | src/main.cpp | 640 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
 | src/main.cpp | 838 | Policy on only: restores the clock floor before the clock chip is read, and learns whether the clock was lost (APC-10). |
@@ -34,22 +33,11 @@ also downloads the stats (RST-44).
 | src/network/WifiJoin.cpp | 151 | After a join, asks for network time again through `networkTime::request()`, also when SNTP already runs; a flag-off build calls `trustedtime::startSync()` as upstream does (APC-4). |
 | platformio.ini | 320 | Turns lwIP's random SNTP startup delay off in every C3 env, so a time request goes out at once. It is a core setting, so the C3 flag-off build has it too (APC-4). |
 
-`syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
-(`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
-`syncExtensions`, so both reach the second hook. The wake sync (APC-14, below) calls
-`syncEngine::syncExtensions` itself, so it reaches the second hook too. On every path the serial log
-shows `[RSU] Stats upload after sessions: outcome=N` just before
-`[SYNC] Bookmarks and reading sessions done`.
-
-Only the manual sync downloads the stats. `performSync` holds a
-`StatsNetSession::ManualSyncScope` around its `pull`, and the hook
-(`StatsNetSession::afterSessions`) runs `StatsPull::refresh` after the upload
-only while that marker is held, on the same `SyncRequest` and, on the C3,
-inside the same framebuffer loan. Sleep sync never holds it and stays
-upload-only. The refresh repeats the extensions probe (one more GET) and then
-finds nothing left to upload. The serial log then shows
-`[RSN] Manual sync refresh: state=N` before
-`[SYNC] Bookmarks and reading sessions done`; a sleep sync never shows it.
+`syncExtensions` sends no statistics: the statistics steps of the shared process do it (SV2-14, below). The sync at
+sleep runs them. The manual sync (`KOReaderSyncActivity::performSync`) and the "Syncing device" page do not run the
+process yet, so until they do they send no statistics snapshots; the next sleep with Automatic Sync on, or Sync
+on All Devices, sends them, and nothing is lost, because a snapshot holds the whole history. `StatsNetSession::ManualSyncScope` and `afterSessions` have no effect
+until then.
 
 The uploader keeps its state in `/.crosspoint/reading_stats_upload.bin`
 (`src/readingstats/sync/UploadState.h`): the per-device `counter_id` and the
@@ -67,7 +55,8 @@ network without a screen. It tries at most two networks, 10 s each. It calls `op
 and checks the total limit every 100 ms, in the scan (asynchronous) and in the join; a radio
 start or stop between two checks can add to that.
 
-- `joinWifiForSleep` in `src/main.cpp` uses `SCAN_IF_SEVERAL`: one saved network is tried
+- `joinWifiForSleep` in `src/main.cpp`, for the plugin events of a sleep, uses `SCAN_IF_SEVERAL`: one saved
+  network is tried
   directly; with several, a scan finds those in range, and the last one used goes first, then the
   strongest. It keeps its own rules: the battery check (`sleepBatteryAllows`, no join below 20%),
   the popup, one failed join per sleep and `setSleep(false)`.
@@ -96,7 +85,8 @@ Host tests: `test/reading_stats/wifi_join/`.
 ## Shared sync process (SV2-3)
 
 `syncProcess::run()` (`src/readingstats/sync/SyncProcess.{h,cpp}`) runs one sync in a fixed order: clock,
-statistics up, book, statistics down. Nothing calls it yet; the paths on this page still run on their own.
+statistics up, book, statistics down. The sync at sleep runs it (below); the other paths on this page still run on
+their own.
 
 Limit and Wi-Fi pick of each trigger:
 
@@ -116,9 +106,24 @@ Rules:
   Wi-Fi is different: without a network the step fails.
 - The clock step runs in every run on a board without a clock chip, and on a chip board only while the time is not set.
 
+**Sync at sleep (SV2-14).** `sleepSync::run()` (`src/readingstats/sync/SleepSync.{h,cpp}`) is the one call from
+`syncBookOnSleep` in `src/main.cpp`. It runs at every sleep with Automatic Sync on, also without an open book.
+
+- No run, and no join, when Automatic Sync is off, the battery is below 20%, or a join of this sleep already failed.
+  `main.cpp` also skips it while Bluetooth did not stop, and on a Picco on USB power.
+- The book step is still `syncEngine::prepareSleepSync` and `syncOnSleep`: extensions first, then the position, which
+  never moves the server back and never moves the page here. New is the time limit: 5 s for one request, and no request
+  after the 30 s of the run.
+- The plugin events of the sessions just dated go out after the last step, while Wi-Fi is up, with at most the time left
+  of the run. So a plugin host that does not answer cannot cut the sync; without time left the events stay queued.
+- Unfinished steps are in the report and in the log line `[SLP] Sync on sleep: clock=.. up=.. book=.. down=.. next=..`.
+  Nothing more is saved for them: unsent data stays queued on the SD card and the next run starts from the clock again.
+- Nothing is shown when a step fails: the sleep screen is already drawn.
+
+Host tests: `test/reading_stats/sleep_sync/`, and the book step in `test/reading_stats/sync/`.
+
 **Clock step.** `clockStep::make()` (`src/readingstats/sync/ClockStep.{h,cpp}`) makes the step and tells the run which
 clock the board has. The step only waits for new network time; the join, the radio and the dating stay with the process.
-Nothing in the firmware calls it yet.
 
 - "Not set" on a chip board: `clockHasBeenSynced` is off, the chip holds no plausible date (it lost its
   power), or a manual setting marks the chip as wrong (`timeState::chipDate`).
@@ -155,13 +160,12 @@ Order:
    further, or continue from the server's (APC-15, below). Our position comes from the saved
    `progress.bin`, not from a reader.
 2. Phase 2, `syncEngine::syncExtensions`: clippings (only if Sync Clippings is on), the
-   extensions probe, bookmarks, reading sessions (with the sessions that were just dated), and
-   the statistics upload.
+   extensions probe, bookmarks and reading sessions (with the sessions that were just dated).
 
 This is the opposite of `syncEngine::pull()`, which runs the extensions first and then the
 progress. The order differs because this sync has a time limit: the progress goes first, so the
 limit cannot cut it off. `pull()`, `syncOnSleep()` and the manual sync keep their
-order and have no time limit. The wake sync calls the same steps as the others:
+order; only the sync at sleep has a limit, the 30 s of its run. The wake sync calls the same steps as the others:
 `syncEngine::syncExtensions` and `syncEngine::fetchProgress` of `pull()`, and `compareRemote` and `push`
 of the manual sync.
 
@@ -182,7 +186,7 @@ Page text. The text changes only between the phases ("Sync Progress", then "Sync
 the framebuffer is lent while a request runs. The last line tells about the clock
 ("Clock synced" or "Sync failed"), or about the move when the page moved.
 
-Nothing downloads statistics. The statistics are only uploaded.
+This sync neither sends nor downloads statistics.
 
 The page is described in [sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
 
@@ -394,7 +398,7 @@ and without a half-written last write.
 ## Dating before upload (IRS-9)
 
 `dating::dateBeforeUpload()` (`src/readingstats/dating/UploadDating.{h,cpp}`) runs
-before every upload path uploads. It does nothing when no session is held. When
+before the paths below upload. It does nothing when no session is held. When
 sessions are held and `networkTime::needed()` is true (no sync in this power-on or, with the policy on, the last one is
 6 h old or more), `networkTime::waitForNewStep`
 (`src/readingstats/time/NetworkTime.{h,cpp}`) restarts SNTP and waits up to 10 s
@@ -405,7 +409,8 @@ When `needed()` is false it dates and appends at once, no wait and no SNTP resta
 the sessions stay held and are not in the session log, so the upload that follows
 sends none of them; a later sync dates them.
 
-- Sync On Sleep: `syncBookOnSleep` in `src/main.cpp`, after the Wi-Fi join, no screen text.
+- The sync at sleep does not call it: `syncProcess::run` waits, dates and publishes by the same rules, after its clock
+  step and before anything is sent. No screen text.
 - All Devices Sync: `StatsNetSession::refresh`, after the join, before the power-save guard,
   render lock and loan; the activity draws the notice lines.
 - Manual book sync: `KOReaderSyncActivity::performSync`, after the first status line, before

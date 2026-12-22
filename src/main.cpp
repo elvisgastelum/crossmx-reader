@@ -65,6 +65,7 @@
 #include "readingstats/power/SilentSync.h"
 #include "readingstats/power/WakeRoute.h"
 #include "readingstats/session/SessionEvent.h"
+#include "readingstats/sync/SleepSync.h"
 #include "readingstats/time/ChipRepair.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/DeviceTime.h"
@@ -493,7 +494,9 @@ static uint16_t sleepDatedSessions = 0;
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
 // screen is up, so the reader's memory is free and nothing is drawn afterwards.
 static void syncBookOnSleep(const bool allowNetwork) {
+#if !CROSSMX_READING_STATS  // crossmx: reading-stats: the shared process also runs without an open book
   if (!syncEngine::sleepSyncPending()) return;
+#endif
   if (!allowNetwork) {
     LOG_INF("SLP", "Sync on sleep skipped: network not allowed");
     return;
@@ -505,15 +508,11 @@ static void syncBookOnSleep(const bool allowNetwork) {
     return;
   }
 #endif
-  if (!joinWifiForSleep(false)) return;
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Network time (up to 10 s), then date and append the held sessions, before TLS and the loan. The plugin
-  // events of the sessions just dated are delivered now, while Wi-Fi is up and without toasts: the drain of
-  // this sleep ran before their dating.
-  const dating::Result dated = dating::dateBeforeUpload().result;
-  sleepDatedSessions = dated.published;
-  if (dated.announced > 0) pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
-#endif
+  // The whole shared sync, also without an open book. Its loans leave the framebuffer white.
+  sleepDatedSessions = sleepSync::run(renderer, sleepJoinFailed, SLEEP_DRAIN_LIMITS).dated;
+#else
+  if (!joinWifiForSleep(false)) return;
   {
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
@@ -525,6 +524,7 @@ static void syncBookOnSleep(const bool allowNetwork) {
   GfxRenderer::FrameBufferLoan loan(renderer);
 #endif
   syncEngine::syncOnSleep();
+#endif
 }
 
 #if FREEINK_DEVICE_PICCO

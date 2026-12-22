@@ -48,11 +48,10 @@ class ManualSyncScope {
   static inline uint8_t depth = 0;
 };
 
-// The sync hook in syncExtensions, after readingSessionLog::upload once the extensions probe
-// offered them. Uploads the stats snapshots; inside a ManualSyncScope it then runs
-// StatsPull::refresh on the same sync, so a manual sync also downloads the stats. Sleep sync
-// and every other caller only upload. The refresh repeats the probe GET and finds nothing
-// left to upload. On the C3 the caller already holds the FrameBufferLoan that sync lives in.
+// Nothing calls it now: the statistics steps (StatsSteps.h) took its place in the sync at sleep. Uploads the stats
+// snapshots; inside a ManualSyncScope it then runs StatsPull::refresh on the same sync, which also downloads the stats.
+// The refresh repeats the probe GET and finds nothing left to upload. On the C3 the caller already holds the
+// FrameBufferLoan that sync lives in.
 inline void afterSessions(SyncRequest& sync) {
   StatsUploader::uploadAfterSessions(sync);
   if (!ManualSyncScope::active()) return;
