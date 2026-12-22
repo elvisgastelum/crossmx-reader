@@ -36,7 +36,7 @@ struct Pull {
 #endif
 };
 
-// Syncs clippings, then bookmarks, reading sessions and statistics when the server offers them. False only when Sync
+// Syncs clippings, then bookmarks and reading sessions when the server offers them. False only when Sync
 // Clippings is enabled and failed. pull() runs it first; C3 callers hold a FrameBufferLoan with rendering locked, as
 // for pull().
 bool syncExtensions(const std::string& bookPath, const std::string& documentHash);
@@ -91,7 +91,8 @@ bool prepareSleepSync();
 // Syncs the recorded book without asking anything: extensions first, then the
 // local position is uploaded unless the server is further ahead, which is left
 // for a manual sync. The caller has WiFi up; C3 callers also hold a
-// FrameBufferLoan with rendering locked, as for pull().
-void syncOnSleep();
+// FrameBufferLoan with rendering locked, as for pull(). False: it stopped before
+// the progress, or a progress request failed. A server that is further ahead is true.
+bool syncOnSleep();
 
 }  // namespace syncEngine

@@ -17,5 +17,11 @@ class HalPowerManager {
     if (millivolts != nullptr) *millivolts = 3800;
     return true;
   }
+  bool readBatteryPercentage(uint16_t& out) const {
+    ++fake_battery::reads;
+    if (!fake_battery::known) return false;
+    out = fake_battery::percent;
+    return true;
+  }
 };
 inline HalPowerManager powerManager;

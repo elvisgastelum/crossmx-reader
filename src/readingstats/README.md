@@ -347,13 +347,13 @@ one.
     chosen, the stats page or the cover instead of the picked image after "Set
     as sleep screen".
 11. **Sync upload** (test account). Read, then sleep with sync on. Expected on
-    the serial log: `[RSU] Stats upload after sessions: outcome=N` before
-    `[SYNC] Bookmarks and reading sessions done`. With no account: "Sync
-    extensions skipped". Sleep sync sends no stats GET. Then run a manual sync
+    the serial log: `[SYNC] Statistics up: outcome=N`, then with an EPUB open
+    `[SYNC] Bookmarks and reading sessions done`, then `[SYNC] Statistics down:
+    state=N`, and last `[SLP] Sync on sleep: clock=…`. Then run a manual sync
     in CrossPoint Sync after another device has read. Expected: it uploads,
     then also downloads the stats, so All Devices shows the new "Synced <date>"
     note and the other device's time without pressing Sync. Failure signs: a
-    hang on sleep sync or manual sync, the same history counted twice on the
+    hang on sleep sync or manual sync, a sleep sync much longer than 30 s, the same history counted twice on the
     server, stale All Devices figures after a manual sync. On the X4 with only
     an estimated date, the upload still sends today's figures for the
     estimated day; a reader who never synced sends anchor day 0 and no day
