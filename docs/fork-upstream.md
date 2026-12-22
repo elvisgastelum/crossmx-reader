@@ -172,15 +172,15 @@ more than the recorded string bytes plus the recorded code growth plus 512 bytes
   built with the same env name (`default` or `x4pro`); the upstream tree has no
   `platformio.fork.ini`, so its env is plain upstream.
 - **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 17,514 B gives
-  18,026 B before the code growth below.
+  `src/readingstats/hooks/i18n.md`. For example, 17,802 B gives
+  18,314 B before the code growth below.
   Keep that line a list item: the hook checker reads every table in
   `src/readingstats/hooks/*.md` as hook rows.
 - **Recorded code growth**: read from the `- Accepted code growth: **N B**` line
   in the same file; no line counts as 0. It is code that must ship with the flag
   off, such as the epic APC-1 sync and sleep code shared with `lib/`. For
-  example, 2,304 B and 17,514 B string bytes give a limit of
-  17,514 + 2,304 + 512 = 20,330 B.
+  example, 2,304 B and 17,802 B string bytes give a limit of
+  17,802 + 2,304 + 512 = 20,618 B.
 - **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,
   in bytes.
 

@@ -40,6 +40,18 @@ size_t append(char* out, const size_t size, size_t len, const char* text) {
   return len;
 }
 
+void appendPart(ListRow& row, const char* text) {
+  size_t len = strlen(row.detail);
+  if (len > 0) len = append(row.detail, sizeof(row.detail), len, ", ");
+  append(row.detail, sizeof(row.detail), len, text);
+}
+
+// Counts months, so equal keys are the same month of the same year. -1 for NO_DAY.
+int monthKey(const int32_t day) {
+  tm date{};
+  return calendarDate(day, date) ? date.tm_year * 12 + date.tm_mon : -1;
+}
+
 StatRow* nextRow(BookStatsRows& out, const char* label) {
   if (out.count >= kMaxStatRows) return nullptr;
   StatRow& row = out.rows[out.count++];
@@ -114,28 +126,55 @@ void copyTitle(char* out, const size_t size, const char* title) {
   memcpy(out + keep, kEllipsis, sizeof(kEllipsis));
 }
 
-void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool datesKnown, ListRow& out) {
+void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool datesKnown, ListRow& out,
+                 const bool showTime) {
   out.finishDay = book.finishDay;
   out.bookIndex = index;
   copyTitle(out.title, sizeof(out.title), book.title);
 
-  char duration[24];
-  DateFormat::formatDuration(duration, sizeof(duration), book.seconds);
   out.detail[0] = '\0';
-  size_t len = 0;
-  char date[kValueBytes];
-  if (datesKnown && formatDay(date, sizeof(date), book.finishDay)) {
-    len = append(out.detail, sizeof(out.detail), len, date);
-    len = append(out.detail, sizeof(out.detail), len, kSeparator);
+  char part[24];
+  tm date{};
+  if (datesKnown && calendarDate(book.finishDay, date) &&
+      DateFormat::formatShortDate(part, sizeof(part), static_cast<uint8_t>(date.tm_mon + 1),
+                                  static_cast<uint8_t>(date.tm_mday))) {
+    appendPart(out, part);
   }
-  len = append(out.detail, sizeof(out.detail), len, duration);
   const uint32_t days = datesKnown ? daysToFinish(book.firstDay, book.finishDay) : 0;
   if (days > 0) {
-    char dayText[24];
-    snprintf(dayText, sizeof(dayText), tr(STR_RS_DAYS), static_cast<unsigned>(days));
-    len = append(out.detail, sizeof(out.detail), len, kSeparator);
-    append(out.detail, sizeof(out.detail), len, dayText);
+    snprintf(part, sizeof(part), tr(STR_RS_DAYS), static_cast<unsigned>(days));
+    appendPart(out, part);
   }
+  if (showTime) {
+    DateFormat::formatDuration(part, sizeof(part), book.seconds);
+    appendPart(out, part);
+  }
+}
+
+size_t monthGroupSize(const ListRow* rows, const size_t count, const size_t index) {
+  if (index >= count) return 0;
+  const int key = monthKey(rows[index].finishDay);
+  if (index > 0 && monthKey(rows[index - 1].finishDay) == key) return 0;
+  size_t end = index + 1;
+  while (end < count && monthKey(rows[end].finishDay) == key) end++;
+  return end - index;
+}
+
+bool formatMonthHeading(char* out, const size_t size, const int32_t finishDay, const size_t books) {
+  if (size == 0) return false;
+  char month[kHeadingBytes];
+  tm date{};
+  if (!calendarDate(finishDay, date)) {
+    snprintf(month, sizeof(month), "%s", tr(STR_RS_NO_DATE));
+  } else if (!DateFormat::formatMonthYear(month, sizeof(month), static_cast<uint16_t>(date.tm_year + 1900),
+                                          static_cast<uint8_t>(date.tm_mon + 1))) {
+    out[0] = '\0';
+    return false;
+  }
+  // Spanish month names are lowercase inside a date; a heading starts with a capital.
+  if (month[0] >= 'a' && month[0] <= 'z') month[0] = static_cast<char>(month[0] - 'a' + 'A');
+  const int written = snprintf(out, size, "%s%s%u", month, kSeparator, static_cast<unsigned>(books));
+  return written >= 0 && static_cast<size_t>(written) < size;
 }
 
 bool formatSummary(char* out, const size_t size, const uint32_t finished, const uint32_t finishedThisYear,
