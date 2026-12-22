@@ -91,6 +91,31 @@ it runs from the activity loop, and calls the same function.
 
 Host tests: `test/reading_stats/wifi_join/`.
 
+## Shared sync process (SV2-3)
+
+`syncProcess::run()` (`src/readingstats/sync/SyncProcess.{h,cpp}`) runs one sync in a fixed order: clock,
+statistics up, book, statistics down. Nothing calls it yet; the paths on this page still run on their own.
+
+Limit and Wi-Fi pick of each trigger:
+
+- Sleep: 30 s, `SCAN_IF_SEVERAL`.
+- Wake splash: 20 s, `SCAN_ALWAYS`.
+- Silent wake: 28 s, `SCAN_ALWAYS`.
+- Manual: no limit, `LAST_THEN_OTHER`.
+
+Rules:
+
+- No step starts after the limit or after a stop. A running step gets the time left and the stop function, and must
+  end itself. Steps that were cut or not started are reported as unfinished, with the place where the next run can
+  carry on.
+- The process joins Wi-Fi at most once, dates the held sessions at most once (after the clock step, before anything is sent)
+  and turns off a radio it turned on. A step does none of these.
+- A step says what it needs. If the run cannot offer it, the step is skipped with a reason, which is not an error.
+  Wi-Fi is different: without a network the step fails.
+- The clock step runs in every run on a board without a clock chip, and on a chip board only while the time is not set.
+
+Host tests: `test/reading_stats/sync_process/`.
+
 ## Book sync at wake (APC-14)
 
 After the "Syncing device" page has set the clock (`SYNCED`) and dated the held sessions, it can

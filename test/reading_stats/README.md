@@ -23,6 +23,7 @@ developer machine, not on the device.
 - `credential_default/` runs the real credential store: Sync Behavior of a new install, an old file and a bad value.
 - `wake_sync/` tests the book sync of the "Syncing device" page at wake: phase order, the shared time limit and the
   checks before each phase.
+- `sync_process/` tests the shared sync process with fake steps and a fake clock: order, limits, stop, needs, one join.
 - `policy_off/` runs the clock flow with "Keep clock during sleep" off and compares it with `Baseline.inc`, the output
   of the same scenarios on commit 69c6f563 (from before the setting). `record_baseline.sh` made that file from that
   commit only. When the test fails, the code changed behavior: fix the code, not the file.
