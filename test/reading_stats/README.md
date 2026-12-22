@@ -26,6 +26,7 @@ developer machine, not on the device.
 - `wake_sync/` tests the book sync of the "Syncing device" page at wake, also as the book step of the shared process:
   phase order, the time limit, the checks before each phase, moves with Go back, questions and kept questions.
 - `sync_process/` tests the shared sync process with fake steps and a fake clock: order, limits, stop, needs, one join.
+- `clock_step/` tests the clock step in the real shared process: when each board asks for the time, its results, one join, the chip write, Automatic Sync off.
 - `policy_off/` runs the clock flow with "Keep clock during sleep" off and compares it with `Baseline.inc`, the output
   of the same scenarios on commit 69c6f563 (from before the setting). `record_baseline.sh` made that file from that
   commit only. When the test fails, the code changed behavior: fix the code, not the file.

@@ -31,6 +31,9 @@ struct Pull {
   // Smart sync only: the record stored under the other match method's id, for
   // the caller to compare once both positions can be mapped into the book.
   std::optional<KOReaderProgress> alternate;
+#if CROSSMX_READING_STATS        // crossmx: reading-stats
+  bool alternateFailed = false;  // no answer is known for the other match method; NOT_FOUND is one
+#endif
 };
 
 // Syncs clippings, then bookmarks, reading sessions and statistics when the server offers them. False only when Sync

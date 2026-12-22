@@ -16,7 +16,8 @@ class GfxRenderer;
 
 // The book sync: progress of one EPUB, then its reading data, with Wi-Fi up already and under one time limit. Loop
 // task only. It also continues from another device: see WakeDecision.h. The "Syncing device" page calls run(); the
-// shared sync process runs it as its book step.
+// shared sync process runs it as its book step. A wake with no screen splits the work: fetchStep() fetches, and
+// applyKept() decides later, without Wi-Fi or a time limit.
 namespace wakeSync {
 
 enum class Phase : uint8_t { PROGRESS, READING_DATA };
@@ -75,6 +76,27 @@ struct BookStep {
   Continuation continuation{};
 };
 syncProcess::Step bookStep(BookStep& step);
+
+// The book step for a wake with no screen: fetches the newest progress record of the book and keeps it in the
+// pending-position file for applyKept(). It uses no renderer or framebuffer, does not load the book, changes no page
+// and uploads nothing. A record that was handled before, or that is older than the handled or the kept one, is not
+// kept. Whether the record is further than the page here is only known in applyKept(). KOREADER_STORE must be loaded,
+// which a silent wake does not do by itself; without it the step is skipped as NO_ACCOUNT.
+struct FetchStep {
+  const std::string& bookPath;  // the last open book
+  bool kept = false;            // a record of this book waits in the file; false does not mean the file is empty
+};
+// `step` must outlive the process run.
+syncProcess::Step fetchStep(FetchStep& step);
+
+// Decides about the record in the pending-position file as run() does about the server's, without Wi-Fi: Smart Sync
+// moves (MOVED), Ask Every Time asks (ASK, or KEPT with canAsk off), and a record that is not further, was
+// handled before or belongs to a book finished here is removed. Call it before the reader reads the saved page, with
+// neither the render lock nor the framebuffer loan held, and draw the whole screen afterwards: the loan overwrites the
+// framebuffer. Quick when nothing is kept. False: the book or its saved page could not be read, or the result could not
+// be saved; the record stays for the next time. True does not prove that no record is left: an error of the
+// pending-position file itself is only logged.
+bool applyKept(GfxRenderer& renderer, const std::string& bookPath, bool canAsk, Continuation& continuation);
 
 // The two answers to ASK. Neither needs Wi-Fi, and the same server record is not asked about again.
 // Saves the server's page as the book's position, as a move does. False: it could not be saved, and the next sync asks
