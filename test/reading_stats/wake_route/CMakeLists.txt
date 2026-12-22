@@ -1,6 +1,6 @@
 # The real sleep and wake code, from the policy down to the pin calls. The source list is part of the test: it
-# links no settings, activity, session or plugin code, so a timer wake cannot reach any. The clock sync itself
-# (clockSyncRun::run) is a fake here: it has its own test. stubs/ comes before the stubs of the battery level test;
+# links no settings, activity, session or plugin code. The sync of a timer wake (silentWakeSync::run) and the Automatic
+# Sync setting are fakes here: they have their own tests. stubs/ comes before the stubs of the battery level test;
 # the saved networks are the fake store of wifi_join/, whose WiFi.h must not win over the battery level one.
 set(SDK ${REPO_ROOT}/freeink-sdk/libs/hardware)
 rs_add_test(WakeRouteTest
