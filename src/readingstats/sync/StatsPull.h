@@ -10,12 +10,10 @@
 
 class SyncRequest;
 
-// The stats refresh, and the SD cache of what it fetched from CrossPoint Sync. The All
-// Devices Sync button and a manual CrossPoint Sync (StatsNetSession::afterSessions under
-// a ManualSyncScope) run refresh(); the shared sync process runs its two halves as steps
-// (StatsSteps.h). StatsNetSession wraps refresh() with Wi-Fi and the
-// framebuffer loan; screens call that, then read the cache with the functions below,
-// which work offline.
+// The stats refresh, and the SD cache of what it fetched from CrossPoint Sync. The shared sync
+// process runs its two halves as steps (StatsSteps.h); only host tests call refresh() itself.
+// Screens start a sync with StatsNetSession::refresh, then read the cache with the functions
+// below, which work offline.
 //
 // refresh() order: the upstream extensions probe (StatsSyncClient::offered, with the doc
 // hash of the newest session-log line; when it does not offer them, one more GET of the same

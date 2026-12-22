@@ -7,11 +7,9 @@
 #include "Dating.h"
 #include "readingstats/time/NetworkTime.h"
 
-// What every upload path does before it uploads: get network time when held sessions need it, date
-// them, append them (dating::dateAndPublish), and only then let the caller upload. The upload paths are
-// the All Devices Sync button and the manual book sync; the sync at sleep dates in syncProcess::run(). Where
-// network time arrives with no upload (a Wi-Fi join from the Wi-Fi screen or a plugin), the main loop dates in the
-// background.
+// Dating outside the shared sync process, which gets the time and dates by itself (syncProcess::run). Where network
+// time arrives with no upload (a Wi-Fi join from the Wi-Fi screen or a plugin), the main loop dates in the background.
+// Only host tests call dateBeforeUpload().
 //
 // Both entries run on the main task and touch the SD card, so call them before TLS starts and before the
 // framebuffer loan, never inside syncEngine::pull.

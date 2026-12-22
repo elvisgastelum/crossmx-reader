@@ -9,6 +9,11 @@
 #include "ProgressMapper.h"
 #include "activities/Activity.h"
 #include "components/UiAppHost.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/sync/SyncProcess.h"
+
+class BackCancel;
+#endif
 
 /**
  * Activity for syncing reading progress with KOReader sync server.
@@ -79,6 +84,19 @@ class KOReaderSyncActivity final : public Activity, private UiAppHost {
   // Reuses the KOReader WiFi connect/drain/return flow without a server: flush
   // plugged-outbox events instead of syncing progress.
   bool pluginEventsOnly = false;
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Set while the shared sync process runs, with performSync() as its book step. The states it reaches are drawn, and
+  // the activity left, only after the run.
+  BackCancel* cancel = nullptr;
+  const char* runLine = nullptr;  // the line of another step; null: statusMessage
+  bool leaveAfterRun = false;     // the server's page was saved, or the run was cancelled
+
+  void runManualSync();
+  void renderRun();
+  static syncProcess::StepResult syncBook(void* context, const syncProcess::StepInput& input);
+  static void onSyncStep(void* context, syncProcess::StepId step, const syncProcess::Report& report);
+#endif
 
   void onWifiSelectionComplete(bool success);
   void performSync();

@@ -51,7 +51,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 3 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. Version 3 keeps the layout and counts a book as finished from 98%; the next upload sends the books this changed again, under the same `counter_id`. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:82`) | 5 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device). Until Sync, Finished Books and Book Stats show this device only. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:80`) | 5 | All Devices shows "Not synced yet" until Sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device). Until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. All Devices shows "Not uploaded yet". Nothing else is lost. |
@@ -223,9 +223,9 @@ are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
   per-book status handling, and a 404 does not count toward the two-failures
   stop. A server without the per-device route therefore gets up to 8 wasted
   requests on every refresh.
-- **Manual sync refreshes.** A manual CrossPoint Sync now runs the whole stats
-  refresh after its upload, so it repeats the extensions probe (one extra GET),
-  retries endpoints marked unsupported, and pays the cost above.
+- **Manual sync refreshes.** Sync Progress in a book also uploads and downloads
+  the stats, before and after the book. It retries endpoints marked unsupported
+  and pays the cost above. Its compare screen appears after the download.
 - **Book Stats chart.** A book read over at most 14 calendar days gets Minutes
   per Day, a longer one Minutes per Week. Both keep, per day or week, the larger
   of the local and the cached account minutes, not their sum: the account's days
@@ -349,10 +349,20 @@ one.
 11. **Sync upload** (test account). Read, then sleep with sync on. Expected on
     the serial log: `[SYNC] Statistics up: outcome=N`, then with an EPUB open
     `[SYNC] Bookmarks and reading sessions done`, then `[SYNC] Statistics down:
-    state=N`, and last `[SLP] Sync on sleep: clock=…`. Then run a manual sync
-    in CrossPoint Sync after another device has read. Expected: it uploads,
-    then also downloads the stats, so All Devices shows the new "Synced <date>"
-    note and the other device's time without pressing Sync. Failure signs: a
+    state=N`, and last `[SLP] Sync on sleep: clock=…`. Then run Sync Progress
+    from the book menu after another device has read. Expected: the lines
+    "Getting network time..." (always on the X4), "Syncing…", the book's own
+    line and "Syncing…" again, then the result or the compare screen, and
+    `[SYNC] Manual sync: outcome=0 …` on the serial log. All Devices shows the
+    new "Synced <date>" note and the other device's time without pressing Sync.
+    With Smart Sync and the server ahead, the book opens at the server's page
+    instead. Repeat it and hold Back during each line: the book opens within
+    about 5 s (longer on a bad network) and stays open, at the same page unless
+    the last line showed after a Smart Sync move. The next sync sends the rest.
+    Do the same with Sync on All Devices: Back ends the sync and the screen
+    stays. Failure signs: Back ignored, Back also leaving the book or All
+    Devices, a page move that starts after Back, a radio error on the compare screen's
+    upload, a
     hang on sleep sync or manual sync, a sleep sync much longer than 30 s, the same history counted twice on the
     server, stale All Devices figures after a manual sync. On the X4 with only
     an estimated date, the upload still sends today's figures for the

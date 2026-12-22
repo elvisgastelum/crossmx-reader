@@ -51,11 +51,6 @@ StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client, int3
 // Same, with today from the time state (trusted or estimated; NO_DAY while never synced).
 StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client);
 
-// For StatsNetSession::afterSessions, which nothing calls now (see there). Uses Mode::SLEEP: an
-// endpoint marked unsupported is skipped without building its snapshot, and
-// stays skipped until a caller of upload() with Mode::REFRESH clears the mark.
-void uploadAfterSessions(SyncRequest& sync);
-
 }  // namespace StatsUploader
 
 #endif
