@@ -583,6 +583,27 @@ TEST_F(ManualSyncTest, ACancelledRefreshShowsTheSavedState) {
   EXPECT_EQ(fakehttp::requests.size(), 1u);
 }
 
+// The hub shows this time as "Synced 14:18".
+TEST_F(ManualSyncTest, ARefreshCancelledAfterItsFirstAnswerKeepsTheTimeOfTheLastWholeOne) {
+  queueSession();
+  ASSERT_EQ(refresh(), StatsPull::State::OK);
+  StatsPull::Info before;
+  ASSERT_TRUE(StatsPull::loadInfo(before));
+  ASSERT_NE(before.syncedAt, 0u);
+  forget();
+  fake::rawTime += 3600;  // no new network time in this run
+  fake::now = fake::rawTime;
+  slow = {"GET /api/v1/stats/overview", 4000, 200};
+
+  EXPECT_EQ(refresh(), StatsPull::State::OK);
+
+  EXPECT_EQ(trace().back(), "GET /api/v1/stats/overview");
+  StatsPull::Info after;
+  ASSERT_TRUE(StatsPull::loadInfo(after));
+  EXPECT_GT(after.summaryAt, before.summaryAt) << "what was fetched is kept";
+  EXPECT_EQ(after.syncedAt, before.syncedAt);
+}
+
 TEST_F(ManualSyncTest, RefreshReportsARejectedSignIn) {
   queueSession();
   unauthorized = true;

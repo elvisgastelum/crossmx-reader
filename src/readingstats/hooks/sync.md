@@ -125,18 +125,20 @@ Rules:
 Host tests: `test/reading_stats/sleep_sync/`, and the book step in `test/reading_stats/sync/`.
 
 **Manual sync (SV2-17).** `manualSync::run()` (`src/readingstats/sync/ManualSync.{h,cpp}`) has two callers:
-Sync Progress in the book (`KOReaderSyncActivity`) and the Sync action of All Devices (`StatsNetSession::refresh`, without
-a book). Sync clock now in the settings only sets the clock and does not use it.
+Sync Progress in the book (`KOReaderSyncActivity`) and `StatsNetSession::refresh`, without a book: the sync icon of the
+statistics hub (SV2-25) and the Sync action of All Devices, which nothing opens. Sync clock now in the settings only sets the clock and does not use it.
 
 - No overall limit. Each request gets at most 5 s, also those of the book step.
 - Back, or Home, cancels (`BackCancel.h`): the request under way is aborted and no other is sent. A DNS lookup, a TCP
   connect or a blocked upload ends first. What the server acknowledged stays acknowledged; the rest stays queued for the
   next sync of any trigger. A cancelled Sync Progress returns to the book, also after Home.
+- A cancelled download keeps the time of the last successful sync (`StatsPull::Info::syncedAt`). A cancel during the
+  title lookup after it keeps the new time: the statistics are complete then.
 - Back is not read while the server's position is mapped to a page (hold it then) or while plugin events go out.
 - No account: `Outcome::NO_ACCOUNT`, without Wi-Fi. The screen then points to the sync settings. The Automatic Sync
   setting is not asked.
 - Sync Progress joins on the Wi-Fi screen before the run, so the run uses that connection and leaves it up for the
-  upload the user may still choose. All Devices lets the run join, and the radio is off afterwards. If the connection
+  upload the user may still choose. The hub lets the run join, and the radio is off afterwards. If the connection
   drops before the first request, the run joins again and turns the radio off at its end: Upload Local then shows a
   network error, and the user starts Sync Progress again.
 - The book step is `KOReaderSyncActivity::performSync()`: pull, compare, and with Smart Sync the upload or the move.

@@ -31,6 +31,8 @@ struct HubData {
   StatsPull::State sync = StatsPull::State::OK;
   FinishedTotals finished;
   const char* yesterdayTitle = nullptr;  // the first book read yesterday; "" without a title, nullptr when none
+  uint32_t syncedAt = 0;                 // the last successful sync; 0 when none
+  bool twelveHour = false;
 };
 
 // The hub's figures and texts, about 0.8 KB: allocate it. Pointers are tr() texts.
@@ -50,7 +52,8 @@ struct HubFigures {
   char allTime[96];
   char timeline[statsParsers::BOOK_TITLE_SIZE + 32];  // row subtitles; empty when there is nothing to say
   char finished[96];
-  const char* rhythm;  // nullptr while no session has a date
+  const char* rhythm;   // nullptr while no session has a date
+  char syncedTime[12];  // local time of the last successful sync, "14:18" or "2:18 PM"; "" when none
 };
 
 void fillHubFigures(HubFigures& out, const HubData& data);

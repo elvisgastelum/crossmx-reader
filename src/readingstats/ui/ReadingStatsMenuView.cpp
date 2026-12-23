@@ -72,6 +72,18 @@ const char* syncNote(const StatsPull::State state) {
   }
 }
 
+void formatLocalTime(char* out, const size_t size, const uint32_t at, const bool twelveHour) {
+  const int64_t local = int64_t{at} + int64_t{StatsMath::utcOffsetMinutesAt(at)} * 60;
+  const unsigned minuteOfDay = static_cast<unsigned>(((local % 86400) + 86400) % 86400 / 60);
+  const unsigned hour = minuteOfDay / 60;
+  const unsigned minute = minuteOfDay % 60;
+  if (twelveHour) {
+    snprintf(out, size, "%u:%02u %s", hour % 12 == 0 ? 12u : hour % 12, minute, hour >= 12 ? "PM" : "AM");
+  } else {
+    snprintf(out, size, "%02u:%02u", hour, minute);
+  }
+}
+
 // The first letters of a month name: a whole name can be wider than its columns.
 void shortMonth(char* out, const size_t size, const int month) {
   const char* name = I18N.get(kMonths[month - 1]);
@@ -217,6 +229,8 @@ void fillHubFigures(HubFigures& out, const HubData& data) {
     out.message = view.hasDays ? nullptr : tr(STR_RS_CLOCK_NOT_SET);
   }
   out.syncNote = syncNote(data.sync);
+  out.syncedTime[0] = '\0';
+  if (data.syncedAt != 0) formatLocalTime(out.syncedTime, sizeof(out.syncedTime), data.syncedAt, data.twelveHour);
 
   // The books go to the all-time line and the year to the row; without a year both show the books.
   const int year = finished::yearOfDay(data.now.day);
