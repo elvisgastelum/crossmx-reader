@@ -18,6 +18,7 @@
 #include "StatsCache.h"
 #include "StatsParsers.h"
 #include "StatsPull.h"
+#include "StatsRefresh.h"
 #include "StatsSyncClient.h"
 #include "StatsUploader.h"
 #include "UploadState.h"
@@ -166,7 +167,7 @@ void replyThroughDevices(const std::vector<std::string>& ids, const bool firstRe
 
 State runRefresh() {
   SyncRequest sync;
-  return StatsPull::refresh(sync);
+  return refreshStats(sync);
 }
 
 // A first refresh that fills every section.
@@ -394,10 +395,10 @@ TEST_F(StatsPullTest, FailedRefreshKeepsTheCache) {
   const std::string sectionsBefore = fake::contents(StatsPull::PATH);
 
   fake::now += 60;
-  fakehttp::reply(-1);  // probe: no connection
-  fakehttp::reply(-1);  // its diagnosis: still none
+  // The up step and then the down step each ask the probe and its diagnosis: no connection.
+  for (int i = 0; i < 4; ++i) fakehttp::reply(-1);
   EXPECT_EQ(runRefresh(), State::FAILED);
-  EXPECT_EQ(fakehttp::requests.size(), 2u);
+  EXPECT_EQ(fakehttp::requests.size(), 4u);
   StatsPull::Info info;
   ASSERT_TRUE(StatsPull::loadInfo(info));
   EXPECT_EQ(info.state, State::FAILED);
@@ -484,14 +485,15 @@ TEST_F(StatsPullTest, ProbeFailureStates) {
   EXPECT_EQ(info.syncedAt, 0u);
 }
 
-TEST_F(StatsPullTest, SignInFailureDuringUploadStopsBeforeGets) {
+TEST_F(StatsPullTest, SignInFailureDuringUploadStopsAtTheFirstGet) {
   writeLog();
   replyProbe();
   fakehttp::reply(401, fixture("auth/unauthorized.json"));  // sessions
   fakehttp::reply(401, fixture("auth/unauthorized.json"));  // counters/global
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));  // summary
   EXPECT_EQ(runRefresh(), State::SIGN_IN_FAILED);
-  EXPECT_EQ(fakehttp::requests.size(), 3u);
-  for (const auto& r : fakehttp::requests) EXPECT_EQ(r.url.find("/api/v1/stats/summary"), std::string::npos);
+  ASSERT_EQ(fakehttp::requests.size(), 4u);
+  EXPECT_NE(fakehttp::requests.back().url.find("/api/v1/stats/summary"), std::string::npos);
   EXPECT_EQ(StatsPull::state(), State::SIGN_IN_FAILED);
 }
 
@@ -940,7 +942,7 @@ TEST_F(StatsPullTest, CacheHoldsTheOtherDevicesSnapshot) {
   EXPECT_EQ(at, 0u);
 }
 
-TEST_F(StatsPullTest, ThisDeviceIsNeverFetched) {
+TEST_F(StatsPullTest, OwnDeviceIsNeverFetched) {
   writeLog();
   // The host's device id is A0A1A2A3A4A5; the server may spell it in either case.
   bool first = true;

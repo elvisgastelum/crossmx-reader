@@ -27,22 +27,17 @@
 //   overview, which holds this device's days too, is safe to join. The overview's reading days and
 //   longest streak are kept as floors: other devices send only DEVICE_DAYS of days.
 //
-// Scope is ALL_DEVICES when the summary is cached (it lists the devices) and its device list was
-// not cut (devicesTotal, StatsPull::Info::devicesSkipped): a cut list would leave a device out
-// under "All Devices". Otherwise the view is this device's local data and the scope says so.
+// Other devices are added only when the summary is cached (it lists the devices) and its device list
+// was not cut (devicesTotal, StatsPull::Info::devicesSkipped): a cut list would leave a device out of
+// the sums. Otherwise the view is this device's local data.
 // A listed device without a record adds nothing: the summary also lists readers that only upload
 // sessions (docs/API.md), which have no snapshot. A device whose first fetch failed is missing
 // the same way until the next Sync.
 namespace StatsSource {
 
-enum class Scope : uint8_t { THIS_DEVICE, ALL_DEVICES };
-
-// tr() text of the scope line each screen shows.
-const char* scopeText(Scope scope);
-
 // The other-device rule of build(), shared with StatsMerge.
-// True when the cached summary's device list is whole (devicesTotal, devicesSkipped): only then can
-// a view be ALL_DEVICES.
+// True when the cached summary's device list is whole (devicesTotal, devicesSkipped): only then
+// are other devices added.
 bool wholeDeviceList(const statsParsers::Summary& summary, uint8_t devicesSkipped);
 // The summary slot (0 .. MAX_DEVICES - 1) of an other-device record's id, or -1 when the record is
 // never added: an empty id, ownId or the shared session id (either case), or an id the summary
@@ -51,7 +46,6 @@ int countedSlot(const statsParsers::Summary& summary, const char* id, const char
 
 // About 0.5 KB: allocate it.
 struct View {
-  Scope scope = Scope::THIS_DEVICE;
   uint8_t otherDevices = 0;  // other devices added to the sums
   uint32_t sessions = 0;     // undated local sessions included, as in StatsCache totals
   uint64_t seconds = 0;
@@ -74,7 +68,7 @@ using DeviceReader = bool (*)(size_t index, statsParsers::DeviceStats& out);
 
 // What the server cache holds.
 struct Server {
-  const statsParsers::Summary* summary = nullptr;    // nullptr: not cached (scope THIS_DEVICE)
+  const statsParsers::Summary* summary = nullptr;    // nullptr: not cached (local data only)
   const statsParsers::Overview* overview = nullptr;  // nullptr: not cached
   uint8_t devicesSkipped = 0;                        // StatsPull::Info::devicesSkipped
   size_t deviceCount = 0;                            // records readDevice can read
@@ -89,7 +83,7 @@ void build(const StatsCache::Summary& local, int32_t today, const Server& server
 
 // build() from the SD cache: StatsPull's info, summary, overview and device records, with
 // statsDeviceId as ownId. local: a loaded StatsCache::Summary. When memory is short or nothing
-// is cached, out is this device's data (THIS_DEVICE). Heap: the summary, overview and one
+// is cached, out is this device's data. Heap: the summary, overview and one
 // device record, about 1.3 KB, freed on return.
 void load(const StatsCache::Summary& local, int32_t today, View& out);
 

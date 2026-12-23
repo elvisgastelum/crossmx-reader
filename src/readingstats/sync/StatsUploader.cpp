@@ -421,7 +421,7 @@ Outcome uploadBooks(SyncRequest& sync, StatsSyncClient& client, Context& ctx) {
 
 uint8_t markBit(const Endpoint endpoint) { return static_cast<uint8_t>(1u << static_cast<uint8_t>(endpoint)); }
 
-// Keeps the result of an upload run for the All Devices screen, for this sync account. The
+// Keeps the result of an upload run for this sync account. No screen reads it. The
 // clock time is 0 when the clock is not set.
 void recordResult(const UploadState::Result result, const std::string& account) {
   const int64_t now = readingSessionLog::clockNow();

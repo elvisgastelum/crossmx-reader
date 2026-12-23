@@ -28,19 +28,16 @@
 // least this device's figure and at most the account's; the rows' days (DEVICE_DAYS) are not read here.
 //
 // A screen merges only when everything it needs is cached; otherwise it shows the local data
-// unchanged and its scope is this device. It needs the whole activity (the parser keeps
-// MAX_ACTIVITY_BOOKS (32) books, so an account with more books on the server stays this device
-// only on these two screens), the summary with a whole device list (StatsSource::wholeDeviceList)
-// and every counted device's rows uncut: a cut list would leave out books or time under "All
-// Devices". A listed device without rows adds nothing, as in StatsSource. Finished means
+// unchanged. It needs the whole activity (the parser keeps
+// MAX_ACTIVITY_BOOKS (32) books, so an account with more books on the server shows local
+// data only on these two screens), the summary with a whole device list (StatsSource::wholeDeviceList)
+// and every counted device's rows uncut: a cut list would leave out books or time.
+// A listed device without rows adds nothing, as in StatsSource. Finished means
 // StatsMath::isFinished on either side: the local finish, or the activity's progress or finished_at.
 // The server's finish date wins over the local one. The server's own finished counts
 // (books_finished, completed) are never used. The local title wins; the rows' title serves
 // a book without one, then the title ProgressTitles found in the server's progress list.
 namespace StatsMerge {
-
-using Scope = StatsSource::Scope;
-using StatsSource::scopeText;
 
 // ---- Finished Books and Book Stats ----
 
@@ -86,7 +83,7 @@ struct OtherDevices {
 bool addActivity(ServerBooks& out, const statsParsers::Activity& activity);
 // Adds every counted device's rows to the entry of their document (either case); rows of a book out
 // does not hold are skipped. Call it after addActivity. False when the summary is missing or its
-// device list is cut, or a counted device's rows are cut: the screen then stays THIS_DEVICE.
+// device list is cut, or a counted device's rows are cut: the screen then shows local data only.
 bool addOtherDevices(ServerBooks& out, const OtherDevices& devices);
 // The same for one book's entry: adds the rows whose document matches out.document. The same
 // false cases.
@@ -95,7 +92,7 @@ bool addOtherDevices(const OtherDevices& devices, ServerBook& out);
 ServerBook* find(ServerBooks& books, const char* document);
 
 // Reads the cached activity and other devices into out. False, with out empty, in the cases
-// above, when nothing is cached, or when memory is short: the screen then stays THIS_DEVICE.
+// above, when nothing is cached, or when memory is short: the screen then shows local data only.
 // Heap: the 3 KB Activity, freed; then the 0.75 KB Summary and one 5.8 KB DeviceBooks, freed on
 // return.
 bool loadServerBooks(ServerBooks& out);
@@ -147,6 +144,13 @@ constexpr uint32_t SERVER_ROW = 0x80000000u;
 // server: nullptr for this device only; its matched marks are set. False when the book cache cannot be read.
 using FinishedVisitor = void (*)(const MergedBook& book, uint32_t index, void* context);
 bool forEachFinished(ServerBooks* server, FinishedVisitor visit, void* context);
+
+// How many books forEachFinished visits, with the cached server books when they load: the count of the
+// hub and the Statistics sleep page, and the length of the Finished Books list. year: calendar year of
+// today for thisYear, 0 when unknown. known is false when the book cache cannot be read. Heap:
+// ServerBooks (about 6.5 KB) and what loadServerBooks needs, freed on return; without it the count is
+// this device's alone.
+readingstats::FinishedTotals countFinished(int year);
 
 // makeListRow for a merged book; without known time the detail leaves the time out.
 void makeListRow(const MergedBook& book, uint32_t index, bool datesKnown, readingstats::finished::ListRow& out);

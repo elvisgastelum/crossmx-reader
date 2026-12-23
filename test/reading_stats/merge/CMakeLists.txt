@@ -1,5 +1,5 @@
 # StatsMerge: local stats merged with the server data cache for Finished Books and Book Stats;
-# StatsSource.cpp holds the scope texts. StatsPull and its dependencies link for loadServerBooks; the same stubs as the
+# StatsPull and its dependencies link for loadServerBooks; the same stubs as the
 # pull test (../upload/stubs, ../cache/stubs, harness/http, plus trustedtime_sync/stubs for the time state
 # StatsUploader reads). rs_i18n gives the row texts.
 rs_add_test(ReadingStatsMergeTest

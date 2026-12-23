@@ -63,7 +63,6 @@ class HubViewTest : public ::testing::Test {
   // Figures of the approved design: 42 min today, 38 min on average, 4 days, 218 h, 47 books, 31 this year.
   void SetUp() override {
     I18N.setLanguage(Language::EN);
-    view.scope = StatsSource::Scope::ALL_DEVICES;
     view.sessions = 300;
     view.seconds = 218 * 3600 + 5 * 60;
     view.hasDays = true;

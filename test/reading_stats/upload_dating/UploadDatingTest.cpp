@@ -14,6 +14,7 @@
 #include "SessionLogReader.h"
 #include "UploadDating.h"
 #include "readingstats/held/HeldSessions.h"
+#include "readingstats/time/NetworkTime.h"
 #include "readingstats/time/TimeSource.h"
 
 using heldSessions::Held;
@@ -24,10 +25,6 @@ constexpr int64_t FLOOR = 1760000000;
 constexpr int64_t TRUE0 = 1780000000;
 constexpr int64_t DELTA = TRUE0 - FLOOR;
 constexpr int64_t MANUAL = 1775000000;  // the time a user sets by hand
-
-std::vector<dating::Notice> notices;
-
-void onNotice(void*, const dating::Notice notice) { notices.push_back(notice); }
 
 size_t loggedCount() {
   SessionLogReader reader;
@@ -111,7 +108,6 @@ class UploadDatingTest : public ::testing::Test {
     manualClock::detail::reset();
     span = timeSource::snapshot().span;
     dating::detail::resetBackground();
-    notices.clear();
     stepArmed = false;
     fake_arduino::ticks = 100000;
     fake_arduino::onDelay = sntpTask;
@@ -129,34 +125,6 @@ class UploadDatingTest : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(UploadDatingTest, NothingHeldNeitherWaitsNorTouchesSntp) {
-  const unsigned long before = fake_arduino::ticks;
-  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::NOTHING_HELD);
-  EXPECT_FALSE(up.waited);
-  EXPECT_EQ(fake_arduino::ticks, before);
-  EXPECT_EQ(fake_sntp::restarts, 0);
-  EXPECT_TRUE(notices.empty());
-}
-
-TEST_F(UploadDatingTest, AStepThatArrivesInTimeDatesAndAppendsBeforeItReturns) {
-  hold(FLOOR + 100, span);
-  hold(FLOOR + 300, span);
-  stepIn(2000);
-
-  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
-  EXPECT_TRUE(up.waited);
-  EXPECT_EQ(up.result.published, 2u);
-  EXPECT_EQ(fake_sntp::restarts, 1);  // SNTP was restarted before the wait
-  EXPECT_EQ(notices, (std::vector<dating::Notice>{dating::Notice::GETTING_TIME, dating::Notice::READY}));
-  // What the upload reads is already there: the log holds both sessions, none left held.
-  EXPECT_EQ(loggedCount(), 2u);
-  EXPECT_EQ(heldSessions::count(), 0u);
-  uint16_t pages = 0;
-  EXPECT_TRUE(PageSidecar::find(FLOOR + 100 + DELTA, pages));
-}
-
 // ClockSyncActivity "Sync clock now" without a chip: wait for the step, then date and announce.
 TEST_F(UploadDatingTest, TheClockSyncPathWaitsForTheStepThenDatesAndAnnounces) {
   announcedEvents = 0;
@@ -172,10 +140,12 @@ TEST_F(UploadDatingTest, TheClockSyncPathWaitsForTheStepThenDatesAndAnnounces) {
   EXPECT_EQ(announcedEvents, 2u);
   EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + DELTA, FLOOR + 300 + DELTA}));
   EXPECT_EQ(heldSessions::count(), 0u);
+  uint16_t pages = 0;
+  EXPECT_TRUE(PageSidecar::find(FLOOR + 100 + DELTA, pages));
   dating::setPublished(nullptr);
 }
 
-TEST_F(UploadDatingTest, AManualSetIsCheckedOnTheUploadPathBeforeItsSessionsAreLogged) {
+TEST_F(UploadDatingTest, AManualSetIsCheckedBeforeItsSessionsAreLogged) {
   hold(FLOOR + 100, span);
   hold(FLOOR + 300, span);
   fake::rawTime = FLOOR + 1000;
@@ -183,8 +153,8 @@ TEST_F(UploadDatingTest, AManualSetIsCheckedOnTheUploadPathBeforeItsSessionsAreL
   const int64_t offset = MANUAL - (FLOOR + 1000);
 
   // No network time yet: the check is pending, so nothing is logged.
-  auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::TIMED_OUT);
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_TRUE(dating::dateAndPublish().waiting);
   EXPECT_EQ(loggedCount(), 0u);
   EXPECT_EQ(heldSessions::count(), 2u);
 
@@ -192,8 +162,8 @@ TEST_F(UploadDatingTest, AManualSetIsCheckedOnTheUploadPathBeforeItsSessionsAreL
   manualStepAt = fake_arduino::ticks;
   fake_arduino::onDelay = manualSntpTask;
   manualStepOffset = offset + 300;
-  up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
+  EXPECT_NE(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_TRUE(dating::dateAndPublish().ok);
   EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{FLOOR + 100 + offset, FLOOR + 300 + offset}));
   EXPECT_EQ(heldSessions::count(), 0u);
 
@@ -201,43 +171,6 @@ TEST_F(UploadDatingTest, AManualSetIsCheckedOnTheUploadPathBeforeItsSessionsAreL
   ASSERT_TRUE(manualClock::lastCheck(last));
   EXPECT_EQ(last.outcome, manualClock::Outcome::ACCEPTED);
   EXPECT_EQ(last.diff, 300);
-}
-
-TEST_F(UploadDatingTest, NoNetworkTimeLeavesTheSessionsHeldAndOutOfTheLog) {
-  hold(FLOOR + 100, span);
-  const unsigned long began = fake_arduino::ticks;
-
-  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::TIMED_OUT);
-  EXPECT_TRUE(up.result.waiting);
-  EXPECT_EQ(up.result.held, 1u);
-  EXPECT_GE(fake_arduino::ticks, began + networkTime::WAIT_MS);
-  EXPECT_EQ(notices, (std::vector<dating::Notice>{dating::Notice::GETTING_TIME, dating::Notice::TIMED_OUT}));
-  EXPECT_EQ(loggedCount(), 0u);  // an upload now has none of them to send
-  EXPECT_EQ(heldSessions::count(), 1u);
-}
-
-TEST_F(UploadDatingTest, ATrustedPowerOnDatesAtOnceWithoutWaitOrRestart) {
-  hold(FLOOR + 100, span);
-  timeSource::recordStep(FLOOR + 500, TRUE0 + 500);
-  const unsigned long before = fake_arduino::ticks;
-
-  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
-  EXPECT_FALSE(up.waited);
-  EXPECT_EQ(fake_arduino::ticks, before);
-  EXPECT_EQ(fake_sntp::restarts, 0);
-  EXPECT_EQ(fake::startSyncCalls, 0);
-  EXPECT_TRUE(notices.empty());
-  EXPECT_EQ(loggedCount(), 1u);
-}
-
-TEST_F(UploadDatingTest, TheSleepPathPassesNoNoticeAndStillWaits) {
-  hold(FLOOR + 100, span);
-  stepIn(1000);
-  const auto up = dating::dateBeforeUpload();
-  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
-  EXPECT_EQ(loggedCount(), 1u);
 }
 
 TEST_F(UploadDatingTest, TheBackgroundPassDoesNothingWithoutAStep) {
@@ -338,13 +271,6 @@ TEST_F(UploadDatingTest, ARequestMadeDuringAFailedPassStaysUntilAPassSucceeds) {
   EXPECT_EQ(heldSessions::count(), 1u);
 }
 
-TEST_F(UploadDatingTest, TheTimedOutNoticeIsNotFollowedByReady) {
-  hold(FLOOR + 100, span);
-  dating::dateBeforeUpload(onNotice, nullptr);
-  ASSERT_EQ(notices.size(), 2u);
-  EXPECT_EQ(notices.back(), dating::Notice::TIMED_OUT);
-}
-
 TEST_F(UploadDatingTest, ABackgroundPassDatesOneBatchAndCarriesOnWithoutBackoff) {
   const size_t total = 2 * heldSessions::MAX_BATCH + 5;
   for (size_t i = 0; i < total; ++i) hold(FLOOR + 100 + static_cast<int64_t>(i) * 100, span);
@@ -380,7 +306,7 @@ TEST_F(UploadDatingTest, TheSyncPathsStillDateTheWholeBacklogInOneCall) {
   const size_t total = 3 * heldSessions::MAX_BATCH + 1;
   for (size_t i = 0; i < total; ++i) hold(FLOOR + 100 + static_cast<int64_t>(i) * 100, span);
   timeSource::recordStep(FLOOR + 50, TRUE0 + 50);
-  EXPECT_EQ(dating::dateBeforeUpload().result.published, total);
+  EXPECT_EQ(dating::dateAndPublish().published, total);
   EXPECT_EQ(heldSessions::count(), 0u);
 }
 
@@ -446,12 +372,10 @@ TEST_F(PolicyOnUploadDatingTest, AStaleSyncWaitsForANewStepAndDatesWithTheShared
   // The step lands 2 s into the wait: the clock was 35 min slow after 7 h, 300 s for each hour.
   armStep(2000, SYNC + 7 * H, SYNC + 7 * H + 2100);
 
-  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
-  EXPECT_TRUE(up.waited);
+  EXPECT_TRUE(networkTime::needed());
+  EXPECT_NE(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
   EXPECT_EQ(fake_sntp::restarts, 1);
-  EXPECT_EQ(notices, (std::vector<dating::Notice>{dating::Notice::GETTING_TIME, dating::Notice::READY}));
-  EXPECT_EQ(up.result.published, 1u);
+  EXPECT_EQ(dating::dateAndPublish().published, 1u);
   EXPECT_EQ(loggedStarts(), (std::vector<int64_t>{SYNC + H + 300}));
   EXPECT_EQ(heldSessions::count(), 0u);
 }
@@ -460,28 +384,19 @@ TEST_F(PolicyOnUploadDatingTest, AStaleSyncWithNoStepInTimeLeavesTheSessionHeldA
   syncedThenWait(7 * H);
   hold(SYNC + H, span, 1);
 
-  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::TIMED_OUT);
-  EXPECT_TRUE(up.result.waiting);
-  EXPECT_EQ(up.result.held, 1u);
-  EXPECT_EQ(notices, (std::vector<dating::Notice>{dating::Notice::GETTING_TIME, dating::Notice::TIMED_OUT}));
+  EXPECT_TRUE(networkTime::needed());
+  EXPECT_EQ(networkTime::waitForNewStep(), networkTime::Wait::TIMED_OUT);
+  EXPECT_EQ(dating::dateAndPublish().published, 0u);
   EXPECT_EQ(loggedCount(), 0u);
   EXPECT_EQ(heldSessions::count(), 1u);
 }
 
-TEST_F(PolicyOnUploadDatingTest, AFreshSyncDoesNotWaitAndTheSessionAfterItStaysHeld) {
+TEST_F(PolicyOnUploadDatingTest, AFreshSyncNeedsNoWaitAndTheSessionAfterItStaysHeld) {
   syncedThenWait(5 * H);
   hold(SYNC + H, span, 1);
-  const unsigned long before = fake_arduino::ticks;
 
-  const auto up = dating::dateBeforeUpload(onNotice, nullptr);
-  EXPECT_EQ(up.prepared, dating::Prepared::DATED);
-  EXPECT_FALSE(up.waited);
-  EXPECT_EQ(fake_arduino::ticks, before);
-  EXPECT_EQ(fake_sntp::restarts, 0);
-  EXPECT_EQ(fake::startSyncCalls, 0);
-  EXPECT_TRUE(notices.empty());
-  EXPECT_EQ(up.result.published, 0u);  // no sync after it yet
+  EXPECT_FALSE(networkTime::needed());
+  EXPECT_EQ(dating::dateAndPublish().published, 0u);  // no sync after it yet
   EXPECT_EQ(heldSessions::count(), 1u);
 }
 

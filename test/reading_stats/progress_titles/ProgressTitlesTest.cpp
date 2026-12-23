@@ -19,6 +19,7 @@
 #include "SessionLogReader.h"
 #include "StatsMerge.h"
 #include "StatsPull.h"
+#include "StatsRefresh.h"
 #include "TimelineStore.h"
 #include "UploadState.h"
 #include "sync/SyncRequest.h"
@@ -120,7 +121,7 @@ class ProgressTitlesTest : public ::testing::Test {
     };
     {
       SyncRequest sync;
-      ASSERT_EQ(StatsPull::refresh(sync), StatsPull::State::OK);
+      ASSERT_EQ(refreshStats(sync), StatsPull::State::OK);
     }
     fakehttp::reset();
   }
@@ -160,7 +161,35 @@ TEST_F(ProgressTitlesTest, NothingIsSentWhenEveryFinishedBookHasATitle) {
   EXPECT_EQ(lookUp({}), Urls{});
 }
 
-TEST_F(ProgressTitlesTest, NothingIsSentWithoutACacheOrWhenTheScreensShowThisDeviceOnly) {
+// StatsMerge::countFinished, on the same cache: the hub and the Statistics sleep page show this count.
+TEST_F(ProgressTitlesTest, TheFinishedCountTakesEachBookOfTheAccountOnce) {
+  append(docId(1), "Finished here", 9900);
+  append(docId(2), "Open here", 5000);
+  ASSERT_NE(StatsCache::update(), StatsCache::UpdateResult::FAILED);
+  const auto local = StatsMerge::countFinished(0);
+  EXPECT_TRUE(local.known);
+  EXPECT_EQ(local.total, 1u);  // nothing cached: this reader's books
+
+  // Finished on both sides, only on another reader (open here), only there; the last one is open everywhere.
+  pull({docId(1), docId(2), docId(3), docId(4)}, 3);
+  const auto account = StatsMerge::countFinished(2026);
+  EXPECT_TRUE(account.known);
+  EXPECT_EQ(account.total, 3u);
+  EXPECT_EQ(account.thisYear, 3u);
+  EXPECT_EQ(StatsMerge::countFinished(2025).thisYear, 0u);
+  EXPECT_EQ(StatsMerge::countFinished(0).thisYear, 0u);
+
+  // A list longer than the parser keeps is not merged.
+  std::vector<std::string> books;
+  for (size_t i = 0; i <= statsParsers::MAX_ACTIVITY_BOOKS; i++) books.push_back(docId(i + 1));
+  pull(books, books.size());
+  EXPECT_EQ(StatsMerge::countFinished(0).total, 1u);
+
+  fake::reset();
+  EXPECT_FALSE(StatsMerge::countFinished(0).known);
+}
+
+TEST_F(ProgressTitlesTest, NothingIsSentWithoutACacheOrWhenTheScreensShowLocalDataOnly) {
   EXPECT_EQ(lookUp({}), Urls{});
   std::vector<std::string> books;
   for (size_t i = 0; i <= statsParsers::MAX_ACTIVITY_BOOKS; i++) books.push_back(docId(i + 1));

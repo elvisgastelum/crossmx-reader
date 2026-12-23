@@ -14,9 +14,6 @@ PREFIX = "STR_RS_"
 # Frozen key list. Adding, removing or renaming a key is a deliberate change to this list.
 FROZEN_KEYS = (
     "STR_RS_HOME_ENTRY",
-    "STR_RS_MENU_TITLE",
-    "STR_RS_THIS_DEVICE",
-    "STR_RS_ALL_DEVICES",
     "STR_RS_RHYTHM",
     "STR_RS_FINISHED_BOOKS",
     "STR_RS_BOOK_STATS",
@@ -24,34 +21,10 @@ FROZEN_KEYS = (
     "STR_RS_SLEEP_BAND",
     "STR_RS_SLEEP_CUSTOM_BAND",
     "STR_RS_TODAY",
-    "STR_RS_AVG_7_DAY",
-    "STR_RS_READING_STREAK",
-    "STR_RS_TOTAL_TIME",
-    "STR_RS_LAST_7_DAYS",
-    "STR_RS_MINUTES",
     "STR_RS_SESSIONS",
     "STR_RS_AVG_SESSION",
-    "STR_RS_LONGEST_SESSION",
-    "STR_RS_PAGES_TURNED",
-    "STR_RS_PAGES_PER_MIN",
     "STR_RS_BOOKS_FINISHED",
-    "STR_RS_READING_SINCE",
-    "STR_RS_SYNCED_AT",
-    "STR_RS_SYNCED_AT_ONE",
-    "STR_RS_UPLOADED_AT",
-    "STR_RS_UPLOAD_FAILED",
-    "STR_RS_NOT_UPLOADED",
-    "STR_RS_THIS_WEEK",
     "STR_RS_CURRENT_STREAK",
-    "STR_RS_LONGEST_STREAK",
-    "STR_RS_TOTALS",
-    "STR_RS_READING_DAYS",
-    "STR_RS_FINISHED_THIS_YEAR",
-    "STR_RS_DEVICES",
-    "STR_RS_OTHER_DEVICES",
-    "STR_RS_THIS_DEVICE_TAG",
-    "STR_RS_SCOPE_THIS_DEVICE",
-    "STR_RS_SCOPE_ALL_DEVICES",
     "STR_RS_SYNCING",
     "STR_RS_TIME_OF_DAY",
     "STR_RS_MORNING",
@@ -65,7 +38,6 @@ FROZEN_KEYS = (
     "STR_RS_RHYTHM_SHARE",
     "STR_RS_DAY_OF_WEEK",
     "STR_RS_LAST_12_WEEKS",
-    "STR_RS_STREAK_BEST",
     "STR_RS_LESS",
     "STR_RS_MORE",
     "STR_RS_FINISHED_SUMMARY",
@@ -74,7 +46,6 @@ FROZEN_KEYS = (
     "STR_RS_STARTED",
     "STR_RS_DAYS_TO_FINISH",
     "STR_RS_READING_TIME",
-    "STR_RS_MOSTLY_READ",
     "STR_RS_MINUTES_PER_WEEK",
     "STR_RS_MINUTES_PER_DAY",
     "STR_RS_WEEK_SHORT",
@@ -88,7 +59,6 @@ FROZEN_KEYS = (
     "STR_RS_TODAY_SHORT",
     "STR_RS_NO_SESSIONS",
     "STR_RS_NO_FINISHED",
-    "STR_RS_SYNC_NOT_SET_UP",
     "STR_RS_NEVER_SYNCED",
     "STR_RS_SYNC_SIGN_IN_FAILED",
     "STR_RS_SYNC_UNSUPPORTED",
@@ -97,7 +67,6 @@ FROZEN_KEYS = (
     "STR_RS_SLEEP_NO_BOOK",
     "STR_RS_SLEEP_NO_COVER",
     "STR_RS_SLEEP_NO_IMAGE",
-    "STR_RS_ACTION_REFRESH",
     "STR_RS_ACTION_SYNC",
     "STR_RS_ACTION_OPEN_SYNC_SETTINGS",
     "STR_RS_MONTH_1",
@@ -148,10 +117,7 @@ FROZEN_KEYS = (
     "STR_RS_CLOCK_LAST_SYNC",
     "STR_RS_CLOCK_LAST_SYNC_OFF",
     "STR_RS_CLOCK_SLEEP_BATTERY",
-    "STR_RS_SYNCING_DEVICE",
     "STR_RS_SYNC_MOVED",
-    "STR_RS_SYNC_CONTINUE_THERE",
-    "STR_RS_SYNC_STAY_HERE",
     "STR_RS_CATCHING_UP",
     "STR_RS_ALL_CAUGHT_UP",
     "STR_RS_NOT_SYNCED",
@@ -207,10 +173,7 @@ NEW_KEYS = (
     "STR_RS_CLOCK_LAST_SYNC",
     "STR_RS_CLOCK_LAST_SYNC_OFF",
     "STR_RS_CLOCK_SLEEP_BATTERY",
-    "STR_RS_SYNCING_DEVICE",
     "STR_RS_SYNC_MOVED",
-    "STR_RS_SYNC_CONTINUE_THERE",
-    "STR_RS_SYNC_STAY_HERE",
     "STR_RS_CATCHING_UP",
     "STR_RS_ALL_CAUGHT_UP",
     "STR_RS_NOT_SYNCED",
@@ -527,7 +490,14 @@ class NewSettingTest(unittest.TestCase):
         english = load("english")
         self.assertEqual(english["STR_SYNC_ON_SLEEP"], "Automatic Sync")
         self.assertEqual(english["STR_RS_NO_FINISHED"], "No finished books yet. A book counts when you reach 98%.")
-        self.assertNotIn("all devices", english["STR_RS_NEVER_SYNCED"])
+
+    def test_no_device_scope_wording(self):
+        scopes = ("this device", "all devices", "este dispositivo", "todos los dispositivos")
+        for language in ("english", "spanish"):
+            for key, text in load(language).items():
+                if key.startswith(PREFIX):
+                    with self.subTest(language=language, key=key):
+                        self.assertFalse([scope for scope in scopes if scope in text.lower()])
 
     def test_new_keys_are_last_of_frozen_block(self):
         self.assertEqual(FROZEN_KEYS[-len(NEW_KEYS):], NEW_KEYS)

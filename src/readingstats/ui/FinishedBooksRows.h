@@ -11,6 +11,14 @@
 // file, clock, renderer or heap access, so the host test calls it directly.
 // Strings come from I18n and DateFormat in the current language.
 namespace readingstats {
+
+// Books finished on any reader. Not known when the book cache cannot be read.
+struct FinishedTotals {
+  bool known = false;
+  uint32_t total = 0;
+  uint32_t thisYear = 0;
+};
+
 namespace finished {
 
 // Rows the list keeps: the newest finished books. Same bound as the finished-book

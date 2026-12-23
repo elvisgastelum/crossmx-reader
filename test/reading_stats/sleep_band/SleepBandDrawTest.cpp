@@ -24,13 +24,12 @@ SleepBandResult draw(GfxRenderer& renderer, const bool hasCover) {
 // The top of the band: the white fill is the first shape it draws.
 int bandTop(const GfxRenderer& renderer) { return renderer.shapes.empty() ? 0 : renderer.shapes.front().y; }
 
-TEST_F(SleepBandDrawTest, TheFiguresAddTheOtherReadersAndNameNoScope) {
+TEST_F(SleepBandDrawTest, TheFiguresAddTheOtherReaders) {
   for (const bool other : {false, true}) {
     otherReader = other;
     GfxRenderer renderer(480, 800);
     ASSERT_EQ(SleepBandResult::Shown, draw(renderer, true));
     EXPECT_TRUE(drew(renderer, other ? "1h 12m" : "42m"));  // today
-    expectNoScopeText(renderer);
   }
 }
 

@@ -158,18 +158,6 @@ TEST_F(RhythmActivityTest, DayOfWeekChartShowsTheSummedMinutes) {
   EXPECT_EQ(4, drawnChart.todayIndex);  // Friday
 }
 
-TEST_F(RhythmActivityTest, TheScopeChangesNothingAndIsNeverNamed) {
-  fakeView.scope = StatsSource::Scope::THIS_DEVICE;
-  const auto local = pages();
-  fakeView.scope = StatsSource::Scope::ALL_DEVICES;
-  fakeView.otherDevices = 2;
-  EXPECT_EQ(local, pages());
-  for (const Frame& frame : local) {
-    EXPECT_FALSE(has(frame, tr(STR_RS_SCOPE_THIS_DEVICE)));
-    EXPECT_FALSE(has(frame, tr(STR_RS_SCOPE_ALL_DEVICES)));
-  }
-}
-
 TEST_F(RhythmActivityTest, AnEstimatedDateAddsItsNote) {
   fakeToday.state = timeState::State::Estimated;
   EXPECT_TRUE(has(firstFrame(), tr(STR_RS_ESTIMATED_NOTE)));

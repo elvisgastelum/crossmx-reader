@@ -14,6 +14,7 @@
 #include "FakeState.h"
 #include "RecentBooksStore.h"
 #include "readingstats/LocalStats.h"
+#include "readingstats/StatsMerge.h"
 #include "readingstats/StatsSource.h"
 #include "readingstats/sync/StatsDeviceId.h"
 #include "readingstats/sync/StatsPull.h"
@@ -25,12 +26,14 @@ inline StatsCache::Summary local;
 inline localStats::Today today;
 inline int progress = -1;
 inline bool otherReader = false;  // a cached snapshot of one other reader: 30 minutes on each of its last days
+inline readingstats::FinishedTotals finished;  // the account count; not known by default
 }  // namespace sleepdraw
 
 bool localStats::load(StatsCache::Summary& out) {
   out = sleepdraw::local;
   return true;
 }
+readingstats::FinishedTotals StatsMerge::countFinished(int) { return sleepdraw::finished; }
 localStats::Today localStats::today() { return sleepdraw::today; }
 int loadBookProgress(const std::string&) { return sleepdraw::progress; }
 std::string statsDeviceId::get() { return "AAAAAAAAAAAA"; }
@@ -83,6 +86,7 @@ class SleepDrawTest : public ::testing::Test {
     today = {kToday, timeState::State::Estimated};
     progress = 64;
     otherReader = false;
+    finished = {};
     RECENT_BOOKS.books = {{"/book.epub", "Dune", "", ""}};
   }
   void TearDown() override { I18N.setLanguage(Language::EN); }
@@ -91,12 +95,6 @@ class SleepDrawTest : public ::testing::Test {
 inline bool drew(const GfxRenderer& renderer, const std::string& text) {
   return std::any_of(renderer.texts.begin(), renderer.texts.end(),
                      [&](const GfxRenderer::Text& t) { return t.text.find(text) != std::string::npos; });
-}
-
-inline void expectNoScopeText(const GfxRenderer& renderer) {
-  EXPECT_FALSE(renderer.texts.empty());
-  EXPECT_FALSE(drew(renderer, tr(STR_RS_SCOPE_THIS_DEVICE)));
-  EXPECT_FALSE(drew(renderer, tr(STR_RS_SCOPE_ALL_DEVICES)));
 }
 
 // Every line is whole: inside the area from top to the bottom edge, not shortened, and not over another line.

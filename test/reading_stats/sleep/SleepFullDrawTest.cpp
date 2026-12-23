@@ -13,13 +13,31 @@ bool draw(GfxRenderer& renderer) {
   return readingstats::drawSleepStyleFull(renderer, [] {});
 }
 
-TEST_F(SleepFullDrawTest, TheFiguresAddTheOtherReadersAndNameNoScope) {
+TEST_F(SleepFullDrawTest, TheFiguresAddTheOtherReaders) {
   for (const bool other : {false, true}) {
     otherReader = other;
     GfxRenderer renderer(480, 800);
     ASSERT_TRUE(draw(renderer));
     EXPECT_TRUE(drew(renderer, other ? "1h 12m" : "42m"));  // today
-    expectNoScopeText(renderer);
+  }
+}
+
+TEST_F(SleepFullDrawTest, TheFinishedBoxCountsTheBooksOfEveryReader) {
+  const auto drewValue = [](const GfxRenderer& renderer, const std::string& value) {
+    return std::any_of(renderer.texts.begin(), renderer.texts.end(),
+                       [&](const GfxRenderer::Text& t) { return t.text == value; });
+  };
+  for (const bool dated : {true, false}) {
+    if (!dated) today = {StatsMath::NO_DAY, timeState::State::NeverSynced};
+    finished = {true, 47, 0};
+    GfxRenderer account(480, 800);
+    ASSERT_TRUE(draw(account));
+    EXPECT_TRUE(drewValue(account, "47"));
+
+    finished = {};  // the book cache could not be read: this reader's own count
+    GfxRenderer own(480, 800);
+    ASSERT_TRUE(draw(own));
+    EXPECT_TRUE(drewValue(own, "1"));
   }
 }
 
