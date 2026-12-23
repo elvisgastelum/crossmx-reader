@@ -18,11 +18,15 @@
 #include "sync/BookmarkSync.h"
 #include "sync/SyncEngine.h"
 #include "sync/SyncRequest.h"
+#include "sync/WakeSync.h"
 
 namespace {
 const std::string DOC = "0123456789abcdef0123456789abcdef";
 const std::string BOOK = "/books/a.epub";
 const std::string BASE = "https://sync.test";
+int keepCalls = 0;
+float keptPercentage = 0;
+bool keepWorks = true;
 }  // namespace
 
 // Link-level fakes. Each has the signature of the real function.
@@ -30,6 +34,11 @@ std::string KOReaderDocumentId::calculate(const std::string&) { return DOC; }
 std::string KOReaderDocumentId::calculateFromFilename(const std::string&) { return DOC; }
 SavedProgressPosition ProgressMapper::toSavedProgress(const std::shared_ptr<Epub>&, const CrossPointPosition&) {
   return {"/body/DocFragment[1]/body/p[1]", 0.5f};
+}
+bool wakeSync::keepForOpen(syncEngine::Pull& pull) {
+  keepCalls++;
+  keptPercentage = pull.remote.percentage;
+  return keepWorks;
 }
 bool clippingSync::run(SyncRequest& sync, const std::string&, const std::string&) {
   JsonDocument doc;
@@ -100,6 +109,8 @@ class SleepBookStepTest : public ::testing::Test {
     fakehttp::reset();
     fakehttp::onRequest = answer;
     server = Server{};
+    keepCalls = 0;
+    keepWorks = true;
     syncCredentials = SyncCredentials{};
     syncCredentials.syncClippings = true;
     fake::add(SessionLogReader::LOG_PATH, "{\"doc\":\"" + DOC +
@@ -145,7 +156,16 @@ TEST_F(SleepBookStepTest, WhatTheServerAnswersDecidesTheUploadAndTheResult) {
     expected.insert(expected.end(), c.progress.begin(), c.progress.end());
     EXPECT_EQ(trace(), expected);
     EXPECT_FALSE(syncEngine::sleepSyncPending());
+    EXPECT_EQ(keepCalls, c.server.percentage > 0.5f ? 1 : 0) << "only a further position waits for the book";
   }
+}
+
+TEST_F(SleepBookStepTest, AFurtherPositionThatCannotBeKeptIsAFailure) {
+  server.percentage = 0.75f;
+  keepWorks = false;
+  EXPECT_FALSE(syncBook()) << "so the next wake asks the server again";
+  EXPECT_EQ(keepCalls, 1);
+  EXPECT_EQ(keptPercentage, 0.75f);
 }
 
 }  // namespace

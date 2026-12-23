@@ -248,7 +248,7 @@ hook.
 | Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `prepareClockSleep()` holds the pins and arms the timer; without it `startDeepSleep()` is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. A flag-off build calls none of them, so the linker drops them. |
 | Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isCrashRestart()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`, which takes the time of the press: `verifyPowerButtonWakeup()` then counts the hold from there. No timer is armed unless `src/` asks, and `begin()` and the hold check of any other wake work as upstream. |
 | Sync engine made public | `src/sync/SyncEngine.h`, `src/sync/SyncEngine.cpp` | `syncExtensions`, `fetchProgress` and `compareRemote` are callable from the wake sync. The caller of `compareRemote` holds the render lock and a frame buffer loan. |
-| Sync at sleep reports its result | `src/sync/SyncOnSleep.cpp`, `src/sync/SyncEngine.h` | `syncOnSleep()` returns whether the position is settled. A flag-off build ignores it; the requests are unchanged. Test: `test/reading_stats/sync/`. |
+| Sync at sleep reports its result | `src/sync/SyncOnSleep.cpp`, `src/sync/SyncEngine.h` | `syncOnSleep()` returns whether the position is settled. A flag-on build also keeps a further position for the next open of the book. A flag-off build ignores the result; the requests are unchanged. Test: `test/reading_stats/sync/`. |
 | Remote position mapping moved | `src/sync/RemotePosition.cpp`, `src/activities/reader/KOReaderSyncActivity.cpp` | The mapping of a remote position to a page moved out of the activity into one function; the activity calls it. |
 | Sync-wide request time limit | `lib/KOReaderSync/SyncDeadline.h`, `src/sync/SyncRequest.cpp` | `SyncDeadline::send` caps one sync run. Without a deadline a request behaves as upstream. |
 | Automatic Sync on the X4 | `lib/KOReaderSync/KOReaderCredentialStore.h`, `lib/KOReaderSync/KOReaderCredentialStore.cpp` | On a confirmed X4 `syncOnSleep` starts on, and an existing file is switched on once; the marker `autoSyncSet` records it. Other boards load and write the same file as upstream. Flag-off builds do it too. Test: `test/reading_stats/credential_default/`. |
@@ -279,7 +279,7 @@ Test folders are under `test/reading_stats/` unless a path is given.
 | File | Change | Flag-off build | Tests |
 | --- | --- | --- | --- |
 | `src/main.cpp` | The sync at sleep is one call of `sleepSync::run`, also without an open book. The silent wake runs the shared sync. The "Syncing device" page shows on every board, not only the X4. | Same as upstream. | `test/test_sleep_paths.py`; the code it calls: `sleep_sync/`, `silent_sync/`, `wake_splash/`, `wake_route/` |
-| `src/sync/SyncOnSleep.cpp` | `syncOnSleep()` returns whether the position is settled. | Has the return value and ignores it. | `sync/` |
+| `src/sync/SyncOnSleep.cpp` | `syncOnSleep()` returns whether the position is settled, and keeps a further one for the next open of the book. | Has the return value and ignores it. | `sync/` |
 | `src/sync/SyncEngine.h`, `src/sync/SyncEngine.cpp` | `syncExtensions` sends no statistics any more. An accepted upload or a handled record also ends the kept question, on every board. `fetchProgress` notes a failed request for the other match method. | Same requests; the result of the second request is kept in a variable. | `sync/`, `wake_sync/`, `pending_question/` |
 | `src/sync/WakeDecision.h` | On every board. Smart Sync moves also when the book has no handled record; it never asks. | Empty file. | `wake_sync/` |
 | `src/sync/WakeSync.h`, `src/sync/WakeSync.cpp` | On every board. The book sync is a step of the shared process; adds the fetch without a screen and `applyKept`. | Empty file. | `wake_sync/`, `pending_question/` |
@@ -306,7 +306,7 @@ This change is a hook behind the crossmx flag, unlike the fixes above. All
 reader hooks are listed in `src/readingstats/hooks/reader.md`.
 
 Before `EpubReaderActivity` (`src/activities/reader/EpubReaderActivity.h` and
-`.cpp`) reads the saved page, it applies a position that an earlier wake kept
+`.cpp`) reads the saved page, it applies a position that the sync at sleep or an earlier wake kept
 for the book. Smart Sync moves the page. Ask Every Time asks first, and the book
 loads after the answer. A flag-off build is unchanged.
 

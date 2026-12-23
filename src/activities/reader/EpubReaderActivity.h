@@ -148,7 +148,7 @@ class EpubReaderActivity final : public ReaderActivity {
   GoBack goBack;
   // The book is left for sleep or for a sync that returns to it: Go back stays.
   bool keepGoBack = false;
-  // A question kept by an earlier wake: while it is set, the book is not loaded. Replaced under the render lock.
+  // A question kept by an earlier sync: while it is set, the book is not loaded. Replaced under the render lock.
   std::unique_ptr<readingstats::KeptQuestion> keptQuestion;
   bool keptChecked = false;
   void loopKeptQuestion();

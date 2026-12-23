@@ -203,8 +203,8 @@ The order, on every board:
    the power button, do not ask: the question is kept in the pending-position file, and the reader asks it when the book
    opens ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). After a power press on a wake into the book, that
    is right away. A question on the page shows after all steps, with Wi-Fi off, in an `AskBox`, and has no time limit of its own.
-6. When the wake opens the book and the server could not be asked, `wakeSync::applyKept()` handles a position that an
-   earlier wake kept: the book moves, or the question shows, without Wi-Fi.
+6. When the wake opens the book and the server could not be asked, `wakeSync::applyKept()` handles a position that the
+   sync at sleep or an earlier wake kept: the book moves, or the question shows, without Wi-Fi.
 7. The page is drawn once more with the result, the marker is removed, and the target opens. `splashSync::endOn()` says
    how. A confirmed X4 restarts with `silentRestartKeepingScreen()`: this gives the Wi-Fi memory back, and the picture
    stays until the target draws, with no loading popup. Every other board opens the target directly, once no button is
@@ -239,8 +239,8 @@ The result:
 - Every step done or skipped: "All caught up", footer "Opening your book".
 - No network: "Not synced", footer "No Wi-Fi. Opening your book."
 - A step failed or was cut by the limit: "Not synced", footer "Opening your book".
-- After a move the book line adds "Moved from 38% to 44%" and has a tick, whatever the title says: a position that an
-  earlier wake kept moves without a network. When "Continue" could not be saved, the error stands there instead and the
+- After a move the book line adds "Moved from 38% to 44%" and has a tick, whatever the title says: a position that the
+  sync at sleep or an earlier wake kept moves without a network. When "Continue" could not be saved, the error stands there instead and the
   title is "Not synced".
 
 A wake to Home opens no book: its footer is empty, or "Wi-Fi not connected" (`STR_CLOCK_SYNC_NO_WIFI`). After a power
@@ -350,7 +350,8 @@ cache must be rebuilt (missing, other version, log replaced), it reads the
 whole log, and sleep waits for it once. The Statistics page also counts the
 finished books of every reader (`StatsMerge::countFinished`, SV2-29): it reads
 the book cache and the server cache once more and needs up to about 13 KB of
-heap for a short time. When memory is short it counts this reader's books only.
+heap for a short time. When memory is short, or a list is cut, it counts this reader's books
+only, and a line under the boxes says so when there is another reader.
 The time and the heap are not measured on a C3 yet
 ([Measurements](../README.md#measurements)). The band styles free the stats summary
 (about 4.5 KB) before the image is decoded and keep only the band text (under

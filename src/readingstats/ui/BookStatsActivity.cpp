@@ -27,25 +27,27 @@ namespace {
 // Chart height in the body, about a third of the X4 portrait body.
 constexpr uint16_t kChartHeight = 130;
 
-// Merges a book of this reader with the server cache. days: its per-book days, when cached.
+// Merges a book of this reader with the server cache. days: its per-book days, when cached. cut: the figures are this
+// reader's alone although there is another reader.
 void mergeLocal(const StatsCache::Book& book, StatsMerge::MergedBook& out, uint32_t& localSessions,
-                std::unique_ptr<statsParsers::BookActivity>& days) {
+                std::unique_ptr<statsParsers::BookActivity>& days, bool& cut) {
   localSessions = book.sessions;  // before the merge adds the other readers'
   StatsMerge::ServerBook entry;
   bool found = false;
   const bool merged = StatsMerge::loadServerBook(book.doc, entry, found, days);
+  if (!merged) cut = StatsMerge::othersLeftOut();
   if (!merged || !found) days.reset();  // mergeBook ignores them then
   StatsMerge::mergeBook(book, merged && found ? &entry : nullptr, days.get(), out);
 }
 
 // Merges the book at bookIndex with the server cache. Returns nullptr, or the error state.
 // localSessions: this reader's own sessions, 0 for a book only the server knows. days: the server's
-// per-book days of a local book, when cached.
+// per-book days of a local book, when cached. cut: see mergeLocal.
 // Heap: for a local book, the 3 KB Activity freed, the Summary + DeviceBooks block (about 6.5 KB)
 // freed, then one 1.4 KB BookActivity the caller holds until the chart is built; for a SERVER_ROW
 // book, the 6.5 KB ServerBooks while loadServerBooks' blocks are allocated.
 const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, uint32_t& localSessions,
-                     std::unique_ptr<statsParsers::BookActivity>& days) {
+                     std::unique_ptr<statsParsers::BookActivity>& days, bool& cut) {
   localSessions = 0;
   if ((bookIndex & StatsMerge::SERVER_ROW) != 0) {
     // The list read the same cache just before, so what fails here is memory.
@@ -59,7 +61,7 @@ const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, uint
 
   StatsCache::Book book{};
   if (!StatsCache::readBook(bookIndex, book)) return tr(STR_FILE_OPEN_FAILED);
-  mergeLocal(book, out, localSessions, days);
+  mergeLocal(book, out, localSessions, days, cut);
   return nullptr;
 }
 
@@ -70,7 +72,7 @@ const char* loadBook(const char* document, StatsMerge::MergedBook& out, uint32_t
   localSessions = 0;
   StatsCache::Book book{};
   if (StatsCache::findBook(document, book)) {
-    mergeLocal(book, out, localSessions, days);
+    mergeLocal(book, out, localSessions, days, cut);
     return nullptr;
   }
   StatsMerge::ServerBook entry;
@@ -114,7 +116,7 @@ void BookStatsActivity::onEnter() {
   uint32_t localSessions = 0;
   std::unique_ptr<statsParsers::BookActivity> days;
   const char* error = document[0] != '\0' ? loadBook(document, book, localSessions, days, readersCut)
-                                          : loadBook(bookIndex, book, localSessions, days);
+                                          : loadBook(bookIndex, book, localSessions, days, readersCut);
   if (error != nullptr) {
     LOG_ERR("RSBOOK", "Book %x %s unreadable", static_cast<unsigned>(bookIndex), document);
   } else {

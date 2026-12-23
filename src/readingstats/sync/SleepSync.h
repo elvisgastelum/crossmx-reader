@@ -15,7 +15,8 @@ class GfxRenderer;
 // the next run of any trigger carries on.
 //
 // The book step is Sync On Sleep of src/sync/SyncOnSleep.cpp, not wakeSync::bookStep: it never moves the page here, and
-// a further position of the server waits for the next wake or a manual sync. Without a noted book it is skipped.
+// a further position of the server is kept for the next open of the book (wakeSync::keepForOpen). Without a noted book
+// it is skipped.
 namespace sleepSync {
 
 struct Result {

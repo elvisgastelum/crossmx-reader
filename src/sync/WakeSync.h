@@ -13,6 +13,9 @@
 #include "readingstats/sync/SyncProcess.h"
 
 class GfxRenderer;
+namespace syncEngine {
+struct Pull;
+}
 
 // The book sync: progress of one EPUB, then its reading data, with Wi-Fi up already and under one time limit. Loop
 // task only. It also continues from another device: see WakeDecision.h. The shared sync process runs it as its book
@@ -89,6 +92,10 @@ struct FetchStep {
 };
 // `step` must outlive the process run.
 syncProcess::Step fetchStep(FetchStep& step);
+
+// For Sync On Sleep, which never moves the page: keeps the further record of `pull` for applyKept(), by the rules of
+// fetchStep(). `pull` holds only the answer for the configured match method. False: it could not be saved.
+bool keepForOpen(syncEngine::Pull& pull);
 
 // Decides about the record in the pending-position file as run() does about the server's, without Wi-Fi: Smart Sync
 // moves (MOVED), Ask Every Time asks (ASK, or KEPT with canAsk off), and a record that is not further, was

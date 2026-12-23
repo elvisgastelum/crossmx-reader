@@ -81,6 +81,7 @@ void FinishedBooksActivity::loadRows() {
   char text[rsf::kSummaryBytes] = {};
   std::unique_ptr<StatsMerge::ServerBooks> server;
   size_t finished = 0;
+  bool othersLeftOut = false;
   // Local calendar day of today (NO_DAY while never synced) and whether book dates are known.
   const localStats::Today today = localStats::today();
   const bool datesKnown = readingstats::datesKnown(today.state);
@@ -100,7 +101,10 @@ void FinishedBooksActivity::loadRows() {
     cache.reset();  // about 4.5 KB back before the server books and the rows
     // About 6.5 KB, kept while the rows are built. Without it the list is this device's alone.
     server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
-    if (server && !StatsMerge::loadServerBooks(*server)) server.reset();
+    if (!server || !StatsMerge::loadServerBooks(*server)) {
+      server.reset();
+      othersLeftOut = StatsMerge::othersLeftOut();
+    }
     CountState counted{server.get(), 0};
     if (server && !StatsCache::forEachBook(&countBook, &counted)) {
       LOG_ERR("RSFIN", "Stats cache books unreadable");
@@ -153,6 +157,7 @@ void FinishedBooksActivity::loadRows() {
   rowCount = count;
   stateMessage = message;
   note = readingstats::dateNote(today.state);
+  readersNote = othersLeftOut ? tr(STR_RS_CUT_READERS) : nullptr;
   grouped = datesKnown;
   memcpy(summary, text, sizeof(summary));
 }
@@ -207,19 +212,25 @@ void FinishedBooksActivity::buildScreen(UiScreen& screen) {
       static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height)), static_cast<int16_t>(safe.x)});
   if (stateMessage != nullptr || rowCount == 0) {
     // Wraps: the empty text is wider than a portrait screen.
-    catalogCenteredBlock(screen, {CatalogLine{stateMessage != nullptr ? stateMessage : tr(STR_RS_NO_FINISHED)}});
+    const CatalogLine message{stateMessage != nullptr ? stateMessage : tr(STR_RS_NO_FINISHED)};
+    if (readersNote != nullptr) {
+      catalogCenteredBlock(screen, {message, CatalogLine{readersNote}});
+    } else {
+      catalogCenteredBlock(screen, {message});
+    }
     return;
   }
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-  if (note != nullptr) {
+  for (const char* text : {note, readersNote}) {
+    if (text == nullptr) continue;
     fui::TextStyle style = screen.theme().smallText;
     style.maxLines = 3;
     const auto side = static_cast<int16_t>(metrics.contentSidePadding);
     const auto width = static_cast<int16_t>(screen.body().width - 2 * side);
-    const int16_t height = fui::measureWrappedText(screen.target(), note, style, width).height;
+    const int16_t height = fui::measureWrappedText(screen.target(), text, style, width).height;
     screen.target().text(
         screen.takeTop(height, static_cast<int16_t>(metrics.verticalSpacing)).inset(fui::Insets{0, side, 0, side}),
-        note, style);
+        text, style);
   }
 
   fui::ListProps props;

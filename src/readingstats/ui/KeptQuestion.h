@@ -10,7 +10,8 @@
 
 namespace readingstats {
 
-// The question that an earlier wake kept for a book, asked by the reader before it loads the book. It needs no Wi-Fi.
+// The question that the sync at sleep or an earlier wake kept for a book, asked by the reader before it loads the book.
+// It needs no Wi-Fi.
 // Dropping it without an answer keeps the question for the next time the book opens.
 class KeptQuestion {
  public:

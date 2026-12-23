@@ -35,6 +35,7 @@ class FinishedBooksActivity final : public UiListActivity {
   bool grouped = false;                // month headings; false while no date is known
   const char* stateMessage = nullptr;  // empty or error state; nullptr shows the list
   const char* note = nullptr;          // tr() text of the date note; nullptr when the dates are trusted
+  const char* readersNote = nullptr;   // tr() text when the books of the other readers are missing
 
   void loadRows();
   static void provideRow(void* ctx, uint16_t index, freeink::ui::ListItem& item);

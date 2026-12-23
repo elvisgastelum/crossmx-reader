@@ -44,6 +44,7 @@
 #include "sync/BookmarkSync.h"
 #include "sync/SyncEngine.h"
 #include "sync/SyncRequest.h"
+#include "sync/WakeSync.h"
 #include "util/PluginEvents.h"
 
 namespace {
@@ -74,6 +75,8 @@ std::string KOReaderDocumentId::calculateFromFilename(const std::string&) { retu
 SavedProgressPosition ProgressMapper::toSavedProgress(const std::shared_ptr<Epub>&, const CrossPointPosition&) {
   return {"/body/DocFragment[1]/body/p[1]", 0.5f};
 }
+// The keep rules are tested in ../wake_sync.
+bool wakeSync::keepForOpen(syncEngine::Pull&) { return true; }
 bool clippingSync::run(SyncRequest& sync, const std::string&, const std::string&) {
   JsonDocument doc;
   return sync.send(BASE + "/fake/clippings", doc);

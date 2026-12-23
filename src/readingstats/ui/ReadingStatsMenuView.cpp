@@ -229,6 +229,9 @@ void fillHubFigures(HubFigures& out, const HubData& data) {
     out.message = view.hasDays ? nullptr : tr(STR_RS_CLOCK_NOT_SET);
   }
   out.syncNote = syncNote(data.sync);
+  out.readersNote = data.finished.othersLeftOut ? tr(STR_RS_CUT_READERS) : nullptr;
+  // Three notes leave no room for the map; the date note matters least.
+  if (out.syncNote != nullptr && out.readersNote != nullptr) out.dateNote = nullptr;
   out.syncedTime[0] = '\0';
   if (data.syncedAt != 0) formatLocalTime(out.syncedTime, sizeof(out.syncedTime), data.syncedAt, data.twelveHour);
 
@@ -330,6 +333,7 @@ void drawHub(const GfxRenderer& renderer, const HubLayout& layout, const HubFigu
   HubBox map = layout.map;
   map.y = drawNote(renderer, layout.map, map.y, figures->dateNote);
   map.y = drawNote(renderer, layout.map, map.y, figures->syncNote);
+  map.y = drawNote(renderer, layout.map, map.y, figures->readersNote);
   const int allTimeY = layout.map.y + layout.map.height - renderer.getLineHeight(UI_10_FONT_ID);
   map.height = allTimeY - kAllTimeGap - map.y;
   if (figures->message != nullptr) {

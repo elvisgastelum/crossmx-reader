@@ -130,6 +130,8 @@ struct FullPage {
   char progressText[kValueBytes] = {};
   // One line for an estimated or unknown date; a translation, nullptr for none.
   const char* note = nullptr;
+  // One line when the finished books miss the other readers; a translation, nullptr when they do not.
+  const char* readersNote = nullptr;
 };
 
 // Fills page from the stats cache and the current book.

@@ -10,6 +10,9 @@
 #include <utility>
 
 #include "SyncEngine.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "WakeSync.h"
+#endif
 
 namespace {
 struct SleepBook {
@@ -108,18 +111,23 @@ bool syncEngine::syncOnSleep() {
   KOReaderProgress progress = book.progress;
 
   LOG_INF("SYNC", "Sync on sleep: contacting the server");
-  const Pull remote = pull(book.path, false);
+  Pull remote = pull(book.path, false);
   if (remote.documentHash.empty() || !remote.extensionsSynced) {
     LOG_ERR("SYNC", "Sync on sleep: stopped before progress");
     return false;
   }
-  // Never move the server backwards without the user: a further remote position waits for a manual sync.
+  // Never move the server backwards without the user: a further remote position waits.
   const bool upload = remote.result == KOReaderSyncClient::NOT_FOUND ||
                       (remote.result == KOReaderSyncClient::OK && progress.percentage >= remote.remote.percentage);
   if (!upload) {
     LOG_INF("SYNC", "Sync on sleep: progress not uploaded (result=%d remote=%.4f local=%.4f)", remote.result,
             remote.remote.percentage, progress.percentage);
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    // The page does not move here: the record waits for the next time the book opens. Not saved counts as not synced.
+    return remote.result == KOReaderSyncClient::OK && wakeSync::keepForOpen(remote);
+#else
     return remote.result == KOReaderSyncClient::OK;
+#endif
   }
   progress.document = remote.documentHash;
   const KOReaderSyncClient::Error result = push(progress);

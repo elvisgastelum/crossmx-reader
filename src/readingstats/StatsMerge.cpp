@@ -291,6 +291,19 @@ bool loadReaderRows(const char* document, ServerBook& out, bool& cut) {
   return out.hasRows;
 }
 
+bool othersLeftOut() {
+  StatsPull::Info info;
+  if (!StatsPull::loadInfo(info) || !info.hasSummary) return false;
+  const auto summary = makeUniqueNoThrow<statsParsers::Summary>();
+  if (!summary || !StatsPull::loadSummary(*summary)) return true;
+  if (!StatsSource::wholeDeviceList(*summary, info.devicesSkipped)) return true;
+  const std::string ownId = statsDeviceId::get();
+  for (size_t i = 0; i < summary->deviceCount; i++) {
+    if (StatsSource::countedSlot(*summary, summary->devices[i].id, ownId.c_str()) >= 0) return true;
+  }
+  return false;
+}
+
 bool claimLocal(ServerBooks& server, const StatsCache::Book& local) {
   ServerBook* entry = find(server, local.doc);
   if (entry == nullptr) return local.finished;
@@ -342,7 +355,10 @@ readingstats::FinishedTotals countFinished(const int year) {
     readingstats::FinishedTotals totals;
   } count{year, {}};
   auto server = makeUniqueNoThrow<ServerBooks>();
-  if (server && !loadServerBooks(*server)) server.reset();
+  if (!server || !loadServerBooks(*server)) {
+    server.reset();
+    count.totals.othersLeftOut = othersLeftOut();
+  }
   count.totals.known = forEachFinished(
       server.get(),
       [](const MergedBook& book, uint32_t, void* context) {
