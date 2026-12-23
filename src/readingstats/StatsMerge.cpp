@@ -17,8 +17,6 @@ namespace {
 using StatsMath::NO_DAY;
 namespace rsf = readingstats::finished;
 
-constexpr char kSeparator[] = " \xC2\xB7 ";  // " · "
-
 // Local day of a server Unix time, dated like the session log; NO_DAY for 0 (absent).
 int32_t dayOf(const uint32_t unixSeconds) {
   if (unixSeconds == 0) return NO_DAY;
@@ -138,24 +136,6 @@ bool forEachCountedRow(const OtherDevices& devices, Visit visit) {
     }
   }
   return true;
-}
-
-// "date · N days" without the reading time; each part only when known.
-void detailWithoutTime(const StatsCache::Book& book, const bool datesKnown, char* out, const size_t size) {
-  out[0] = '\0';
-  if (!datesKnown) return;
-  char date[rsf::kValueBytes];
-  const bool dated = rsf::formatDay(date, sizeof(date), book.finishDay);
-  const uint32_t days = rsf::daysToFinish(book.firstDay, book.finishDay);
-  char dayText[24] = {};
-  if (days > 0) snprintf(dayText, sizeof(dayText), tr(STR_RS_DAYS), static_cast<unsigned>(days));
-  if (dated && days > 0) {
-    snprintf(out, size, "%s%s%s", date, kSeparator, dayText);
-  } else if (dated) {
-    snprintf(out, size, "%s", date);
-  } else {
-    snprintf(out, size, "%s", dayText);
-  }
 }
 
 }  // namespace
@@ -375,8 +355,7 @@ void serverOnlyBook(const ServerBook& server, MergedBook& out) {
 }
 
 void makeListRow(const MergedBook& book, const uint32_t index, const bool datesKnown, rsf::ListRow& out) {
-  rsf::makeListRow(book.book, index, datesKnown, out);
-  if (!book.showTime) detailWithoutTime(book.book, datesKnown, out.detail, sizeof(out.detail));
+  rsf::makeListRow(book.book, index, datesKnown, out, book.showTime);
 }
 
 void buildBookStats(const MergedBook& book, const bool datesKnown, rsf::BookStatsRows& out) {

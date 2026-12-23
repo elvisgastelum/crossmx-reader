@@ -18,8 +18,10 @@ namespace finished {
 constexpr size_t kMaxRows = StatsMath::MAX_FINISHED_BOOKS;
 // A title cut here ends with "…"; the list shortens it further to its width.
 constexpr size_t kTitleBytes = 64;
-// "30 de septiembre de 2026 · 9999h 59m · 99999 días" is 53 bytes.
-constexpr size_t kDetailBytes = 64;
+// "30 sep, 99999 días, 1193046 h 28 min" (the longest duration) is 38 bytes with its NUL.
+constexpr size_t kDetailBytes = 40;
+// "Septiembre de 2026 · 256" is 26 bytes with its NUL.
+constexpr size_t kHeadingBytes = 48;
 constexpr size_t kSummaryBytes = 96;
 // Book Stats values; same size as PagedStatsView::kValueBytes.
 constexpr size_t kValueBytes = 32;
@@ -50,9 +52,16 @@ constexpr bool listsBefore(const int32_t dayA, const uint32_t indexA, const int3
 size_t insertNewestFirst(ListRow* rows, size_t count, size_t capacity, const ListRow& row);
 
 // Fills a list row for the book at index. datesKnown: the time is known (readingstats::datesKnown).
-// Without a clock the detail is the reading time only; with one it is
-// "finish date · reading time · days to finish" (the date parts when known).
-void makeListRow(const StatsCache::Book& book, uint32_t index, bool datesKnown, ListRow& out);
+// The detail is "Dec 21, 3 days, 2h 35m": finish date, days to finish, reading time. A part is left out
+// when unknown: the date and the days without a clock, the time when showTime is false.
+void makeListRow(const StatsCache::Book& book, uint32_t index, bool datesKnown, ListRow& out, bool showTime = true);
+
+// Month groups of rows[0..count), which insertNewestFirst keeps newest first, so a group is contiguous.
+// Returns the rows of the group that starts at index, or 0 when index is inside a group. Undated rows
+// are one group, the last. Only listed rows count: with a full list the oldest month can have more books.
+size_t monthGroupSize(const ListRow* rows, size_t count, size_t index);
+// Heading of the group a finish day belongs to: "December 2026 · 3", or "No date · 3" for NO_DAY.
+bool formatMonthHeading(char* out, size_t size, int32_t finishDay, size_t books);
 
 // Book title, or "Untitled book" when it is empty: never the document hash, which means
 // nothing to the reader. Longer text is cut at a UTF-8 boundary and ends with "…".

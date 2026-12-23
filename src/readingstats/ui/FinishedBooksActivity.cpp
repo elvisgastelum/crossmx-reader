@@ -13,6 +13,7 @@
 #include "BookStatsActivity.h"
 #include "DateNote.h"
 #include "MappedInputManager.h"
+#include "components/CatalogScreens.h"
 #include "components/UITheme.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
@@ -80,6 +81,9 @@ void FinishedBooksActivity::loadRows() {
   char text[rsf::kSummaryBytes] = {};
   std::unique_ptr<StatsMerge::ServerBooks> server;
   size_t finished = 0;
+  // Local calendar day of today (NO_DAY while never synced) and whether book dates are known.
+  const localStats::Today today = localStats::today();
+  const bool datesKnown = readingstats::datesKnown(today.state);
 
   // update() frees its own work memory before the Summary is allocated.
   const bool updated = StatsCache::update() != StatsCache::UpdateResult::FAILED;
@@ -121,9 +125,7 @@ void FinishedBooksActivity::loadRows() {
       LOG_INF("RSFIN", "Low memory: newest %u of %u finished rows", static_cast<unsigned>(capacity),
               static_cast<unsigned>(wanted));
     }
-    // Local calendar year of today (0 while never synced) and whether book dates are known.
-    const localStats::Today today = localStats::today();
-    BuildState state{built.get(), capacity, 0, 0, 0, rsf::yearOfDay(today.day), readingstats::datesKnown(today.state)};
+    BuildState state{built.get(), capacity, 0, 0, 0, rsf::yearOfDay(today.day), datesKnown};
     if (!built) {
       LOG_ERR("RSFIN", "OOM: %u finished rows", static_cast<unsigned>(capacity));
       message = tr(STR_MEMORY_ERROR);
@@ -138,18 +140,20 @@ void FinishedBooksActivity::loadRows() {
       } else {
         count = state.count;
         rsf::formatSummary(text, sizeof(text), state.finished, state.thisYear, state.currentYear);
+        // The header has room for one figure: the year's books, or all of them while the year is unknown.
+        if (const char* yearPart = rsf::splitSummary(text)) memmove(text, yearPart, strlen(yearPart) + 1);
       }
     }
   }
 
-  const StatsMerge::Scope scope = server ? StatsMerge::Scope::ALL_DEVICES : StatsMerge::Scope::THIS_DEVICE;
   server.reset();
 
   RenderLock lock;
   rows = std::move(built);
   rowCount = count;
   stateMessage = message;
-  scopeText = StatsMerge::scopeText(scope);
+  note = readingstats::dateNote(today.state);
+  grouped = datesKnown;
   memcpy(summary, text, sizeof(summary));
 }
 
@@ -159,7 +163,11 @@ void FinishedBooksActivity::provideRow(void* ctx, const uint16_t index, fui::Lis
   const rsf::ListRow& row = self->rows[index];
   item.label = row.title;
   item.subtitle = row.detail[0] != '\0' ? row.detail : nullptr;
-  item.sectionHeading = index == 0 ? self->summary : nullptr;
+  const size_t books = self->grouped ? rsf::monthGroupSize(self->rows.get(), self->rowCount, index) : 0;
+  if (books > 0) {
+    rsf::formatMonthHeading(self->heading, sizeof(self->heading), row.finishDay, books);
+    item.sectionHeading = self->heading;
+  }
   item.actionValue = static_cast<int16_t>(index);
 }
 
@@ -182,23 +190,37 @@ void FinishedBooksActivity::drawFooter() {
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
+void FinishedBooksActivity::drawChrome() {
+  GUI.drawHeader(renderer, UITheme::getInstance().getHeaderRect(renderer, true), headerTitle(),
+                 summary[0] != '\0' ? summary : nullptr);
+}
+
 void FinishedBooksActivity::buildScreen(UiScreen& screen) {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
-                                                static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+  UITheme& theme = UITheme::getInstance();
+  const auto& metrics = theme.getMetrics();
+  // The button hints stay on one panel edge, so they are left or right of the list in landscape.
+  const Rect header = theme.getHeaderRect(renderer, true);
+  const Rect safe = theme.getScreenSafeArea(renderer, true);
+  screen.setContentMarginFromScreen(fui::Insets{
+      static_cast<int16_t>(header.y + header.height),
+      static_cast<int16_t>(renderer.getScreenWidth() - (safe.x + safe.width)),
+      static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height)), static_cast<int16_t>(safe.x)});
   if (stateMessage != nullptr || rowCount == 0) {
-    screen.centeredText(stateMessage != nullptr ? stateMessage : tr(STR_RS_NO_FINISHED), screen.theme().bodyText);
+    // Wraps: the empty text is wider than a portrait screen.
+    catalogCenteredBlock(screen, {CatalogLine{stateMessage != nullptr ? stateMessage : tr(STR_RS_NO_FINISHED)}});
     return;
   }
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-  // The scope line: this device, or all devices from the server cache.
-  const fui::TextStyle scopeStyle = screen.theme().smallText;
-  const auto side = static_cast<int16_t>(metrics.contentSidePadding);
-  if (scopeText != nullptr)
+  if (note != nullptr) {
+    fui::TextStyle style = screen.theme().smallText;
+    style.maxLines = 3;
+    const auto side = static_cast<int16_t>(metrics.contentSidePadding);
+    const auto width = static_cast<int16_t>(screen.body().width - 2 * side);
+    const int16_t height = fui::measureWrappedText(screen.target(), note, style, width).height;
     screen.target().text(
-        screen.takeTop(screen.target().lineHeight(scopeStyle.font), static_cast<int16_t>(metrics.verticalSpacing))
-            .inset(fui::Insets{0, side, 0, side}),
-        scopeText, scopeStyle);
+        screen.takeTop(height, static_cast<int16_t>(metrics.verticalSpacing)).inset(fui::Insets{0, side, 0, side}),
+        note, style);
+  }
 
   fui::ListProps props;
   props.rowProvider = &FinishedBooksActivity::provideRow;
@@ -206,10 +228,8 @@ void FinishedBooksActivity::buildScreen(UiScreen& screen) {
   props.count = static_cast<uint16_t>(rowCount);
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
-  // A Spanish detail with a long month needs a second line on the narrowest rows.
-  fui::TextStyle detail = screen.theme().smallText;
-  detail.maxLines = 2;
-  props.subtitleText = detail;
+  props.headerText = screen.theme().smallText;
+  props.headerText.bold = true;
   syncListViewport(screen, props);
   screen.list(props);
 }
