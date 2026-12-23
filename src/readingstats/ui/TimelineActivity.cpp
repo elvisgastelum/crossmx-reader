@@ -35,6 +35,11 @@ void TimelineActivity::onEnter() {
 void TimelineActivity::load() {
   const localStats::Today today = localStats::today();
   const unsigned long started = millis();
+  // Before the store, so that their blocks are never held together.
+  const int32_t heldFrom = localStats::oldestUndatedDay(localStats::clockNow());
+  timeline::Notes found;
+  found.date = readingstats::dateNote(today.state);
+  if (heldFrom != StatsMath::NO_DAY) found.held = tr(STR_RS_HELD_HIDDEN);
   auto loaded = TimelineStore::load(today.day);
   const char* state = nullptr;
   if (!loaded) {
@@ -42,11 +47,14 @@ void TimelineActivity::load() {
     state = tr(STR_FILE_OPEN_FAILED);
   } else {
     LOG_INF("RSTIME", "%u entries in %lu ms", static_cast<unsigned>(loaded->size()), millis() - started);
+    if (loaded->othersCut()) found.readers = tr(STR_RS_CUT_READERS);
     if (loaded->size() == 0) {
       if (!readingstats::datesKnown(today.state)) {
-        state = readingstats::dateNote(today.state);  // the never-synced note
+        state = found.date;  // the never-synced note
+      } else if (found.held != nullptr) {
+        state = found.held;
       } else {
-        state = loaded->othersCut() ? tr(STR_RS_CUT_READERS) : tr(STR_RS_NO_SESSIONS);
+        state = found.readers != nullptr ? found.readers : tr(STR_RS_NO_SESSIONS);
       }
       loaded.reset();
     }
@@ -54,9 +62,9 @@ void TimelineActivity::load() {
 
   RenderLock lock;
   message = state;
-  dateNote = readingstats::dateNote(today.state);
+  notes = found;
   store = std::move(loaded);
-  if (store) pager.open(*store, today.day);
+  if (store) pager.open(*store, today.day, heldFrom);
 }
 
 void TimelineActivity::loop() {
@@ -102,9 +110,12 @@ void TimelineActivity::move(const bool older, const bool page) {
 }
 
 void TimelineActivity::openSelected() {
-  if (pager.selected() < 0) return;
   char document[SessionLogReader::DOC_ID_LENGTH + 1];
-  store->document(store->entry(pager.item(pager.selected()).entry), document);
+  {
+    RenderLock lock;
+    if (pager.selected() < 0) return;
+    store->document(store->entry(pager.item(pager.selected()).entry), document);
+  }
   auto child = BookStatsActivity::createForDocument(renderer, mappedInput, document);
   if (child) {
     startActivityForResult(std::move(child), nullptr);
@@ -125,13 +136,13 @@ void TimelineActivity::render(RenderLock&&) {
   renderer.clearScreen();
   char range[timeline::kRangeBytes] = {};
   if (store) {
-    layout = timeline::measure(renderer, area, *store, dateNote);
+    layout = timeline::measure(renderer, area, *store, notes);
     pager.layout(layout.heights);
     timeline::formatWeekRange(range, sizeof(range), pager.monday());
   }
   GUI.drawHeader(renderer, header, tr(STR_RS_TIMELINE), store ? range : nullptr);
   if (store) {
-    timeline::draw(renderer, layout, pager, *store, dateNote);
+    timeline::draw(renderer, layout, pager, *store);
   } else if (message != nullptr) {
     timeline::drawMessage(renderer, area, message);
   }

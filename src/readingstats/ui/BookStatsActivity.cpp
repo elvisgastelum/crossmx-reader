@@ -64,9 +64,9 @@ const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, uint
 }
 
 // The same for the book with this document hash. A book this reader has not read takes the server's
-// figures, or without them the time the other readers sent.
+// figures, or without them the time the other readers sent. cut: that time can miss a reader.
 const char* loadBook(const char* document, StatsMerge::MergedBook& out, uint32_t& localSessions,
-                     std::unique_ptr<statsParsers::BookActivity>& days) {
+                     std::unique_ptr<statsParsers::BookActivity>& days, bool& cut) {
   localSessions = 0;
   StatsCache::Book book{};
   if (StatsCache::findBook(document, book)) {
@@ -77,7 +77,7 @@ const char* loadBook(const char* document, StatsMerge::MergedBook& out, uint32_t
   bool found = false;
   const bool listed = StatsMerge::loadServerBook(document, entry, found, days) && found;
   days.reset();  // a book without local sessions has no chart
-  if (!listed && !StatsMerge::loadReaderRows(document, entry)) return tr(STR_FILE_OPEN_FAILED);
+  if (!listed && !StatsMerge::loadReaderRows(document, entry, cut)) return tr(STR_FILE_OPEN_FAILED);
   StatsMerge::serverOnlyBook(entry, out);
   return nullptr;
 }
@@ -113,7 +113,7 @@ void BookStatsActivity::onEnter() {
   StatsMerge::MergedBook book{};
   uint32_t localSessions = 0;
   std::unique_ptr<statsParsers::BookActivity> days;
-  const char* error = document[0] != '\0' ? loadBook(document, book, localSessions, days)
+  const char* error = document[0] != '\0' ? loadBook(document, book, localSessions, days, readersCut)
                                           : loadBook(bookIndex, book, localSessions, days);
   if (error != nullptr) {
     LOG_ERR("RSBOOK", "Book %x %s unreadable", static_cast<unsigned>(bookIndex), document);
@@ -144,6 +144,7 @@ void BookStatsActivity::fillView(const char* error, const timeState::State state
   if (head.author[0] != '\0') view.addNote(head.author);
   if (percentKnown) view.addProgress(head.percent);
   if (const char* note = readingstats::dateNote(state)) view.addNote(note);
+  if (readersCut) view.addNote(tr(STR_RS_CUT_READERS));
   for (uint8_t i = 0; i < content.count; i++) {
     const rsf::StatRow& row = content.rows[i];
     if (row.valueBelow) {

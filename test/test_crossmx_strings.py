@@ -185,6 +185,7 @@ FROZEN_KEYS = (
     "STR_RS_NO_READING",
     "STR_RS_CUT_DAYS",
     "STR_RS_CUT_READERS",
+    "STR_RS_HELD_HIDDEN",
 )
 
 # printf conversions (%% included) and named {tokens} substituted by the caller.
@@ -243,6 +244,7 @@ NEW_KEYS = (
     "STR_RS_NO_READING",
     "STR_RS_CUT_DAYS",
     "STR_RS_CUT_READERS",
+    "STR_RS_HELD_HIDDEN",
 )
 
 # Baseline is commit 69c6f563. Each list was printed from `git show 69c6f563:<path>` with the

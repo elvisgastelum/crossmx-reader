@@ -35,6 +35,11 @@ int noteHeight(const GfxRenderer& renderer, const char* note, const int width) {
          kNoteGap;
 }
 
+// The y of the first day on the page.
+int daysTop(const Layout& layout, const Pager& pager) {
+  return layout.top + (pager.showsCut() ? layout.heights.cutNote : 0);
+}
+
 // Returns the y below the note.
 int drawNote(const GfxRenderer& renderer, const Area& area, const int y, const char* note) {
   wrapText(renderer, SMALL_FONT_ID, note, area.x, y, area.width, false, true);
@@ -81,12 +86,14 @@ void drawBook(const GfxRenderer& renderer, const Area& box, const TimelineStore&
 
 }  // namespace
 
-Layout measure(const GfxRenderer& renderer, const Area& area, const TimelineStore& store, const char* dateNote) {
+Layout measure(const GfxRenderer& renderer, const Area& area, const TimelineStore& store, const Notes& notes) {
   Layout out;
   out.area = area;
+  out.notes = notes;
   out.top = area.y + renderer.getLineHeight(UI_10_FONT_ID) + kSummaryGap;
-  if (dateNote != nullptr) out.top += noteHeight(renderer, dateNote, area.width);
-  if (store.othersCut()) out.top += noteHeight(renderer, tr(STR_RS_CUT_READERS), area.width);
+  for (const char* note : {notes.date, notes.held, notes.readers}) {
+    if (note != nullptr) out.top += noteHeight(renderer, note, area.width);
+  }
   if (store.cutDay() != StatsMath::NO_DAY) {
     char note[96];
     cutNote(note, store.cutDay());
@@ -99,19 +106,20 @@ Layout measure(const GfxRenderer& renderer, const Area& area, const TimelineStor
   return out;
 }
 
-void draw(const GfxRenderer& renderer, const Layout& layout, const Pager& pager, const TimelineStore& store,
-          const char* dateNote) {
+void draw(const GfxRenderer& renderer, const Layout& layout, const Pager& pager, const TimelineStore& store) {
   const Area& area = layout.area;
   char text[96];
   formatSummary(text, sizeof(text), pager.summary());
   renderer.drawText(UI_10_FONT_ID, area.x, area.y, text);
   int y = area.y + renderer.getLineHeight(UI_10_FONT_ID) + kSummaryGap;
-  if (dateNote != nullptr) y = drawNote(renderer, area, y, dateNote);
-  if (store.othersCut()) y = drawNote(renderer, area, y, tr(STR_RS_CUT_READERS));
+  for (const char* note : {layout.notes.date, layout.notes.held, layout.notes.readers}) {
+    if (note != nullptr) y = drawNote(renderer, area, y, note);
+  }
   if (pager.showsCut()) {
     cutNote(text, store.cutDay());
-    y = drawNote(renderer, area, y, text);
+    drawNote(renderer, area, layout.top, text);
   }
+  y = daysTop(layout, pager);
 
   const int nameLine = renderer.getLineHeight(UI_12_FONT_ID);
   const int railX = area.x + kDotRadius;
@@ -153,7 +161,7 @@ void draw(const GfxRenderer& renderer, const Layout& layout, const Pager& pager,
 }
 
 int itemAt(const Layout& layout, const Pager& pager, const int y) {
-  int top = layout.top + (pager.showsCut() ? layout.heights.cutNote : 0);
+  int top = daysTop(layout, pager);
   for (int i = pager.first(); i < pager.last(); i++) {
     const int bottom = top + pager.height(i);
     if (y >= top && y < bottom) return i;

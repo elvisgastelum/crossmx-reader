@@ -35,6 +35,7 @@ class BookStatsActivity final : public Activity {
   const uint32_t bookIndex;  // not used when document is set
   char document[SessionLogReader::DOC_ID_LENGTH + 1] = {};
   bool percentKnown = false;  // finished, or read on this reader
+  bool readersCut = false;    // the figures can miss another reader
   // Texts and chart arrays the view points to; filled once in onEnter.
   readingstats::finished::BookStatsRows content;
   readingstats::bookStats::Head head{};

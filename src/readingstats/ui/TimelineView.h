@@ -18,16 +18,22 @@ struct Area {
   int height = 0;
 };
 
+// Notes under the summary of every page, tr() texts or nullptr.
+struct Notes {
+  const char* date = nullptr;     // the dates are estimated
+  const char* held = nullptr;     // sessions without a date are left out
+  const char* readers = nullptr;  // reading of other readers is left out
+};
+
 struct Layout {
   Area area;
+  Notes notes;
   int top = 0;  // of the first day, without the cut note
   Heights heights;
 };
 
-// dateNote: the note on estimated dates, or nullptr. It and the note on other readers take room on every page.
-Layout measure(const GfxRenderer& renderer, const Area& area, const TimelineStore& store, const char* dateNote);
-void draw(const GfxRenderer& renderer, const Layout& layout, const Pager& pager, const TimelineStore& store,
-          const char* dateNote);
+Layout measure(const GfxRenderer& renderer, const Area& area, const TimelineStore& store, const Notes& notes);
+void draw(const GfxRenderer& renderer, const Layout& layout, const Pager& pager, const TimelineStore& store);
 // The item of the page at y, or -1.
 int itemAt(const Layout& layout, const Pager& pager, int y);
 // A message in place of the journal, wrapped and centered.

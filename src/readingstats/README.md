@@ -440,20 +440,30 @@ one.
     refresh) with the dated figures. With nothing held, with Quick Resume or an
     upstream sleep mode: no second drawing. Failure signs: a blank or white
     page, a redraw on every sleep, figures that still miss the session.
-18. **Timeline.** Hub > Timeline. Expected, after a short "Loading": the header "Timeline" with the
-    week ("Dec 14 to Dec 20"), a line for that week such as "4 h 27 min, 6 days, 3 books", then one
-    entry per day, newest first, with a dot on a vertical line: the day in bold with its total, and
-    under it each book with "38% to 44%, 42 min". A book read only on another reader shows the time alone.
-    The day a book reached 98% has a "Finished" badge. A day without reading is one line, "No
-    reading". Down goes to the next book, then to the next page; each week starts a new page, back to
-    the oldest day with reading of the last 12 weeks. Hold Down or Up, or swipe, for a whole page. Select, or a tap on
-    a book, opens its Book Stats, also for a book in progress; Back returns to the same book, and Back
-    again to the hub. Turn the orientation and open it again: the text stays clear of the button hints. With an
-    estimated date: the note "Estimated until Wi-Fi sync". When data was left out: "Some reading up to
-    <date> is not shown" or "Some reading on other readers is not shown", and "--" on a day that may
-    miss reading. No sessions: "No reading sessions yet…". With a long session log, note the load time in the
-    serial log ("RSTIME: N entries in M ms"). Failure signs: a text over another, a book missing or
-    listed twice, a page that Up and Down skip, "File open failed" from Select.
+18. **Timeline.** Hub > Timeline.
+
+    Content, after a short "Loading": the header "Timeline" with the week ("Dec 14 to Dec 20"), a line for
+    that week such as "4 h 27 min, 6 days, 3 books", then one entry per day, newest first, with a dot on a
+    vertical line: the day in bold with its total, and under it each book with "38% to 44%, 42 min". A short
+    move shows two decimals ("44.10% to 44.40%"). A book read only on another reader shows the time alone. The
+    day a book reached 98% has a "Finished" badge. A day without reading is one line, "No reading".
+
+    Navigation: Down goes to the next book, then to the next page. Each week starts a new page, back to the
+    oldest day with reading of the last 12 weeks. Hold Down or Up, or swipe, for a whole page. Select, or a tap
+    on a book, opens its Book Stats, also for a book in progress; an unfinished book read only on another
+    reader has no progress figure there. Back returns to the same book, and Back again to the hub. Change the
+    screen orientation, then open Timeline again: the text stays clear of the button hints.
+
+    Notes: with an estimated date, "Estimated until Wi-Fi sync". With sessions that wait for a date (read 6
+    hours or more after the last sync, or after a power cut), "Sessions waiting for a date are not shown yet"
+    and "--" on empty days they may belong to; after a Wi-Fi sync they appear. When data was left out, "Some
+    reading up to <date> is not shown" or "Some reading on other readers is not shown", and "--" on a day that
+    may miss reading. With no sessions at all, "No reading sessions yet…"; on a reader that never had a time,
+    the never-synced note.
+
+    With a long session log, note the load time in the serial log ("RSTIME: N entries in M ms"). Failure
+    signs: a text over another, a book missing or listed twice, a page that Up and Down skip, "File open
+    failed" from Select.
 
 ### Keep clock during sleep
 

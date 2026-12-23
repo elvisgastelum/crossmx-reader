@@ -52,7 +52,7 @@ constexpr HubPress pressHubKey(const HubState& state, const HubKey key) {
       return {HubAction::Focus, false, state.row + 1 < menuRowCount() ? state.row + 1 : 0};
     case HubKey::Select:
       if (state.onIcon) return {hubIconAction(state), true, state.row};
-      return {menuRowOpens(menuRowAt(state.row)) ? HubAction::OpenRow : HubAction::None, false, state.row};
+      return {HubAction::OpenRow, false, state.row};
     case HubKey::Back:
       return {HubAction::Leave, state.onIcon, state.row};
   }

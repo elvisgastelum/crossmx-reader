@@ -259,6 +259,14 @@ TEST_F(TimelineScreen, ACutShowsInItsWeekAndDaysBeforeItAreUnknown) {
   EXPECT_TRUE(pager.isUnknown(3));
 }
 
+TEST_F(TimelineScreen, OpensOnTheFirstPageAlsoWhenItHasNoBook) {
+  read(*store, kMonday, 1, 600);
+  open({.page = 25, .day = 10, .book = 20, .emptyDay = 10});
+  EXPECT_EQ(0, pager.first());
+  EXPECT_EQ(kToday, pager.day(pager.first()));
+  EXPECT_EQ(-1, pager.selected());
+}
+
 struct Screen {
   int width, height;
 };
@@ -289,13 +297,13 @@ TEST_F(TimelineScreen, DrawsInsideItsAreaWithoutOverlap) {
     for (const Screen& screen : {Screen{480, 800}, Screen{528, 792}, Screen{800, 480}}) {
       const GfxRenderer renderer(screen.width, screen.height);
       const Area area = areaOf(screen);
-      const char* note = tr(STR_RS_ESTIMATED_NOTE);
-      const Layout layout = measure(renderer, area, *store, note);
+      const Notes notes{tr(STR_RS_ESTIMATED_NOTE), tr(STR_RS_HELD_HIDDEN), tr(STR_RS_CUT_READERS)};
+      const Layout layout = measure(renderer, area, *store, notes);
       open(layout.heights);
       EXPECT_GE(layout.heights.page - layout.heights.cutNote, layout.heights.day + layout.heights.book);
       do {
         renderer.clearScreen();
-        draw(renderer, layout, pager, *store, note);
+        draw(renderer, layout, pager, *store);
         for (size_t i = 0; i < renderer.texts.size(); i++) {
           const auto& a = renderer.texts[i];
           EXPECT_GE(a.box.x, area.x) << a.text;
@@ -323,9 +331,9 @@ TEST_F(TimelineScreen, DrawsTheExampleRowsTheBadgeAndADotPerDay) {
   read(*store, kToday, 1, 42 * 60, 3800, 4400, "Dune");
   read(*store, kMonday, 2, 600, 9000, 9900, "Botchan");
   const GfxRenderer renderer(480, 800);
-  const Layout layout = measure(renderer, areaOf({480, 800}), *store, nullptr);
+  const Layout layout = measure(renderer, areaOf({480, 800}), *store, {});
   open(layout.heights);
-  draw(renderer, layout, pager, *store, nullptr);
+  draw(renderer, layout, pager, *store);
   std::vector<std::string> texts;
   for (const auto& text : renderer.texts) texts.push_back(text.text);
   EXPECT_EQ((std::vector<std::string>{"52 min, 2 days, 2 books", "Today, Dec 17", "42 min", "Dune",

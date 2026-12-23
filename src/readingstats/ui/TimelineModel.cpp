@@ -78,9 +78,11 @@ void formatSummary(char* out, const size_t size, const Summary& summary) {
   snprintf(out, size, "%s, %s, %s", time, days, books);
 }
 
-void Pager::open(const TimelineStore& store, const int32_t today) {
+void Pager::open(const TimelineStore& store, const int32_t today, const int32_t heldFrom) {
   store_ = &store;
   today_ = today;
+  heldFrom_ = heldFrom;
+  heights_ = {};
   newestDay_ = std::max<int32_t>(today, store.entry(0).day);
   oldestDay_ = store.entry(store.size() - 1).day;
   if (today != StatsMath::NO_DAY) oldestDay_ = std::min(oldestDay_, today);
@@ -135,10 +137,15 @@ void Pager::split() {
 
 void Pager::layout(const Heights& heights) {
   if (heights == heights_) return;
+  const bool firstLayout = heights_ == Heights{};
   const int kept = selected_ >= 0 ? selected_ : first();
   const int selected = selected_;
   heights_ = heights;
   split();
+  if (firstLayout) {
+    showPage(0);
+    return;
+  }
   int page = pages_ - 1;
   while (starts_[page] > kept) page--;
   showPage(page);
@@ -229,8 +236,9 @@ bool Pager::showsCut() const {
 }
 
 bool Pager::isUnknown(const int index) const {
+  if (items_[index].isBook()) return false;
   const int32_t cut = store_->cutDay();
-  return !items_[index].isBook() && cut != StatsMath::NO_DAY && day(index) <= cut;
+  return (cut != StatsMath::NO_DAY && day(index) <= cut) || (heldFrom_ != StatsMath::NO_DAY && day(index) >= heldFrom_);
 }
 
 }  // namespace timeline

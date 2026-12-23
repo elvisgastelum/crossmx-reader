@@ -30,7 +30,7 @@ class TimelineActivity final : public Activity {
   readingstats::timeline::Pager pager;
   readingstats::timeline::Layout layout;  // of the last render; loop() maps taps with it
   const char* message = nullptr;          // tr() text
-  const char* dateNote = nullptr;
+  readingstats::timeline::Notes notes;
   bool opened = false;  // first frame drawn
 
   ButtonNavigator buttonNavigator;

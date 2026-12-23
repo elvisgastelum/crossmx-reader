@@ -259,11 +259,18 @@ TEST_F(BookStatsScreenTest, ABookOfOtherReadersOpensByDocumentWithoutAPercent) {
   const std::string item = std::string("{\"device_id\":\"DEV00001\",\"document\":\"") + kOtherDoc +
                            "\",\"title\":\"Botchan\",\"author\":\"Natsume Soseki\","
                            "\"stats\":{\"sessions\":1,\"seconds\":600,\"pages\":9}}";
-  for (const bool listed : {false, true}) {
+  std::string many = "{\"device_id\":\"DEV00001\"}";  // more readers than the cache keeps
+  for (size_t i = 0; i < statsParsers::MAX_DEVICES; i++)
+    many += ",{\"device_id\":\"MORE" + std::to_string(1000 + i) + "\"}";
+  struct Case {
+    bool listed, cut;
+  };
+  for (const auto [listed, cut] : {Case{false, false}, Case{true, false}, Case{false, true}}) {
     const std::string activity =
         listed ? std::string("{\"document\":\"") + kOtherDoc + "\",\"percentage\":0.5}" : std::string();
     fakehttp::reset();
-    fakehttp::reply(200, "{\"sessions\":1,\"seconds\":600,\"devices\":[{\"device_id\":\"DEV00001\"}]}");
+    fakehttp::reply(200, std::string("{\"sessions\":1,\"seconds\":600,\"devices\":[") +
+                             (cut ? many : "{\"device_id\":\"DEV00001\"}") + "]}");
     fakehttp::reply(404, "");  // overview
     fakehttp::reply(200, "{\"books\":[" + activity + "]}");
     fakehttp::reply(404, "");  // the device's snapshot
@@ -277,6 +284,7 @@ TEST_F(BookStatsScreenTest, ABookOfOtherReadersOpensByDocumentWithoutAPercent) {
     const auto texts = allTexts();
     EXPECT_TRUE(has(texts, "Botchan")) << listed;
     EXPECT_TRUE(has(texts, "10m")) << listed;
+    EXPECT_EQ(cut, has(texts, tr(STR_RS_CUT_READERS)));
     for (const std::string& text : texts) EXPECT_EQ(std::string::npos, text.find('%')) << text;
     Activity::stack.pop_back();
   }

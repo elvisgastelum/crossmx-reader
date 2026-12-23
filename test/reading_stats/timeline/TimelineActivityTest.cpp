@@ -18,11 +18,14 @@ namespace {
 
 constexpr int32_t kToday = 9847;  // 2026-12-17, a Thursday
 localStats::Today g_today;
+int32_t g_heldFrom = StatsMath::NO_DAY;
 std::string g_opened;  // the document Book Stats was opened with
 
 }  // namespace
 
 localStats::Today localStats::today() { return g_today; }
+localStats::Clock localStats::clockNow() { return {}; }
+int32_t localStats::oldestUndatedDay(const Clock&) { return g_heldFrom; }
 
 std::unique_ptr<Activity> BookStatsActivity::createForDocument(GfxRenderer& renderer, MappedInputManager& input,
                                                                const char* document) {
@@ -59,6 +62,7 @@ class TimelineActivityTest : public ::testing::Test {
     fake::reset();
     I18N.setLanguage(Language::EN);
     g_today = {kToday, timeState::State::Trusted};
+    g_heldFrom = StatsMath::NO_DAY;
     g_opened.clear();
     Activity::finished = 0;
     ButtonNavigator::setMappedInputManager(input);
@@ -167,6 +171,25 @@ TEST_F(TimelineActivityTest, WithoutReadingAMessageShows) {
   shown.clear();
   for (const auto& part : renderer.texts) shown += part.text + " ";
   EXPECT_NE(std::string::npos, shown.find("Waiting for a first network or manual time."));
+}
+
+// Held sessions are not in the journal: their days must not read as days without reading.
+TEST_F(TimelineActivityTest, HeldSessionsAreNamedInsteadOfNoReading) {
+  g_today.state = timeState::State::Estimated;
+  g_heldFrom = kToday - 1;
+  open(line(kToday - 3, 1));
+  EXPECT_NE(nullptr, text(tr(STR_RS_ESTIMATED_NOTE)));
+  EXPECT_NE(nullptr, text(tr(STR_RS_HELD_HIDDEN)));
+  EXPECT_EQ(2, std::count_if(renderer.texts.begin(), renderer.texts.end(),
+                             [](const GfxRenderer::Text& text) { return text.text == "--"; }));
+  EXPECT_NE(nullptr, text("No reading"));  // kToday - 2, before the held sessions
+
+  fake::reset();
+  open("");
+  std::string shown;
+  for (const auto& part : renderer.texts) shown += part.text + " ";
+  EXPECT_NE(std::string::npos, shown.find("Sessions waiting for a date"));
+  EXPECT_EQ(std::string::npos, shown.find("No reading sessions yet."));
 }
 
 TEST_F(TimelineActivityTest, TheEstimatedNoteFollowsTheTimeState) {

@@ -17,8 +17,5 @@ constexpr MenuRow menuRowAt(const int position) {
   return static_cast<MenuRow>(position);
 }
 
-// True when Select opens a screen from the row.
-constexpr bool menuRowOpens(const MenuRow row) { return row != MenuRow::Count; }
-
 }  // namespace readingstats
 #endif

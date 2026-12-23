@@ -61,9 +61,11 @@ class Pager {
   static constexpr size_t MAX_ITEMS = TimelineStore::MAX_ENTRIES + 7;
   static_assert(TimelineStore::MAX_ENTRIES <= NO_BOOK && MAX_ITEMS <= UINT8_MAX);
 
-  // Shows the newest week. The store must hold at least one entry.
-  void open(const TimelineStore& store, int32_t today);
-  // Splits the week into pages. New heights keep the selected book, else the first item, on the page shown.
+  // Shows the newest week. The store must hold at least one entry. heldFrom: from this day on, reading that is not in
+  // the store may exist (localStats::oldestUndatedDay()).
+  void open(const TimelineStore& store, int32_t today, int32_t heldFrom = StatsMath::NO_DAY);
+  // Splits the week into pages. The first call shows the first page; later, new heights keep the selected book, else
+  // the first item, on the page shown.
   void layout(const Heights& heights);
 
   // Step to the next older (true) or newer book; past the last one of the page, to the next page, which can have no
@@ -107,6 +109,7 @@ class Pager {
 
   const TimelineStore* store_ = nullptr;
   int32_t today_ = StatsMath::NO_DAY;
+  int32_t heldFrom_ = StatsMath::NO_DAY;
   int32_t newestDay_ = 0;
   int32_t oldestDay_ = 0;
   int32_t monday_ = 0;

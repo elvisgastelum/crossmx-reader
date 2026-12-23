@@ -249,7 +249,6 @@ void ReadingStatsMenuActivity::activateIndex(const int index) {
   app.clearTapFlash();
   iconFocused = false;
   nav.selected = index;
-  if (!readingstats::menuRowOpens(row)) return;
   std::unique_ptr<Activity> child;
   switch (row) {
     case MenuRow::Timeline:
@@ -258,9 +257,11 @@ void ReadingStatsMenuActivity::activateIndex(const int index) {
     case MenuRow::FinishedBooks:
       child = FinishedBooksActivity::create(renderer, mappedInput);
       break;
-    default:
+    case MenuRow::Rhythm:
       child = RhythmActivity::create(renderer, mappedInput);
       break;
+    case MenuRow::Count:
+      return;
   }
   if (child) {
     startActivityForResult(std::move(child), nullptr);
