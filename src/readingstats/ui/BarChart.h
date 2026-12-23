@@ -42,9 +42,22 @@ constexpr int barHeight(const uint32_t value, const uint32_t largest, const int 
   return scaled == 0 ? 1 : static_cast<int>(scaled);
 }
 
+// Filled pixels of a progress bar with room for width pixels. Any progress above
+// zero keeps at least 1 px.
+constexpr int progressFill(const uint8_t percent, const int width) {
+  if (percent == 0 || width <= 0) return 0;
+  if (percent >= 100) return width;
+  const int filled = width * percent / 100;
+  return filled == 0 ? 1 : filled;
+}
+
 // Draws the chart inside the box: values on top, bars, labels at the bottom.
 // Uses stack buffers only, so it is safe on every repaint.
 void draw(GfxRenderer& renderer, int x, int y, int width, int height, const BarChartData& data);
+
+// An outlined bar filled to percent, with the percent text to its right, all
+// inside the box.
+void drawProgress(GfxRenderer& renderer, int x, int y, int width, int height, uint8_t percent);
 
 }  // namespace BarChart
 }  // namespace readingstats

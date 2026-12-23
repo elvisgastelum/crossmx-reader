@@ -1,4 +1,5 @@
 #include <ArduinoJson.h>
+#include <HalStorage.h>
 #include <I18n.h>
 #include <KOReaderSyncClient.h>
 #include <gtest/gtest.h>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "FinishedBooksRows.h"
+#include "SessionLogReader.h"
 #include "StatsCache.h"
 #include "StatsMath.h"
 #include "StatsMerge.h"
@@ -19,7 +21,7 @@
 #include "StatsSource.h"
 
 // Local stats merged with the server cache: this device plus each other device's book rows once,
-// the 100% rule, the larger chart week, and the no-clock screen rules.
+// the finished rule, the larger chart week, and the no-clock screen rules.
 
 namespace {
 
@@ -150,30 +152,46 @@ class StatsMergeTest : public ::testing::Test {
   }
 };
 
-TEST_F(StatsMergeTest, ScopeTexts) {
-  EXPECT_STREQ("All Devices", StatsMerge::scopeText(StatsMerge::Scope::ALL_DEVICES));
-  EXPECT_STREQ("This Device", StatsMerge::scopeText(StatsMerge::Scope::THIS_DEVICE));
-}
-
 // ---- Server books ----
 
-TEST_F(StatsMergeTest, OnlyAHundredPercentCountsAsFinished) {
+TEST_F(StatsMergeTest, ServerBooksFollowTheFinishedRule) {
   auto activity = std::make_unique<statsParsers::Activity>();
-  // 99.7% with a finished_at, as the server's own 98% rule marks it: not finished here.
-  activity->books[0] = activityBook("aaaa", 9970, kToday - 9, kToday - 1);
-  activity->books[1] = activityBook("BBBB", StatsMath::FINISHED_BP, kToday - 9, kToday - 2);
-  activity->bookCount = 2;
-  activity->booksTotal = 2;
+  activity->books[0] = activityBook("aaaa", 9700, kToday - 9, NO_DAY);
+  activity->books[1] = activityBook("BBBB", 9800, kToday - 9, kToday - 2);
+  activity->books[2] = activityBook("cccc", 9700, kToday - 9, kToday - 1);  // a manual status or a device's finish date
+  activity->books[3] = activityBook("dddd", 9800, kToday - 9, NO_DAY);
+  activity->bookCount = 4;
+  activity->booksTotal = 4;
   auto server = std::make_unique<StatsMerge::ServerBooks>();
   ASSERT_TRUE(StatsMerge::addActivity(*server, *activity));
 
-  ASSERT_EQ(2u, server->count);
+  ASSERT_EQ(4u, server->count);
   EXPECT_FALSE(server->books[0].finished);
   EXPECT_EQ(NO_DAY, server->books[0].finishDay);
   EXPECT_TRUE(server->books[1].finished);
   EXPECT_EQ(kToday - 2, server->books[1].finishDay);
   EXPECT_EQ(kToday - 9, server->books[1].firstDay);
+  EXPECT_TRUE(server->books[2].finished);
+  EXPECT_EQ(kToday - 1, server->books[2].finishDay);
+  EXPECT_TRUE(server->books[3].finished);
+  EXPECT_EQ(NO_DAY, server->books[3].finishDay);
   EXPECT_EQ(&server->books[1], StatsMerge::find(*server, "bbbb"));  // either case
+}
+
+TEST_F(StatsMergeTest, ServerFinishDayWinsWhenKnown) {
+  const StatsCache::Book local = localBook(kDoc, true, kToday - 5, kToday - 1, 600, 0, 2);
+  StatsMerge::ServerBook server{};
+  server.firstDay = NO_DAY;
+  server.finishDay = kToday - 3;
+  server.finished = true;
+  StatsMerge::MergedBook merged;
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_EQ(kToday - 3, merged.book.finishDay);
+
+  server.finishDay = NO_DAY;
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_TRUE(merged.finished);
+  EXPECT_EQ(kToday - 1, merged.book.finishDay);
 }
 
 TEST_F(StatsMergeTest, ACutActivityListIsNotMerged) {
@@ -215,6 +233,46 @@ TEST_F(StatsMergeTest, ABookOnBothSidesCountsOnce) {
   EXPECT_TRUE(StatsMerge::claimLocal(*server, localBook("eeee", true, kToday - 9, kToday, 600, 0, 1)));
 }
 
+std::string logLine(const char digit, const int toBp) {
+  char out[160];
+  const long long start = SessionLogReader::MIN_DATED_START + int64_t{kToday - 1} * kDaySeconds;
+  snprintf(out, sizeof(out), "{\"doc\":\"%s\",\"start\":%lld,\"secs\":600,\"tz\":0,\"to\":%d,\"title\":\"Dune\"}\n",
+           std::string(32, digit).c_str(), start, toBp);
+  return out;
+}
+
+TEST_F(StatsMergeTest, ForEachFinishedVisitsEveryFinishedBookOnce) {
+  fake::reset();
+  // Finished here; open here and finished on the server; open on both sides.
+  fake::add(SessionLogReader::LOG_PATH, logLine('a', 9900) + logLine('b', 4000) + logLine('c', 4000));
+  ASSERT_NE(StatsCache::UpdateResult::FAILED, StatsCache::update());
+  auto activity = std::make_unique<statsParsers::Activity>();
+  const auto doc = [](const char digit) { return std::string(32, digit); };
+  activity->books[0] = activityBook(doc('B').c_str(), StatsMath::FINISHED_BP, kToday - 9, kToday - 2);
+  activity->books[1] = activityBook(doc('c').c_str(), 5000, kToday - 9, NO_DAY);
+  activity->books[2] = activityBook(doc('d').c_str(), StatsMath::FINISHED_BP, kToday - 9, kToday - 2);
+  activity->bookCount = 3;
+  activity->booksTotal = 3;
+  auto server = std::make_unique<StatsMerge::ServerBooks>();
+  ASSERT_TRUE(StatsMerge::addActivity(*server, *activity));
+
+  using Seen = std::vector<uint32_t>;
+  const StatsMerge::FinishedVisitor visit = [](const StatsMerge::MergedBook& book, const uint32_t index, void* seen) {
+    EXPECT_TRUE(book.finished);
+    static_cast<Seen*>(seen)->push_back(index);
+  };
+  Seen merged;
+  EXPECT_TRUE(StatsMerge::forEachFinished(server.get(), visit, &merged));
+  EXPECT_EQ((Seen{0, 1, StatsMerge::SERVER_ROW | 2}), merged);
+  EXPECT_EQ(1u, StatsMerge::serverOnlyFinished(*server));
+
+  Seen local;
+  EXPECT_TRUE(StatsMerge::forEachFinished(nullptr, visit, &local));
+  EXPECT_EQ(Seen{0}, local);
+  fake::reset();
+  EXPECT_FALSE(StatsMerge::forEachFinished(server.get(), visit, &local));
+}
+
 TEST_F(StatsMergeTest, NoServerCacheMeansNoServerBooks) {
   auto server = std::make_unique<StatsMerge::ServerBooks>();
   EXPECT_FALSE(StatsMerge::loadServerBooks(*server));
@@ -248,7 +306,7 @@ TEST_F(StatsMergeTest, OtherDeviceRowsAreAddedOnceToTheLocalBook) {
   EXPECT_FALSE(merged.finished);
 }
 
-TEST_F(StatsMergeTest, ThisDevicesOwnRowsAreNeverAdded) {
+TEST_F(StatsMergeTest, OwnRowsAreNeverAdded) {
   const auto summary = summaryOf({kOwnId, kOther});
   g_records = {device("aabbccddeeff", {row(kDoc, 3, 900)}), device(kOwnId, {row(kDoc, 3, 900)})};
   auto scratch = std::make_unique<statsParsers::DeviceBooks>();
@@ -293,7 +351,7 @@ TEST_F(StatsMergeTest, TwoOtherDevicesAreBothAdded) {
   EXPECT_EQ(50u, StatsMerge::find(*server, "BBBB")->seconds);
 }
 
-TEST_F(StatsMergeTest, CutDeviceListOrCutRowsKeepThisDevice) {
+TEST_F(StatsMergeTest, CutDeviceListOrCutRowsKeepLocalData) {
   auto summary = summaryOf({kOther});
   g_records = {device(kOther, {row(kDoc, 3, 900)})};
   auto scratch = std::make_unique<statsParsers::DeviceBooks>();
@@ -311,7 +369,7 @@ TEST_F(StatsMergeTest, CutDeviceListOrCutRowsKeepThisDevice) {
   EXPECT_FALSE(StatsMerge::addOtherDevices(*server, devicesOf(summary, *scratch)));
 }
 
-TEST_F(StatsMergeTest, MissingSummaryKeepsThisDevice) {
+TEST_F(StatsMergeTest, MissingSummaryKeepsLocalData) {
   auto scratch = std::make_unique<statsParsers::DeviceBooks>();
   auto server = std::make_unique<StatsMerge::ServerBooks>();
   StatsMerge::OtherDevices devices;
@@ -379,7 +437,7 @@ TEST_F(StatsMergeTest, FinishedRuleIsUnchanged) {
   StatsMerge::mergeBook(open, StatsMerge::find(*server, kDoc), nullptr, merged);
   EXPECT_FALSE(merged.finished);
 
-  // The activity at 100% finishes it; so does a local finish.
+  // A finished activity book finishes it; so does a local finish.
   StatsMerge::find(*server, kDoc)->finished = true;
   StatsMerge::mergeBook(open, StatsMerge::find(*server, kDoc), nullptr, merged);
   EXPECT_TRUE(merged.finished);
@@ -507,9 +565,9 @@ TEST_F(StatsMergeTest, NoClockShowsMergedTimeWithoutDates) {
   EXPECT_STREQ("1h 00m", row.detail);
   rsf::BookStatsRows rows;
   StatsMerge::buildBookStats(merged, false, rows);
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_STARTED)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_FINISHED)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_DAYS_TO_FINISH)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_STARTED)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_FINISHED)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_DAYS_TO_FINISH)));
   EXPECT_STREQ("1h 00m", valueOf(rows, tr(STR_RS_READING_TIME)));
   EXPECT_TRUE(hasRow(rows, tr(STR_RS_SESSIONS)));  // every device's sessions are counted
 
@@ -532,7 +590,8 @@ TEST_F(StatsMergeTest, ServerOnlyBookTakesTheRows) {
 
   rsf::ListRow row{};
   StatsMerge::makeListRow(merged, StatsMerge::SERVER_ROW, false, row);
-  EXPECT_STREQ(kDoc, row.title);  // the server sends no title
+  EXPECT_STREQ("Untitled book", row.title);  // no row, so no title: never the hash
+  EXPECT_STREQ("", merged.author);
   EXPECT_STREQ("", row.detail);
   StatsMerge::makeListRow(merged, StatsMerge::SERVER_ROW, true, row);
   EXPECT_EQ(nullptr, strstr(row.detail, "0m"));
@@ -541,9 +600,10 @@ TEST_F(StatsMergeTest, ServerOnlyBookTakesTheRows) {
   rsf::BookStatsRows rows;
   StatsMerge::buildBookStats(merged, true, rows);
   EXPECT_TRUE(hasRow(rows, tr(STR_RS_FINISHED)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_READING_TIME)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_SESSIONS)));
-  EXPECT_FALSE(hasRow(rows, tr(STR_RS_AVG_SESSION)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_READING_TIME)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_SESSIONS)));
+  EXPECT_STREQ("--", valueOf(rows, tr(STR_RS_AVG_SESSION)));
+  EXPECT_EQ(6, rows.count);
 }
 
 TEST_F(StatsMergeTest, ServerOnlyBookShowsTimeAndSessionsWithRows) {
@@ -571,6 +631,52 @@ TEST_F(StatsMergeTest, ServerOnlyBookShowsTimeAndSessionsWithRows) {
   StatsMerge::buildBookStats(merged, true, rows);
   EXPECT_STREQ("1h 00m", valueOf(rows, tr(STR_RS_READING_TIME)));
   EXPECT_TRUE(hasRow(rows, tr(STR_RS_SESSIONS)));
+}
+
+// A row with metadata, as the parser fills it.
+statsParsers::DeviceBook titled(const char* document, const char* title, const char* author) {
+  statsParsers::DeviceBook b = row(document, 1, 60);
+  snprintf(b.title, sizeof(b.title), "%s", title);
+  snprintf(b.author, sizeof(b.author), "%s", author);
+  return b;
+}
+
+TEST_F(StatsMergeTest, ServerOnlyBookTakesTheFirstKnownTitleAndAuthor) {
+  const auto summary = summaryOf({kOther, kOther2});
+  g_records = {device(kOther, {titled(kDoc, "", "")}), device(kOther2, {titled(kDoc, "Botchan", "Natsume Soseki")})};
+  auto scratch = std::make_unique<statsParsers::DeviceBooks>();
+  auto server = serverWith({kDoc});
+  ASSERT_TRUE(StatsMerge::addOtherDevices(*server, devicesOf(summary, *scratch)));
+  StatsMerge::MergedBook merged;
+  StatsMerge::serverOnlyBook(server->books[0], merged);
+  EXPECT_STREQ("Botchan", merged.book.title);
+  EXPECT_STREQ("Natsume Soseki", merged.author);
+  rsf::ListRow listRow{};
+  StatsMerge::makeListRow(merged, StatsMerge::SERVER_ROW, true, listRow);
+  EXPECT_STREQ("Botchan", listRow.title);
+
+  // A later device's title does not replace the first one.
+  g_records = {device(kOther, {titled(kDoc, "Kokoro", "")}), device(kOther2, {titled(kDoc, "Botchan", "")})};
+  server = serverWith({kDoc});
+  ASSERT_TRUE(StatsMerge::addOtherDevices(*server, devicesOf(summary, *scratch)));
+  EXPECT_STREQ("Kokoro", server->books[0].title);
+}
+
+TEST_F(StatsMergeTest, LocalTitleWinsOverTheServerTitle) {
+  StatsMerge::ServerBook server{};
+  snprintf(server.title, sizeof(server.title), "Server title");
+  snprintf(server.author, sizeof(server.author), "Frank Herbert");
+  StatsCache::Book local = localBook(kDoc, true, kToday - 3, kToday, 1200, 0, 2);
+  StatsMerge::MergedBook merged;
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_STREQ("Dune", merged.book.title);
+  EXPECT_STREQ("Frank Herbert", merged.author);
+  local.title[0] = '\0';
+  StatsMerge::mergeBook(local, &server, nullptr, merged);
+  EXPECT_STREQ("Server title", merged.book.title);
+  StatsMerge::mergeBook(local, nullptr, nullptr, merged);
+  EXPECT_STREQ("", merged.book.title);
+  EXPECT_STREQ("", merged.author);
 }
 
 TEST_F(StatsMergeTest, LocalOnlyBookKeepsEveryRow) {

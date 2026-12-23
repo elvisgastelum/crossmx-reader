@@ -11,6 +11,7 @@
 #include "SessionLogReader.h"
 #include "StatsCache.h"
 #include "StatsMath.h"
+#include "sync/UploadState.h"
 
 namespace {
 
@@ -835,6 +836,45 @@ TEST_F(StatsCacheTest, VersionOneCacheRebuilds) {
   EXPECT_FALSE(StatsCache::load(*summary));
   ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
   EXPECT_EQ(good, cacheBytes());
+}
+
+// What firmware with the 100% rule wrote: version 2, same layout, a book at 98% still open.
+TEST_F(StatsCacheTest, VersionTwoCacheRebuildsWithThe98PercentRule) {
+  append({DOC_A, at(TODAY - 9), 600, 0, 0, 9700});
+  append({DOC_A, at(TODAY - 8), 600, 0, 9700, 9800});
+  append({DOC_B, at(TODAY - 7), 600, 0, 0, 9700, "Book B"});
+  UploadState upload;
+  ASSERT_EQ(UploadState::Load::NONE, upload.load("reader@sync.test"));
+  ASSERT_TRUE(upload.create("reader@sync.test"));
+  const std::string log = fake::contents(LOG);
+  const std::string uploadState = fake::contents(UploadState::PATH);
+  ASSERT_GE(uploadState.size(), UploadState::HEADER_SIZE);
+
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  const std::string good = cacheBytes();
+  std::string old = good;
+  old[0] = 2;
+  old[44] = 0;  // books finished
+  const size_t bookA = good.size() - 2 * StatsCache::BOOK_RECORD_SIZE;
+  old[bookA + 178] = 0;                    // finished flag
+  old.replace(bookA + 104, 4, 4, '\xff');  // finish day: NO_DAY
+  fake::add(StatsCache::PATH, old);
+  auto summary = std::make_unique<StatsCache::Summary>();
+  EXPECT_FALSE(StatsCache::load(*summary));
+
+  ASSERT_EQ(UpdateResult::REBUILT, StatsCache::update());
+  EXPECT_EQ(good, cacheBytes());
+  EXPECT_EQ(1u, loaded()->booksFinished);
+  StatsCache::Book b{};
+  ASSERT_TRUE(StatsCache::findBook(DOC_A, b));
+  EXPECT_TRUE(b.finished);
+  EXPECT_EQ(TODAY - 8, b.finishDay);
+  ASSERT_TRUE(StatsCache::findBook(DOC_B, b));
+  EXPECT_FALSE(b.finished);
+  expectMatchesLog(true, TODAY);
+
+  EXPECT_EQ(log, fake::contents(LOG));
+  EXPECT_EQ(uploadState, fake::contents(UploadState::PATH));  // holds the counter id
 }
 
 // Held sessions are shown by the read-time overlay only; the cache never reads their file.

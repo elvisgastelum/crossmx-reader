@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "MappedInputManager.h"
+#include "WrapText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -19,80 +20,7 @@ constexpr int kRowPadding = 10;      // total vertical padding of a row
 constexpr int kHeadingPadding = 14;  // total vertical padding of a heading
 constexpr int kNotePadding = 8;      // total vertical padding of a note
 constexpr int kColumnGap = 16;       // between the label and the value of a row
-constexpr size_t kLineBytes = 128;   // longest wrapped line
-
-// Copies up to srcLen bytes of src into dst (capacity cap), cutting at a UTF-8
-// boundary so a multi-byte sequence is never split. nullptr copies "".
-void copyText(char* dst, const size_t cap, const char* src, size_t srcLen = SIZE_MAX) {
-  size_t n = 0;
-  if (src != nullptr) {
-    while (n < srcLen && src[n] != '\0') ++n;
-  }
-  if (n > cap - 1) n = cap - 1;
-  // Stopping on a continuation byte (10xxxxxx) means the cut is mid-character.
-  while (n > 0 && src != nullptr && src[n] != '\0' && n < srcLen && (static_cast<uint8_t>(src[n]) & 0xC0) == 0x80) --n;
-  if (n > 0) memcpy(dst, src, n);
-  dst[n] = '\0';
-}
-
-// Greedy word wrap into a stack line buffer; GfxRenderer::wrappedText returns
-// a std::vector, which would allocate on every page flip. A word wider than the width gets
-// its own line and may be clipped. Draws only when draw is true, so one routine
-// measures and paints. Returns the line count.
-int wrapText(const GfxRenderer& renderer, const int fontId, const char* text, const int x, const int y, const int width,
-             const bool center, const bool draw) {
-  const int lineHeight = renderer.getLineHeight(fontId);
-  char line[kLineBytes];
-  size_t lineLen = 0;
-  line[0] = '\0';
-  int lines = 0;
-
-  const auto flush = [&]() {
-    if (lineLen == 0) return;
-    if (draw) {
-      const int lineX = center ? x + (width - renderer.getTextWidth(fontId, line)) / 2 : x;
-      renderer.drawText(fontId, lineX, y + lines * lineHeight, line);
-    }
-    ++lines;
-    lineLen = 0;
-    line[0] = '\0';
-  };
-
-  const char* p = text;
-  while (p != nullptr && *p != '\0') {
-    while (*p == ' ') ++p;
-    const char* end = p;
-    while (*end != '\0' && *end != ' ') ++end;
-    if (end == p) break;
-    const size_t wordLen = static_cast<size_t>(end - p);
-
-    if (lineLen > 0) {
-      // Try the word on the current line.
-      char joined[kLineBytes];
-      const size_t joinedLen = lineLen + 1 + wordLen;
-      bool fits = false;
-      if (joinedLen < kLineBytes) {
-        memcpy(joined, line, lineLen);
-        joined[lineLen] = ' ';
-        memcpy(joined + lineLen + 1, p, wordLen);
-        joined[joinedLen] = '\0';
-        fits = renderer.getTextWidth(fontId, joined) <= width;
-      }
-      if (fits) {
-        memcpy(line, joined, joinedLen + 1);
-        lineLen = joinedLen;
-        p = end;
-        continue;
-      }
-      flush();
-    }
-    copyText(line, kLineBytes, p, wordLen);
-    lineLen = strlen(line);
-    p = end;
-  }
-  flush();
-  return lines;
-}
+constexpr int kProgressPadding = 8;  // total vertical padding of a progress bar
 
 constexpr char kEllipsis[] = "\xe2\x80\xa6";  // U+2026, as truncatedText appends it
 constexpr size_t kEllipsisBytes = sizeof(kEllipsis) - 1;
@@ -136,6 +64,7 @@ bool PagedStatsView::add(const Kind kind) {
   item.value[0] = '\0';
   item.note = nullptr;
   item.chart = nullptr;
+  item.percent = 0;
   item.labelFit = kWhole;
   item.valueFit = kWhole;
   item.height = 0;
@@ -169,6 +98,12 @@ bool PagedStatsView::addChart(const BarChartData* chart, const uint16_t height) 
   if (chart == nullptr || !add(Kind::Chart)) return false;
   items_[count_ - 1].chart = chart;
   items_[count_ - 1].height = height;
+  return true;
+}
+
+bool PagedStatsView::addProgress(const uint8_t percent) {
+  if (!add(Kind::Progress)) return false;
+  items_[count_ - 1].percent = percent;
   return true;
 }
 
@@ -218,6 +153,9 @@ void PagedStatsView::layout(GfxRenderer& renderer, const int width, const int pa
         break;
       case Kind::Chart:
         break;  // height was given by the caller
+      case Kind::Progress:
+        item.height = static_cast<uint16_t>(renderer.getLineHeight(SMALL_FONT_ID) + kProgressPadding);
+        break;
     }
     heights[i] = item.height;
   }
@@ -264,6 +202,10 @@ void PagedStatsView::renderBody(GfxRenderer& renderer, const int x, const int y,
         break;
       case Kind::Chart:
         BarChart::draw(renderer, x, itemY, width, item.height, *item.chart);
+        break;
+      case Kind::Progress:
+        BarChart::drawProgress(renderer, x, itemY + kProgressPadding / 2, width, item.height - kProgressPadding,
+                               item.percent);
         break;
     }
     itemY += item.height;

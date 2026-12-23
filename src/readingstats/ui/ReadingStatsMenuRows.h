@@ -5,8 +5,8 @@
 
 namespace readingstats {
 
-// Rows of the Reading Statistics menu, in display order.
-enum class MenuRow : uint8_t { ThisDevice, AllDevices, Rhythm, FinishedBooks, Count };
+// Rows of the statistics hub, in display order.
+enum class MenuRow : uint8_t { Timeline, FinishedBooks, Rhythm, Count };
 
 // Every board lists every row: Rhythm explains itself while the time is not known.
 constexpr int menuRowCount() { return static_cast<int>(MenuRow::Count); }

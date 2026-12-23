@@ -421,7 +421,7 @@ Outcome uploadBooks(SyncRequest& sync, StatsSyncClient& client, Context& ctx) {
 
 uint8_t markBit(const Endpoint endpoint) { return static_cast<uint8_t>(1u << static_cast<uint8_t>(endpoint)); }
 
-// Keeps the result of an upload run for the All Devices screen, for this sync account. The
+// Keeps the result of an upload run for this sync account. No screen reads it. The
 // clock time is 0 when the clock is not set.
 void recordResult(const UploadState::Result result, const std::string& account) {
   const int64_t now = readingSessionLog::clockNow();
@@ -469,7 +469,7 @@ Outcome run(SyncRequest& sync, StatsSyncClient& client, const int32_t today, con
 }  // namespace
 
 StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClient& client, const int32_t today) {
-  return run(sync, client, today, 0);
+  return run(sync, client, today, client.skipped());
 }
 
 namespace {
@@ -483,13 +483,6 @@ int32_t todayNow() {
 
 StatsSyncClient::Outcome StatsUploader::upload(SyncRequest& sync, StatsSyncClient& client) {
   return upload(sync, client, todayNow());
-}
-
-void StatsUploader::uploadAfterSessions(SyncRequest& sync) {
-  StatsSyncClient client(sync, true, StatsSyncClient::Mode::SLEEP);
-  // SLEEP skips marked endpoints, so their snapshots are not built either.
-  [[maybe_unused]] const Outcome outcome = run(sync, client, todayNow(), StatsSyncClient::Unsupported::load());
-  LOG_INF("RSU", "Stats upload after sessions: outcome=%d", static_cast<int>(outcome));
 }
 
 #endif

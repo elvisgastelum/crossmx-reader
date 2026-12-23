@@ -4,9 +4,11 @@
 
 #include <HalPowerManager.h>
 
-// Connects the sleep policy (SleepPolicy.h) to the hardware. Beside the clock log, the saved Wi-Fi networks and the
-// silent clock sync (ClockSyncRun.h) it must not reach the SD card, the settings, an activity, a book, a session or a
-// plugin event, because a timer wake runs it before any of them is ready.
+class GfxRenderer;
+
+// Connects the sleep policy (SleepPolicy.h) to the hardware. A timer wake runs it before setup() has loaded anything,
+// so it uses only the clock log, the saved Wi-Fi networks and the Automatic Sync setting. What else the sync of such a
+// wake needs is loaded by silentWakeSync::run() (SilentWakeSync.h).
 namespace clockSleep {
 
 // How the sleep that starts now treats the clock. Call it with Wi-Fi off, last before the sleep. It writes the clock
@@ -15,11 +17,11 @@ namespace clockSleep {
 HalPowerManager::ClockSleep plan(bool bluetoothOff);
 
 // After a silent start (silentSync::begin()), once gpio.begin(false) ran. It reads the battery before any
-// radio, and when a clock sync is due over a saved network it runs it (the only Wi-Fi of a silent wake, at most
-// silentSync::RADIO_MS from the wake). False: sleep again, plan() uses that battery reading. True: power is
-// pressed, also during the sync, the panel is set up and gpio.getWakeupReason() answers PowerButton, so the boot
-// goes on as usual.
-bool timerWakeBoots();
+// radio, and when a sync is due over a saved network, with Automatic Sync on, it runs silentWakeSync::run() (the only
+// Wi-Fi of a silent wake; no step starts later than silentSync::RADIO_MS from the wake). False: sleep again, plan()
+// uses that battery reading. True: power is pressed, also during the sync, the panel is set up and
+// gpio.getWakeupReason() answers PowerButton, so the boot goes on as usual.
+bool timerWakeBoots(GfxRenderer& renderer);
 
 }  // namespace clockSleep
 

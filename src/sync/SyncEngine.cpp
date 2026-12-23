@@ -11,8 +11,8 @@
 #include "SyncRequest.h"
 #include "clippings/ClippingSync.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/sync/PendingPosition.h"
 #include "readingstats/sync/SeenRecords.h"
-#include "readingstats/sync/StatsNetSession.h"
 #endif
 
 namespace {
@@ -43,9 +43,6 @@ bool syncEngine::syncExtensions(const std::string& bookPath, const std::string& 
   if (offered) {
     if (!bookmarkSync::run(sync, bookPath, documentHash)) LOG_ERR("SYNC", "Bookmark sync failed");
     if (!readingSessionLog::upload(sync)) LOG_ERR("SYNC", "Reading session upload failed");
-#if CROSSMX_READING_STATS  // crossmx: reading-stats
-    StatsNetSession::afterSessions(sync);
-#endif
     LOG_INF("SYNC", "Bookmarks and reading sessions done");
   }
   return clippingsSynced;
@@ -79,8 +76,15 @@ void syncEngine::fetchProgress(const std::string& bookPath, const bool smartSync
         documentIdFor(bookPath, method == DocumentMatchMethod::FILENAME ? DocumentMatchMethod::BINARY
                                                                         : DocumentMatchMethod::FILENAME);
     KOReaderProgress alternate;
-    if (!alternateHash.empty() && alternateHash != pull.documentHash &&
-        KOReaderSyncClient::getProgress(alternateHash, alternate) == KOReaderSyncClient::OK) {
+    KOReaderSyncClient::Error alternateResult = KOReaderSyncClient::NOT_FOUND;
+    if (!alternateHash.empty() && alternateHash != pull.documentHash) {
+      alternateResult = KOReaderSyncClient::getProgress(alternateHash, alternate);
+    }
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+    pull.alternateFailed = alternateHash.empty() || (alternateResult != KOReaderSyncClient::OK &&
+                                                     alternateResult != KOReaderSyncClient::NOT_FOUND);
+#endif
+    if (alternateResult == KOReaderSyncClient::OK) {
       if (pull.result == KOReaderSyncClient::NOT_FOUND) {
         pull.remote = std::move(alternate);
         pull.result = KOReaderSyncClient::OK;
@@ -92,11 +96,12 @@ void syncEngine::fetchProgress(const std::string& bookPath, const bool smartSync
 }
 
 KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress) {
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   int64_t acceptedAt = 0;
   const KOReaderSyncClient::Error result = KOReaderSyncClient::updateProgress(progress, &acceptedAt);
   if (result == KOReaderSyncClient::OK) {
     seenRecords::remember(progress.document, seenRecords::make(progress.progress, progress.percentage, acceptedAt));
+    pendingPosition::clearRemote(progress.document);
   }
   return result;
 #else
@@ -105,7 +110,8 @@ KOReaderSyncClient::Error syncEngine::push(const KOReaderProgress& progress) {
 }
 
 void syncEngine::rememberHandled(const KOReaderProgress& remote) {
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   seenRecords::remember(remote.document, seenRecords::make(remote.progress, remote.percentage, remote.timestamp));
+  pendingPosition::clearRemote(remote.document);
 #endif
 }

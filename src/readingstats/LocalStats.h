@@ -47,6 +47,10 @@ int64_t estimatedStart(const heldSessions::Held& held, const Clock& clock,
 // held file.
 bool addHeld(StatsCache::Summary& summary, const Clock& clock);
 
+// The oldest estimated day of the held sessions addHeld adds, for a screen that leaves them out: a day from it on may
+// miss reading. 0 when one has no estimate, NO_DAY when nothing is held. Heap as for addHeld.
+int32_t oldestUndatedDay(const Clock& clock);
+
 // StatsCache::load, then addHeld. False when the cache could not be loaded; a held file that cannot
 // be read adds only the records read before the failure.
 bool load(StatsCache::Summary& out);

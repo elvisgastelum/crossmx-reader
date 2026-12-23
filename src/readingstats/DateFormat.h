@@ -17,6 +17,13 @@ namespace DateFormat {
 // month 1..12, day 1..days in that month (Gregorian leap years).
 bool formatLongDate(char* buf, size_t size, uint16_t year, uint8_t month, uint8_t day);
 
+// "Dec 21" / "21 dic", from STR_RS_DATE_SHORT and the first three letters of the month name.
+// Valid: month 1..12, day 1..31.
+bool formatShortDate(char* buf, size_t size, uint8_t month, uint8_t day);
+
+// "December 2026" / "diciembre de 2026", from STR_RS_MONTH_YEAR. Valid: year 1..9999, month 1..12.
+bool formatMonthYear(char* buf, size_t size, uint16_t year, uint8_t month);
+
 // Replaces {month}, {day} and {year} in tmpl. Unknown or unterminated tokens
 // are copied as written; a token absent from tmpl is simply not printed.
 bool expandDateTemplate(char* buf, size_t size, const char* tmpl, const char* monthName, unsigned day, unsigned year);

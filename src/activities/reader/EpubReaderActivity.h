@@ -21,6 +21,10 @@
 #include "ReaderActivity.h"
 #include "ReaderToolbarUi.h"
 #include "components/OptionPopup.h"
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+#include "readingstats/sync/GoBack.h"
+#include "readingstats/ui/KeptQuestion.h"
+#endif
 
 class EpubReaderActivity final : public ReaderActivity {
 #ifdef BOARD_HAS_PSRAM
@@ -140,6 +144,15 @@ class EpubReaderActivity final : public ReaderActivity {
   int autoTurnOption = 0;  // current auto page-turn rate index (More panel)
   std::vector<EpubReaderMenuActivity::MenuItem> moreItems;
   EpubReaderMenuActivity::MenuAction selectedMenuAction = EpubReaderMenuActivity::MenuAction::SELECT_CHAPTER;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  GoBack goBack;
+  // The book is left for sleep or for a sync that returns to it: Go back stays.
+  bool keepGoBack = false;
+  // A question kept by an earlier sync: while it is set, the book is not loaded. Replaced under the render lock.
+  std::unique_ptr<readingstats::KeptQuestion> keptQuestion;
+  bool keptChecked = false;
+  void loopKeptQuestion();
+#endif
 
   // Footnote support
   std::vector<FootnoteEntry> currentPageFootnotes;
@@ -305,6 +318,9 @@ class EpubReaderActivity final : public ReaderActivity {
   ~EpubReaderActivity() override;
 
   void loop() override;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  void onExit() override;
+#endif
   void prepareForSleep() override;
   void render(RenderLock&& lock) override;
 

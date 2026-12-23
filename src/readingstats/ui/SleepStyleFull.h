@@ -5,7 +5,6 @@
 
 #include <cstdio>
 #include <functional>
-#include <string>
 
 #include "readingstats/DateFormat.h"
 #include "readingstats/SleepStats.h"
@@ -22,17 +21,8 @@ namespace readingstats {
 // or memory is short: the caller then draws the upstream sleep screen.
 bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& cleanScreen);
 
-#if FREEINK_DEVICE_X4
-// Loads the page of the wake splash. bookPath: the book about to open; empty when waking to Home. False, with
-// page as it was, when the stats cannot be read or memory is short.
-bool loadSyncSplashPage(const std::string& bookPath, SleepStats::FullPage& page);
-
-// Draws it into the framebuffer: no cover, no heat map, no "Sleeping"; at the bottom the sync icon and statusLine.
-void drawSyncSplashPage(GfxRenderer& renderer, const SleepStats::FullPage& page, const char* statusLine);
-#endif
-
-// fillFullPage() gives the figures of this device; this puts the StatsSource
-// ones (all devices when cached) into a dated page, with the same formatting.
+// fillFullPage() gives the figures of the summary; this puts the StatsSource
+// sums into a dated page, with the same formatting.
 // An undated page is left as it is.
 inline void applySleepDays(const StatsMath::ScreenDays& days, SleepStats::FullPage& page) {
   if (!page.dated) return;

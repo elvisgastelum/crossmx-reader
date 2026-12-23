@@ -53,6 +53,8 @@ class PagedStatsView {
   bool addNote(const char* text);
   // The chart is not copied and must outlive the view.
   bool addChart(const BarChartData* chart, uint16_t height);
+  // A progress bar with its percent (0..100).
+  bool addProgress(uint8_t percent);
   // Empty or error state: one centered, wrapped message shown instead of the
   // content. The text is not copied. nullptr returns to the content.
   void setStateMessage(const char* message);
@@ -76,9 +78,10 @@ class PagedStatsView {
   uint8_t itemCount() const { return count_; }
 
  private:
-  enum class Kind : uint8_t { Row, Heading, Note, Chart };
+  enum class Kind : uint8_t { Row, Heading, Note, Chart, Progress };
   struct Item {
     Kind kind = Kind::Row;
+    uint8_t percent = 0;        // Progress only
     uint16_t height = 0;        // measured at layout
     uint8_t labelFit = kWhole;  // bytes of label drawn before the ellipsis, set at layout
     uint8_t valueFit = kWhole;  // same for value

@@ -1,9 +1,15 @@
 # Home hooks
 
 Reading Statistics row on Home, and its menu (RST-16). Cover Grid shows the
-same entry as a tab; see [cover_grid.md](cover_grid.md). The menu lists all four
-rows on every board, Reading Rhythm included (IRS-14): it follows the time state,
-not a clock chip.
+same entry as a tab; see [cover_grid.md](cover_grid.md). The menu is the
+statistics hub; its three rows show on every board, Reading Rhythm included (IRS-14): it follows the time state,
+not a clock chip. The sync icon in its header (SV2-25) needs no hook: the hub builds its own header, as the Library does,
+from `applyHeaderStatus()` and `headerBand()`.
+
+There is one hub (`ReadingStatsMenuActivity`), with no screen per device: Home opens it directly. It shows the figures of
+this reader plus the other readers' from the last sync, a 12-week heat map, and the rows Timeline, Finished Books and
+Reading Rhythm. The sync icon runs the manual sync ([sync.md](sync.md#shared-sync-process-sv2-3)); Back cancels it. The
+former This Device and All Devices screens are gone (SV2-29); the hooks below did not change for that.
 
 | File | Line | Why |
 | --- | --- | --- |

@@ -1,0 +1,51 @@
+{
+  "items": [
+    {
+      "document": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "title": "Foundryside",
+      "author": "Robert Jackson Bennett",
+      "filename": "Foundryside - Robert Jackson Bennett.epub",
+      "percentage": 0.2853,
+      "progress": "/body/DocFragment[16]/body/div[1]/p[143]",
+      "device_id": "crosspoint-reader",
+      "device": "CrossPoint",
+      "timestamp": 1783913361,
+      "status": null,
+      "status_at": null,
+      "cover_url": "https://covers.example/foundryside.jpg",
+      "page_count": 503,
+      "hardcover_slug": "foundryside",
+      "moods": ["adventurous", "tense", "dark"],
+      "genres": ["Fantasy", "Science Fiction", "Heist"],
+      "content_warnings": ["Violence", "Slavery"],
+      "rating": 4.12,
+      "series": "The Founders Trilogy",
+      "series_position": 1,
+      "release_year": 2018
+    },
+    {
+      "document": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+      "title": null,
+      "author": null,
+      "filename": null,
+      "percentage": 1,
+      "progress": "/body/DocFragment[40]/body/p[2]",
+      "device_id": "koreader-boox",
+      "device": "boox",
+      "timestamp": 1783900000,
+      "status": "finished",
+      "status_at": 1783900100,
+      "cover_url": null,
+      "page_count": null,
+      "hardcover_slug": null,
+      "moods": [],
+      "genres": [],
+      "content_warnings": [],
+      "rating": null,
+      "series": null,
+      "series_position": null,
+      "release_year": null
+    }
+  ],
+  "next": "1783900000:b2c3d4e5f60718293a4b5c6d7e8f90a1"
+}

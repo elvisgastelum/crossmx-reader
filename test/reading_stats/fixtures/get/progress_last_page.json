@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "document": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+      "title": "Piranesi",
+      "author": "Susanna Clarke",
+      "filename": "Piranesi.epub",
+      "percentage": 1,
+      "progress": "/body/DocFragment[9]/body/p[7]",
+      "device_id": "koreader-boox",
+      "device": "boox",
+      "timestamp": 1783800000,
+      "status": null,
+      "status_at": null,
+      "cover_url": null,
+      "page_count": 272,
+      "hardcover_slug": null,
+      "moods": [],
+      "genres": [],
+      "content_warnings": [],
+      "rating": null,
+      "series": null,
+      "series_position": null,
+      "release_year": null
+    }
+  ],
+  "next": null
+}

@@ -8,9 +8,11 @@ A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/cros
 
 **Reading Statistics**, on Home in every theme:
 
-- **This Device**: today, 7-day average, streak, a last-7-days chart and totals.
-- **All Devices**: your stats from every device on a CrossPoint Sync account. Other devices come from the server, and this device always uses its local data, so nothing is counted twice. **Sync** uploads and downloads, and the screen shows the last upload result.
+- **One statistics screen**: today, 7-day average, streak, a 12-week reading heat map and the all-time total. With a CrossPoint Sync account the figures also count your other readers; their data arrives with a sync, and this device always uses its local data, so nothing is counted twice. The refresh icon in the header starts a sync and shows the time of the last successful one; **Back** cancels it.
+- **Timeline**: a journal of the last 12 weeks, one week at a time, with the reading time and books of each day. Select a book to open its **Book Stats**.
 - **Reading Rhythm** and **Finished Books**, with **Book Stats** for each book.
+- **Automatic Sync**: one setting for the syncs that start by themselves. At sleep, the reader sets its clock if needed, sends and fetches statistics and syncs the open book. It is on by default on the X4, which can also sync silently about every 3 hours of sleep. Off means no Wi-Fi for any of these.
+- **Catching up at wake**: when the last sync is 3 hours old or more, a short page syncs for up to about 20 seconds and then opens your book or Home. If you read further on another device, the book moves there, with **Go back** in the reader menu, or you are asked first. The X3 has this page too, but it is untested there.
 - **Sleep screen**: Display > Sleep Screen adds **Statistics**, **Custom + Statistics** and **Cover + Statistics**. The Statistics page includes a 12-week reading heat map.
 - **Header date**: the long date beside the clock.
 

@@ -13,15 +13,17 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "readingstats/power/ClockLog.h"
 #include "readingstats/power/ClockSleep.h"
-#include "readingstats/power/ClockSyncRun.h"
 #include "readingstats/power/SilentSync.h"
 #include "readingstats/power/SleepPolicy.h"
 #include "readingstats/power/WakeRoute.h"
+#include "readingstats/sync/AutomaticSync.h"
+#include "readingstats/sync/SilentWakeSync.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/TimeSource.h"
 #include "readingstats/time/TimeState.h"
@@ -48,20 +50,23 @@ void clockLog::sleep(const driftLog::Reading reading, const bool bluetoothOff) {
   EXPECT_EQ(fake::noteCalls, 0) << "the write comes before the time is saved for the cut";
 }
 
-// The clock log wakes before a sync, and the sync has its own test (silent_sync/). Here: when they run, and what
-// the wake had done by then.
+// ClockSleep.cpp only hands the renderer on to the sync.
+class GfxRenderer {};
+
+// The clock log wakes before a sync, and the sync and the Automatic Sync setting have their own tests (silent_sync/).
+// Here: when they run, and what the wake had done by then.
 namespace {
 struct FakeRun {
   int calls = 0;
-  uint32_t limitMs = 0;
   int readsBefore = -1;   // battery readings when it was called
   int mountsBefore = -1;  // SD card mounts when it was called
   unsigned long spendMs = 0;
   bool pressAfterSpend = false;  // the power button goes down after spendMs
   bool stopped = false;
-  clockSyncRun::Result result = clockSyncRun::Result::SYNCED;
+  std::optional<syncProcess::Report> report;
 };
 FakeRun syncRun;
+bool automaticSyncOn = true;
 timeSource::Snapshot clockNow;
 int64_t rawNow = 1800000000;
 }  // namespace
@@ -69,16 +74,17 @@ int64_t rawNow = 1800000000;
 void clockLog::wake() { fake_hw::op("wake"); }
 timeSource::Snapshot timeSource::snapshot() { return clockNow; }
 int64_t timeState::rawTime() { return rawNow; }
-clockSyncRun::Result clockSyncRun::run(const Options& options) {
+bool automaticSync::allowsWifi(syncProcess::Trigger) { return automaticSyncOn; }
+std::optional<syncProcess::Report> silentWakeSync::run(GfxRenderer&, const wifiJoin::StopFn stop,
+                                                       void* const stopContext) {
   fake_hw::op("sync");
   ++syncRun.calls;
-  syncRun.limitMs = options.limitMs;
   syncRun.readsBefore = fake_adc::reads;
   syncRun.mountsBefore = fake::mounts;
   fake_hw::nowMs += syncRun.spendMs;
   if (syncRun.pressAfterSpend) fake_hw::powerPressed = true;
-  if (options.stop) syncRun.stopped = options.stop(options.stopContext);
-  return syncRun.result;
+  if (stop) syncRun.stopped = stop(stopContext);
+  return syncRun.report;
 }
 
 namespace {
@@ -112,6 +118,7 @@ class WakeRouteTest : public ::testing::Test {
     fake_hw::wakeupCause = ESP_SLEEP_WAKEUP_UNDEFINED;
     gpio = HalGPIO();
     syncRun = FakeRun{};
+    automaticSyncOn = true;
     clockNow = timeSource::Snapshot{};
     rawNow = 1800000000;
     fake_store::saved.clear();
@@ -160,7 +167,8 @@ class WakeRouteTest : public ::testing::Test {
     silent = silentSync::begin(gpio.isTimerWake(), gpio.isCrashRestart());
     if (!silent) HalPowerManager::releaseParkedPins();
     gpio.begin(wakeRoute::probesPanel(wakeRoute::route(silent, false)));
-    return silent ? clockSleep::timerWakeBoots() : true;
+    GfxRenderer renderer;
+    return silent ? clockSleep::timerWakeBoots(renderer) : true;
   }
   static inline bool silent = false;
 
@@ -382,6 +390,27 @@ TEST_F(WakeRouteTest, PowerPressDuringATimerWakeBootsWithThePanel) {
   EXPECT_LT(indexOf(fake_hw::ops, "probe"), indexOf(fake_hw::ops, "spi"));
 }
 
+// setup() offers the splash only to a start that goes on and whose reason is the power button
+// (test/test_sleep_paths.py). A timer wake never is one: it sleeps again, unless power is pressed.
+TEST_F(WakeRouteTest, ATimerWakeNeverRoutesToTheSplash) {
+  const auto splashOffered = [](const bool boots) {
+    return boots && gpio.getWakeupReason() == HalGPIO::WakeupReason::PowerButton;
+  };
+  for (const bool usb : {false, true}) {
+    for (const uint32_t mv : {MV_20, MV_50}) {
+      fake_hw::usb = usb;
+      battery(mv);
+      EXPECT_FALSE(splashOffered(timerWake())) << usb << mv;
+      EXPECT_EQ(gpio.getWakeupReason(), HalGPIO::WakeupReason::Timer) << usb << mv;
+    }
+  }
+  fake_hw::usb = false;
+  battery(MV_50);
+  EXPECT_TRUE(splashOffered(start(ESP_RST_DEEPSLEEP, ESP_SLEEP_WAKEUP_GPIO)));
+  fake_hw::powerPressed = true;
+  EXPECT_TRUE(splashOffered(timerWake()));
+}
+
 TEST_F(WakeRouteTest, OtherWakeReasonsStayTheSame) {
   struct Case {
     int reset, cause;
@@ -441,7 +470,6 @@ TEST_F(SilentSyncWakeTest, ADueSyncRunsOnceAfterTheBatteryAndTheCardAndNeverRele
   EXPECT_EQ(syncRun.calls, 1);
   EXPECT_EQ(syncRun.readsBefore, SAMPLES);
   EXPECT_EQ(syncRun.mountsBefore, 1);
-  EXPECT_EQ(syncRun.limitMs, silentSync::RADIO_MS - 1200);
   EXPECT_LT(indexOf(fake_hw::ops, "release 12"), indexOf(fake_hw::ops, "wake"));
   EXPECT_LT(indexOf(fake_hw::ops, "wake"), indexOf(fake_hw::ops, "sync"));
   for (const char* op : {"release 21", "release 4", "probe", "spi"}) EXPECT_FALSE(has(op)) << op;
@@ -557,17 +585,36 @@ TEST_F(SilentSyncWakeTest, ANormalSleepWithAnOverdueSyncAndASavedNetworkWakesInF
 }
 
 TEST_F(SilentSyncWakeTest, AFailedRunAlsoWaitsThreeHours) {
-  using Result = clockSyncRun::Result;
-  for (const Result result : {Result::NO_NETWORK, Result::JOIN_FAILED, Result::NO_TIME, Result::STOPPED,
-                              Result::TIME_LIMIT, Result::SYNCED}) {
-    SCOPED_TRACE(static_cast<int>(result));
+  using syncProcess::Outcome;
+  std::vector<std::optional<syncProcess::Report>> results{std::nullopt};
+  for (const Outcome outcome :
+       {Outcome::NO_WIFI, Outcome::FAILED, Outcome::UNFINISHED, Outcome::STOPPED, Outcome::DONE}) {
+    syncProcess::Report report;
+    report.outcome = outcome;
+    results.push_back(report);
+  }
+  for (size_t i = 0; i < results.size(); ++i) {
+    SCOPED_TRACE(i);
     syncRun = FakeRun{};
-    syncRun.result = result;
+    syncRun.report = results[i];
     attemptedAgo(FOUR_HOURS);
     EXPECT_FALSE(timerWake());
     EXPECT_EQ(syncRun.calls, 1);
     EXPECT_EQ(clockSleep::plan(/*bluetoothOff=*/true).timerSeconds, static_cast<uint32_t>(THREE_HOURS));
   }
+}
+
+TEST_F(SilentSyncWakeTest, WithAutomaticSyncOffADueTimerWakeRunsNothingAndTheTimerIsThreeHours) {
+  automaticSyncOn = false;
+  EXPECT_FALSE(timerWake());
+  EXPECT_EQ(syncRun.calls, 0);
+  EXPECT_EQ(clockSleep::plan(/*bluetoothOff=*/true).timerSeconds, static_cast<uint32_t>(THREE_HOURS));
+}
+
+TEST_F(SilentSyncWakeTest, WithAutomaticSyncOffANormalSleepWithAnOverdueSyncAlsoWaitsThreeHours) {
+  automaticSyncOn = false;
+  EXPECT_EQ(clockSleep::plan(/*bluetoothOff=*/true).timerSeconds, static_cast<uint32_t>(THREE_HOURS));
+  EXPECT_EQ(syncRun.calls, 0);
 }
 
 TEST_F(SilentSyncWakeTest, APressDuringTheRunBootsAndCountsTheHoldFromThePress) {

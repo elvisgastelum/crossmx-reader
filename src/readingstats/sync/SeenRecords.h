@@ -1,16 +1,15 @@
 #pragma once
 
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4
+#if CROSSMX_READING_STATS
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 // The last progress record of the sync server that this device handled, per book: one it uploaded, one whose page it
-// took over or already had, or one answered with "Stay here". The wake sync moves the page or asks only for another
+// took over or already had, or one answered with "Stay". The book sync moves the page or asks only for another
 // record. A record that was only seen is not stored.
-//
-// With the clock policy off nothing is read or written: only the "Syncing device" page uses the records.
 //
 // File /.crosspoint/sync_seen_v1.bin, written as sync_seen_v1.tmp and then moved over the old file
 // (Storage.replaceFile). Layout, little-endian:
@@ -28,7 +27,7 @@ constexpr char BACKUP_PATH[] = "/.crosspoint/sync_seen_v1.bin.bak";
 constexpr uint8_t VERSION = 1;
 constexpr size_t HEADER_SIZE = 8;
 constexpr size_t RECORD_SIZE = 32;
-// Past this many books the oldest record is dropped; that book then asks once more.
+// Past this many books the oldest record is dropped; that book then moves or asks once more.
 constexpr uint32_t MAX_BOOKS = 256;
 
 struct Record {
@@ -44,6 +43,9 @@ Record make(const std::string& position, float percentage, int64_t timestamp);
 
 // The timestamps count only when both are known; then the position alone decides.
 bool same(const Record& a, const Record& b);
+
+// The record the device handled last for the book. documentHash: 32 hex digits.
+std::optional<Record> handled(const std::string& documentHash);
 
 // Is this the record the device handled last for the book? NONE: none is stored. documentHash: 32 hex digits.
 Match match(const std::string& documentHash, const Record& record);

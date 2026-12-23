@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 #include "DateNote.h"
@@ -85,6 +86,33 @@ TEST(RhythmModelTest, HeadlineTieGoesToTheEarlierBucket) {
 TEST(RhythmModelTest, HeadlineNightAlone) {
   const uint32_t tod[kN] = {0, 0, 0, 7};
   EXPECT_EQ(StatsMath::NIGHT, RhythmModel::headline(tod));
+}
+
+// The model takes summed seconds only: nothing tells it which devices they came from.
+TEST(RhythmModelTest, SummedSecondsGiveHeadlineSharesAndLabelsWithoutAScope) {
+  const uint32_t local[kN] = {600, 0, 300, 0};
+  const uint32_t other[kN] = {0, 200, 800, 100};
+  uint32_t sum[kN];
+  for (uint8_t i = 0; i < kN; ++i) sum[i] = local[i] + other[i];
+
+  uint8_t out[kN];
+  ASSERT_TRUE(sharesOf(sum, out));
+  EXPECT_EQ(30, out[StatsMath::MORNING]);
+  EXPECT_EQ(10, out[StatsMath::AFTERNOON]);
+  EXPECT_EQ(55, out[StatsMath::EVENING]);
+  EXPECT_EQ(5, out[StatsMath::NIGHT]);
+  EXPECT_EQ(StatsMath::MORNING, RhythmModel::headline(local));
+  ASSERT_EQ(StatsMath::EVENING, RhythmModel::headline(sum));
+
+  uint8_t from = 0;
+  uint8_t to = 0;
+  RhythmModel::hours(RhythmModel::headline(sum), from, to);
+  char range[16];
+  snprintf(range, sizeof(range), "%u:00–%u:00", static_cast<unsigned>(from), static_cast<unsigned>(to));
+  char label[96];
+  I18N.setLanguage(Language::EN);
+  snprintf(label, sizeof(label), tr(STR_RS_RHYTHM_SHARE), static_cast<unsigned>(out[StatsMath::EVENING]), range);
+  EXPECT_STREQ("55% of your reading happens 18:00–24:00", label);
 }
 
 TEST(RhythmModelTest, HoursOfEachBucket) {
