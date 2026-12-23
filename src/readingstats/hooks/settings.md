@@ -6,6 +6,7 @@ Cover + Statistics. For the sleep styles, the shared
 settings list (`src/SettingsList.cpp`), the settings file and the web settings
 page are not changed: they keep upstream `sleepScreen` 0..8 only. The one
 addition to them is the Keep clock during sleep toggle (APC-12, see below).
+Automatic Sync (SV2-5, SV2-6, see below) is an upstream row with a new label.
 
 | File | Line | Why |
 | --- | --- | --- |
@@ -69,6 +70,22 @@ the stats style, as before RST-46. Choosing a custom image in the file browser
 goes through the RST-49 hook (see `sleep.md`): from Statistics or Cover +
 Statistics it gives Custom + Statistics; from any other mode it gives plain
 Custom and clears a leftover stats style.
+
+## Automatic Sync (SV2-5, SV2-6)
+
+The upstream row Sync On Sleep, in the CrossPoint Sync settings and on the web
+settings page. It has no hook: only the text of the upstream key
+`STR_SYNC_ON_SLEEP` and the default in
+`lib/KOReaderSync/KOReaderCredentialStore.cpp` changed, so a flag-off build has
+both. The value is still `syncOnSleep` in `koreader.json`.
+
+It decides for the sync at sleep, the "Syncing device" page and the silent wake.
+Off means that none of them uses Wi-Fi. The manual sync does not ask it.
+
+A new install starts with it on on a confirmed X4, off on other boards. An older
+file is switched on once on a confirmed X4; the marker `autoSyncSet` records it.
+The rules are in [sync.md](sync.md#continue-from-another-device-apc-15),
+"Automatic Sync". Test: `test/reading_stats/credential_default/`.
 
 ## Keep clock during sleep (APC-12)
 

@@ -347,7 +347,12 @@ line only.
 Every style runs `StatsCache::update()` first, so today's figure includes
 the session just flushed. That usually reads only the new log lines. When the
 cache must be rebuilt (missing, other version, log replaced), it reads the
-whole log, and sleep waits for it once. The band styles free the stats summary
+whole log, and sleep waits for it once. The Statistics page also counts the
+finished books of every reader (`StatsMerge::countFinished`, SV2-29): it reads
+the book cache and the server cache once more and needs up to about 13 KB of
+heap for a short time. When memory is short it counts this reader's books only.
+The time and the heap are not measured on a C3 yet
+([Measurements](../README.md#measurements)). The band styles free the stats summary
 (about 4.5 KB) before the image is decoded and keep only the band text (under
 200 bytes) until the image is shown.
 
