@@ -1,4 +1,4 @@
-# The title lookup in the server's progress list, on a cache a real StatsPull::refresh wrote. Same stubs as ../merge.
+# The title lookup in the server's progress list, on a cache a real download wrote. Same stubs as ../merge.
 # The step around it is in ../sync_process/StatsStepsTest.cpp.
 rs_add_test(ProgressTitlesTest
   SOURCES ProgressTitlesTest.cpp

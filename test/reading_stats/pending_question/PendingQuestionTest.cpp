@@ -31,7 +31,6 @@
 #include "readingstats/sync/GoBack.h"
 #include "readingstats/sync/PendingPosition.h"
 #include "readingstats/sync/SeenRecords.h"
-#include "readingstats/sync/StatsPull.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/ui/KeptQuestion.h"
 #include "sync/BookmarkSync.h"
@@ -62,10 +61,6 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>&, co
 std::optional<CrossPointPosition> ProgressMapper::fromRichPosition(const std::shared_ptr<Epub>&,
                                                                    const KOReaderRichPosition&, GfxRenderer&, bool) {
   return std::nullopt;
-}
-StatsPull::State StatsPull::refresh(SyncRequest&) {
-  ADD_FAILURE() << "no statistics here";
-  return StatsPull::State::OK;
 }
 bool clippingSync::run(SyncRequest&, const std::string&, const std::string&) { return false; }
 bool bookmarkSync::run(SyncRequest&, const std::string&, const std::string&) { return false; }

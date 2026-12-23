@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "FinishedBooksRows.h"
 #include "ReadingStatsMenuRows.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/StatsMath.h"
@@ -16,13 +17,6 @@ class GfxRenderer;
 // Text, layout and drawing of the statistics hub above and beside its row list. No SD card, clock or
 // heap access, so the host tests draw it with a recording renderer.
 namespace readingstats {
-
-// Books finished on any reader. Not known when the book cache cannot be read.
-struct FinishedTotals {
-  bool known = false;
-  uint32_t total = 0;
-  uint32_t thisYear = 0;
-};
 
 // What load() read, for fillHubFigures().
 struct HubData {

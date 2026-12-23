@@ -126,7 +126,7 @@ Host tests: `test/reading_stats/sleep_sync/`, and the book step in `test/reading
 
 **Manual sync (SV2-17).** `manualSync::run()` (`src/readingstats/sync/ManualSync.{h,cpp}`) has two callers:
 Sync Progress in the book (`KOReaderSyncActivity`) and `StatsNetSession::refresh`, without a book: the sync icon of the
-statistics hub (SV2-25) and the Sync action of All Devices, which nothing opens. Sync clock now in the settings only sets the clock and does not use it.
+statistics hub (SV2-25). Sync clock now in the settings only sets the clock and does not use it.
 
 - No overall limit. Each request gets at most 5 s, also those of the book step.
 - Back, or Home, cancels (`BackCancel.h`): the request under way is aborted and no other is sent. A DNS lookup, a TCP
@@ -422,8 +422,7 @@ and without a half-written last write.
 ## Dating before upload (IRS-9)
 
 `syncProcess::run` gets network time, dates the held sessions and appends them once, after its clock step and before
-anything is sent. `dating::dateBeforeUpload()` (`src/readingstats/dating/UploadDating.{h,cpp}`) holds the same rules
-outside the process; only host tests call it now. It does nothing when no session is held. When
+anything is sent. A run without a clock step waits for the time itself, only when sessions are held. When
 sessions are held and `networkTime::needed()` is true (no sync in this power-on or, with the policy on, the last one is
 6 h old or more), `networkTime::waitForNewStep`
 (`src/readingstats/time/NetworkTime.{h,cpp}`) restarts SNTP and waits up to 10 s
@@ -554,7 +553,7 @@ before the retry). Known limits:
 `statsSteps::up()` and `statsSteps::down()` (`src/readingstats/sync/StatsSteps.{h,cpp}`) are the two statistics steps.
 
 - Up sends the probe with the newest book of the session log, then the new reading sessions and the changed snapshots.
-  Down runs the GETs of `StatsPull::refresh`. It uses the probe answer of the up step, and sends
+  Down runs the GETs (`StatsPull::download`). It uses the probe answer of the up step, and sends
   the probe itself when the up step did not run or got no answer.
 - No account, a stock KOSync server (its 404) and an empty session log make a step skipped, not failed.
   The 404 is only known with a network; the others are skipped without one, and need no Wi-Fi join.
@@ -574,7 +573,7 @@ After a download that ended OK, `progressTitles::fetch()` (`src/readingstats/syn
 the titles of finished books that would show as "Untitled book".
 
 - The books are those Finished Books lists without a title from this device or from another reader's book rows. When
-  there are none, or when the screens show this device only, no request is sent.
+  there are none, or when the screens show local data only, no request is sent.
 - It asks `GET /api/v1/progress` for pages of 16 items, newest progress first, at most 4 pages a run. It stops when
   every wanted book was listed, at the last page, or at the first answer it cannot use, such as the 404 of an older
   server. The result of the step does not change.

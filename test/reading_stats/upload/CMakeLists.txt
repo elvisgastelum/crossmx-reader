@@ -25,3 +25,11 @@ rs_add_test(ReadingStatsUploadTest
            ${REPO_ROOT}/src/readingstats
            ${REPO_ROOT}/src/readingstats/sync)
 target_compile_definitions(ReadingStatsUploadTest PRIVATE RS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+
+# UploadState's upload result record.
+rs_add_test(ReadingStatsUploadResultTest
+  SOURCES UploadResultTest.cpp
+          ${REPO_ROOT}/src/readingstats/sync/UploadState.cpp
+  INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+           ${CMAKE_CURRENT_SOURCE_DIR}/../cache/stubs
+           ${REPO_ROOT}/src/readingstats/sync)

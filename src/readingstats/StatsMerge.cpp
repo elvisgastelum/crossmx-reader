@@ -2,6 +2,7 @@
 #include "StatsMerge.h"
 
 #include <I18n.h>
+#include <Logging.h>
 #include <Memory.h>
 #include <strings.h>
 
@@ -333,6 +334,26 @@ bool forEachFinished(ServerBooks* server, const FinishedVisitor visit, void* con
     visit(merged, SERVER_ROW | static_cast<uint32_t>(i), context);
   }
   return true;
+}
+
+readingstats::FinishedTotals countFinished(const int year) {
+  struct Count {
+    int year;
+    readingstats::FinishedTotals totals;
+  } count{year, {}};
+  auto server = makeUniqueNoThrow<ServerBooks>();
+  if (server && !loadServerBooks(*server)) server.reset();
+  count.totals.known = forEachFinished(
+      server.get(),
+      [](const MergedBook& book, uint32_t, void* context) {
+        auto& c = *static_cast<Count*>(context);
+        ++c.totals.total;
+        if (c.year > 0 && rsf::yearOfDay(book.book.finishDay) == c.year) ++c.totals.thisYear;
+      },
+      &count);
+  if (count.totals.known) return count.totals;
+  LOG_ERR("RSMERGE", "Stats cache books unreadable");
+  return {};
 }
 
 void mergeBook(const StatsCache::Book& local, const ServerBook* server, const statsParsers::BookActivity* days,

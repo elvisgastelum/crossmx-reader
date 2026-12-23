@@ -279,13 +279,9 @@ manualSync::Result syncNow(const bool withBook = true, Screen* screen = nullptr)
   return result;
 }
 
-std::vector<dating::Notice> notices;
-void onNotice(void*, const dating::Notice notice) { notices.push_back(notice); }
-
 StatsPull::State refresh() {
   GfxRenderer renderer;
-  notices.clear();
-  return StatsNetSession::refresh(renderer, onNotice, nullptr, stopRequested, nullptr);
+  return StatsNetSession::refresh(renderer, stopRequested, nullptr);
 }
 
 void expectSteps(const manualSync::Result& result, const Status up, const Status book, const Status down) {
@@ -378,6 +374,22 @@ TEST_F(ManualSyncTest, AsksForTheTimeThenSendsStatisticsThenTheBookThenFetchesSt
     EXPECT_EQ(sent(BOOKS), 1u);
     EXPECT_EQ(sent(PROGRESS_PUT), withBook ? 1u : 0u);
   }
+}
+
+TEST_F(ManualSyncTest, AWholeRunKeepsTheSessionLogAndTheCounterId) {
+  queueSession();
+  expectSteps(syncNow(), Status::DONE, Status::DONE, Status::DONE);
+  const std::string counterId = fake::contents(UploadState::PATH).substr(4, 16);
+  ASSERT_EQ(counterId.size(), 16u);
+  queueSession(FLOOR - 4000);
+  const std::string log = fake::contents(LOG);
+  forget();
+  stepAt = fake_arduino::ticks + 1000;
+  expectSteps(syncNow(), Status::DONE, Status::DONE, Status::DONE);
+  EXPECT_EQ(sent(SESSIONS), 1u);
+  EXPECT_EQ(sent(GLOBAL), 1u);
+  EXPECT_EQ(fake::contents(LOG), log);
+  EXPECT_EQ(fake::contents(UploadState::PATH).substr(4, 16), counterId);
 }
 
 TEST_F(ManualSyncTest, ARunHasNoOverallLimit) {
@@ -477,7 +489,6 @@ TEST_F(ManualSyncTest, WithoutAnAccountNothingRuns) {
   EXPECT_EQ(refresh(), StatsPull::State::NOT_SET_UP);
 
   EXPECT_TRUE(screen.steps.empty());
-  EXPECT_TRUE(notices.empty());
   EXPECT_TRUE(fakehttp::requests.empty());
   EXPECT_EQ(fake_wifi::touches, 0);
 }
@@ -611,8 +622,7 @@ TEST_F(ManualSyncTest, RefreshReportsARejectedSignIn) {
   EXPECT_EQ(refresh(), StatsPull::State::SIGN_IN_FAILED);
 }
 
-TEST_F(ManualSyncTest, RefreshReportsTheWaitForNetworkTime) {
-  using dating::Notice;
+TEST_F(ManualSyncTest, RefreshRunsWithOrWithoutNetworkTimeAndSendsNoBook) {
   for (const bool arrives : {true, false}) {
     SCOPED_TRACE(arrives);
     SetUp();
@@ -621,7 +631,6 @@ TEST_F(ManualSyncTest, RefreshReportsTheWaitForNetworkTime) {
 
     EXPECT_EQ(refresh(), StatsPull::State::OK);
 
-    EXPECT_EQ(notices, (std::vector<Notice>{Notice::GETTING_TIME, arrives ? Notice::READY : Notice::TIMED_OUT}));
     EXPECT_EQ(sent(PROGRESS_GET), 0u) << "a statistics screen has no book";
   }
 }

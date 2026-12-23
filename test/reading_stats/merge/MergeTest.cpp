@@ -152,11 +152,6 @@ class StatsMergeTest : public ::testing::Test {
   }
 };
 
-TEST_F(StatsMergeTest, ScopeTexts) {
-  EXPECT_STREQ("All Devices", StatsMerge::scopeText(StatsMerge::Scope::ALL_DEVICES));
-  EXPECT_STREQ("This Device", StatsMerge::scopeText(StatsMerge::Scope::THIS_DEVICE));
-}
-
 // ---- Server books ----
 
 TEST_F(StatsMergeTest, ServerBooksFollowTheFinishedRule) {
@@ -311,7 +306,7 @@ TEST_F(StatsMergeTest, OtherDeviceRowsAreAddedOnceToTheLocalBook) {
   EXPECT_FALSE(merged.finished);
 }
 
-TEST_F(StatsMergeTest, ThisDevicesOwnRowsAreNeverAdded) {
+TEST_F(StatsMergeTest, OwnRowsAreNeverAdded) {
   const auto summary = summaryOf({kOwnId, kOther});
   g_records = {device("aabbccddeeff", {row(kDoc, 3, 900)}), device(kOwnId, {row(kDoc, 3, 900)})};
   auto scratch = std::make_unique<statsParsers::DeviceBooks>();
@@ -356,7 +351,7 @@ TEST_F(StatsMergeTest, TwoOtherDevicesAreBothAdded) {
   EXPECT_EQ(50u, StatsMerge::find(*server, "BBBB")->seconds);
 }
 
-TEST_F(StatsMergeTest, CutDeviceListOrCutRowsKeepThisDevice) {
+TEST_F(StatsMergeTest, CutDeviceListOrCutRowsKeepLocalData) {
   auto summary = summaryOf({kOther});
   g_records = {device(kOther, {row(kDoc, 3, 900)})};
   auto scratch = std::make_unique<statsParsers::DeviceBooks>();
@@ -374,7 +369,7 @@ TEST_F(StatsMergeTest, CutDeviceListOrCutRowsKeepThisDevice) {
   EXPECT_FALSE(StatsMerge::addOtherDevices(*server, devicesOf(summary, *scratch)));
 }
 
-TEST_F(StatsMergeTest, MissingSummaryKeepsThisDevice) {
+TEST_F(StatsMergeTest, MissingSummaryKeepsLocalData) {
   auto scratch = std::make_unique<statsParsers::DeviceBooks>();
   auto server = std::make_unique<StatsMerge::ServerBooks>();
   StatsMerge::OtherDevices devices;

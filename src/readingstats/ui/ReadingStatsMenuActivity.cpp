@@ -41,31 +41,6 @@ namespace {
 using readingstats::HubAction;
 using readingstats::HubKey;
 
-struct FinishedCount {
-  int year;  // of today; 0 when unknown
-  readingstats::FinishedTotals totals;
-};
-
-void countBook(const StatsMerge::MergedBook& book, uint32_t, void* context) {
-  auto& count = *static_cast<FinishedCount*>(context);
-  ++count.totals.total;
-  if (count.year > 0 && readingstats::finished::yearOfDay(book.book.finishDay) == count.year) ++count.totals.thisYear;
-}
-
-// The books Finished Books lists. Heap: ServerBooks (about 6.5 KB) and what loadServerBooks needs,
-// freed on return; without it the count is this reader's alone.
-readingstats::FinishedTotals countFinished(const int year) {
-  auto server = makeUniqueNoThrow<StatsMerge::ServerBooks>();
-  if (server && !StatsMerge::loadServerBooks(*server)) server.reset();
-  FinishedCount count{year, {}};
-  if (!StatsMerge::forEachFinished(server.get(), &countBook, &count)) {
-    LOG_ERR("RSMENU", "Stats cache books unreadable");
-    return {};
-  }
-  count.totals.known = true;
-  return count.totals;
-}
-
 // Copies the title of yesterday's first book; false when nothing was read. The store (at most
 // TimelineStore::LOAD_PEAK_BYTES) is freed on return: the hub keeps the title alone. Loading it parses
 // the whole session log, so it is skipped when the map shows no reading on that day. With a cut
@@ -138,7 +113,7 @@ void ReadingStatsMenuActivity::load(const StatsPull::State sync) {
     StatsPull::Info info;
     if (StatsPull::loadInfo(info)) data.syncedAt = info.syncedAt;
     data.twelveHour = SETTINGS.clockFormat == 1;
-    data.finished = countFinished(readingstats::finished::yearOfDay(now.day));
+    data.finished = StatsMerge::countFinished(readingstats::finished::yearOfDay(now.day));
     if (yesterdayTitle(*view, now.day, title)) data.yesterdayTitle = title;
     readingstats::fillHubFigures(*next, data);
   } else {
@@ -193,7 +168,7 @@ void ReadingStatsMenuActivity::sync() {
   // The busy icon must reach the panel before the framebuffer is lent.
   requestUpdateAndWait();
   BackCancel back(mappedInput);
-  const StatsPull::State result = StatsNetSession::refresh(renderer, nullptr, nullptr, BackCancel::stop, &back);
+  const StatsPull::State result = StatsNetSession::refresh(renderer, BackCancel::stop, &back);
   back.waitForRelease();
   load(result);
   requestUpdate();

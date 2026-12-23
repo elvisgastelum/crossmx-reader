@@ -1,7 +1,6 @@
 #if CROSSMX_READING_STATS
 #include "StatsSource.h"
 
-#include <I18n.h>
 #include <KOReaderSyncClient.h>
 #include <Memory.h>
 #include <strings.h>
@@ -144,10 +143,6 @@ void finishDays(View& out, const int32_t today, const DaySet& joined, const DayS
 
 }  // namespace
 
-const char* scopeText(const Scope scope) {
-  return scope == Scope::ALL_DEVICES ? tr(STR_RS_SCOPE_ALL_DEVICES) : tr(STR_RS_SCOPE_THIS_DEVICE);
-}
-
 bool wholeDeviceList(const statsParsers::Summary& summary, const uint8_t devicesSkipped) {
   return devicesSkipped == 0 && summary.devicesTotal <= summary.deviceCount;
 }
@@ -175,7 +170,6 @@ void build(const StatsCache::Summary& local, const int32_t today, const Server& 
 
   const statsParsers::Summary* summary = server.summary;
   if (summary == nullptr || !wholeDeviceList(*summary, server.devicesSkipped)) return;
-  out.scope = Scope::ALL_DEVICES;
 
   DaySet joined = own;
   const statsParsers::Overview* overview = server.overview;

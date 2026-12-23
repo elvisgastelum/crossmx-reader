@@ -18,7 +18,6 @@
 
 #include "StatsDeviceId.h"
 #include "StatsSyncClient.h"
-#include "StatsUploader.h"
 #include "readingstats/SessionLogReader.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMath.h"
@@ -961,9 +960,16 @@ State start(const SyncRequest& sync, char doc[SessionLogReader::DOC_ID_LENGTH + 
   LOG_ERR("RSP", "Refresh skipped: insufficient heap");
   return State::FAILED;
 }
+}  // namespace
 
-State run(SyncRequest& sync, const bool upload, const StatsSyncClient::Mode mode, State offer,
-          const StatsPull::CutFn cut) {
+StatsPull::State StatsPull::probe(SyncRequest& sync) {
+  char doc[SessionLogReader::DOC_ID_LENGTH + 1];
+  const State started = start(sync, doc);
+  return started == State::OK ? askOffer(sync, doc) : started;
+}
+
+StatsPull::State StatsPull::download(SyncRequest& sync, const StatsSyncClient::Mode mode, State offer,
+                                     const CutFn cut) {
   char doc[SessionLogReader::DOC_ID_LENGTH + 1];
   const State started = start(sync, doc);
   if (started != State::OK) return started;
@@ -978,15 +984,6 @@ State run(SyncRequest& sync, const bool upload, const StatsSyncClient::Mode mode
   if (offer != State::OK) return writable && !cutShort(offer) ? recordStopped(*writer, offer) : offer;
 
   StatsSyncClient client(sync, true, mode);
-  if (upload) {
-    // Sessions first, so the server figures below count the newest ones.
-    if (!readingSessionLog::upload(sync)) LOG_ERR("RSP", "Reading session upload failed");
-    const Outcome uploaded = StatsUploader::upload(sync, client);
-    LOG_INF("RSP", "Stats upload: outcome=%d", static_cast<int>(uploaded));
-    if (uploaded == Outcome::SIGN_IN_FAILED) {
-      return writable ? recordStopped(*writer, State::SIGN_IN_FAILED) : State::SIGN_IN_FAILED;
-    }
-  }
   if (!writable) return State::FAILED;
 
   const uint32_t now = clockNow();
@@ -994,22 +991,6 @@ State run(SyncRequest& sync, const bool upload, const StatsSyncClient::Mode mode
   if (cutShort(fetched)) return fetched;
   // A failed write keeps the old file.
   return writer->ok() && writer->finish(fetched, now, cut && cut()) ? fetched : State::FAILED;
-}
-}  // namespace
-
-StatsPull::State StatsPull::refresh(SyncRequest& sync) {
-  return run(sync, true, StatsSyncClient::Mode::REFRESH, State::NEVER_SYNCED, nullptr);
-}
-
-StatsPull::State StatsPull::probe(SyncRequest& sync) {
-  char doc[SessionLogReader::DOC_ID_LENGTH + 1];
-  const State started = start(sync, doc);
-  return started == State::OK ? askOffer(sync, doc) : started;
-}
-
-StatsPull::State StatsPull::download(SyncRequest& sync, const StatsSyncClient::Mode mode, const State offer,
-                                     const CutFn cut) {
-  return run(sync, false, mode, offer, cut);
 }
 
 bool StatsPull::loadInfo(Info& out) {

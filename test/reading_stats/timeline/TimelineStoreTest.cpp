@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "StatsPull.h"
+#include "StatsRefresh.h"
 #include "TimelineStore.h"
 #include "UploadState.h"
 #include "sync/SyncRequest.h"
@@ -397,7 +398,7 @@ class TimelineLoad : public ::testing::Test {
     fakehttp::reply(booksFail ? 500 : 200, body + "],\"next\":null}");
     fakehttp::reply(404, "");
     SyncRequest sync;
-    ASSERT_EQ(StatsPull::refresh(sync), StatsPull::State::OK);
+    ASSERT_EQ(refreshStats(sync), StatsPull::State::OK);
     fakehttp::reset();
   }
 };

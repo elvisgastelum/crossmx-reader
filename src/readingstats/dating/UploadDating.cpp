@@ -2,7 +2,6 @@
 
 #include "UploadDating.h"
 
-#include "readingstats/held/HeldSessions.h"
 #include "readingstats/time/TimeSource.h"
 
 namespace dating {
@@ -13,33 +12,7 @@ uint32_t handledGeneration = UINT32_MAX;  // the step generation the background 
 bool retryArmed = false;
 uint32_t retryAt = 0;
 uint16_t announcedInRun = 0;  // plugin events queued by the background passes of the backlog being worked off
-
-void tell(const NoticeFn notice, void* const context, const Notice what) {
-  if (notice != nullptr) notice(context, what);
-}
 }  // namespace
-
-Upload dateBeforeUpload(const NoticeFn notice, void* const context) {
-  Upload out;
-  if (heldSessions::count() == 0) return out;
-
-  if (networkTime::needed()) {
-    tell(notice, context, Notice::GETTING_TIME);
-    out.waited = true;
-    // needed() again: a step may have landed just before the wait began.
-    if (networkTime::waitForNewStep() == networkTime::Wait::TIMED_OUT && networkTime::needed()) {
-      tell(notice, context, Notice::TIMED_OUT);
-      out.prepared = Prepared::TIMED_OUT;
-      out.result.waiting = true;
-      out.result.held = heldSessions::count();
-      return out;
-    }
-  }
-  if (out.waited) tell(notice, context, Notice::READY);
-  out.prepared = Prepared::DATED;
-  out.result = dateAndPublish();
-  return out;
-}
 
 void requestBackground() { backgroundRequested = true; }
 

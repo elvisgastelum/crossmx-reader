@@ -272,7 +272,7 @@ TEST_F(StatsStepsTest, TheRunProbesWithTheNewestBookThenUploadsAndDownloads) {
   EXPECT_EQ(report[StepId::STATS_DOWN].status, Status::DONE);
   EXPECT_EQ(report.outcome, Outcome::DONE);
   EXPECT_FALSE(statsSteps::lineHidden(report));
-  // One probe for both steps, and only endpoints StatsPull::refresh already calls.
+  // One probe for both steps, then only the endpoints of the uploads and of StatsPull::download.
   EXPECT_EQ(urls(), joined(UPLOADS, DOWNLOADS));
   EXPECT_EQ(StatsPull::state(), State::OK);
 }

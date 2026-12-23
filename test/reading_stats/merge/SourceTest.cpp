@@ -12,7 +12,6 @@
 
 #include "StatsCache.h"
 #include "StatsMath.h"
-#include "StatsMerge.h"
 #include "StatsParsers.h"
 #include "StatsSource.h"
 
@@ -22,7 +21,6 @@
 namespace {
 
 using StatsMath::NO_DAY;
-using StatsMerge::Scope;
 
 constexpr int32_t kToday = 9800;  // a Thursday
 constexpr char kOwnId[] = "AABBCCDDEEFF";
@@ -121,11 +119,10 @@ void expectSameDays(const StatsMath::ScreenDays& want, const StatsMath::ScreenDa
   for (size_t i = 0; i < StatsMath::CALENDAR_DAYS; i++) EXPECT_EQ(want.calendar[i], got.calendar[i]) << i;
 }
 
-// The view of a device that read only its own days: local figures, this-device scope.
+// The view of a device that read only its own days: local figures only.
 void expectLocalView(const StatsCache::Summary& local, const StatsSource::View& view) {
   StatsMath::ScreenDays expected;
   ASSERT_TRUE(local.screenDays(true, kToday, expected));
-  EXPECT_EQ(Scope::THIS_DEVICE, view.scope);
   EXPECT_EQ(0u, view.otherDevices);
   EXPECT_EQ(local.sessions, view.sessions);
   EXPECT_EQ(local.seconds, view.seconds);
@@ -166,7 +163,6 @@ statsParsers::DeviceStats x4Record() {
 }
 
 void expectLocalPlusX4(const StatsSource::View& v) {
-  EXPECT_EQ(Scope::ALL_DEVICES, v.scope);
   EXPECT_EQ(1u, v.otherDevices);
   EXPECT_EQ(2u + 3u, v.sessions);
   EXPECT_EQ(1200u + 1800u, v.seconds);
@@ -200,7 +196,7 @@ void expectLocalPlusX4(const StatsSource::View& v) {
 
 // ---- This device and the shared session id ----
 
-TEST_F(StatsSourceTest, NeverCountsThisDeviceTwice) {
+TEST_F(StatsSourceTest, NeverCountsItsOwnDeviceTwice) {
   auto local = localWith({kToday - 1, kToday});
   const statsParsers::Summary summary = summaryOf({kOwnId, kX4});
 
@@ -252,7 +248,6 @@ TEST_F(StatsSourceTest, AddsEachOtherDeviceOnce) {
   g_records = {phone, tablet, again};
 
   StatsSource::build(*local, kToday, serverOf(&summary, nullptr, scratch), view);
-  EXPECT_EQ(Scope::ALL_DEVICES, view.scope);
   EXPECT_EQ(2u, view.otherDevices);
   EXPECT_EQ(2u + 4u + 1u, view.sessions);
   EXPECT_EQ(1200u + 2000u + 500u, view.seconds);
@@ -333,7 +328,7 @@ TEST_F(StatsSourceTest, ASkippedDeviceStaysLocal) {
   overview.readingDays = 400;
   overview.longestStreak = 30;
 
-  // A cut device list would leave a device out under "All Devices".
+  // A cut device list would leave a device out of the sums.
   StatsSource::Server server = serverOf(&summary, &overview, scratch);
   server.devicesSkipped = 1;
   StatsSource::build(*local, kToday, server, view);
@@ -347,7 +342,6 @@ TEST_F(StatsSourceTest, AListedDeviceWithoutARecordAddsNothing) {
   // (docs/API.md): it adds nothing, and the view still covers every snapshot.
   const statsParsers::Summary summary = summaryOf({"PHONE0001", kOwnId, KOReaderSyncClient::DEVICE_ID, kX4});
   StatsSource::build(*local, kToday, serverOf(&summary, nullptr, scratch), view);
-  EXPECT_EQ(Scope::ALL_DEVICES, view.scope);
   EXPECT_EQ(1u, view.otherDevices);
   EXPECT_EQ(2u + 3u, view.sessions);
 }
@@ -360,7 +354,6 @@ TEST_F(StatsSourceTest, AnUnreadableRecordAddsNothing) {
   server.readDevice = readNothing;  // deviceCount is 1, but the reader returns false for it
 
   StatsSource::build(*local, kToday, server, view);
-  EXPECT_EQ(Scope::ALL_DEVICES, view.scope);
   EXPECT_EQ(0u, view.otherDevices);
   EXPECT_EQ(local->sessions, view.sessions);
   EXPECT_EQ(local->seconds, view.seconds);
@@ -387,7 +380,6 @@ TEST_F(StatsSourceTest, ADayOnTwoDevicesCountsOnce) {
   g_records = {record("PHONE0001", 2, 600, 4, kToday, {300, 300})};
 
   StatsSource::build(*local, kToday, serverOf(&summary, nullptr, scratch), view);
-  EXPECT_EQ(Scope::ALL_DEVICES, view.scope);
   EXPECT_EQ(1u, view.otherDevices);
   EXPECT_EQ(2u, view.readingDays);
   EXPECT_EQ(2u, view.days.currentStreak);
@@ -431,7 +423,6 @@ TEST_F(StatsSourceTest, OverviewHistoryJoinsTheSameWay) {
   overview.longestStreak = 2;
 
   StatsSource::build(*local, kToday, serverOf(&summary, &overview, scratch), view);
-  EXPECT_EQ(Scope::ALL_DEVICES, view.scope);
   EXPECT_EQ(0u, view.otherDevices);
   EXPECT_EQ(4u, view.days.currentStreak);
   EXPECT_EQ(4u, view.days.longestStreak);
@@ -484,7 +475,6 @@ TEST_F(StatsSourceTest, NoClockKeepsTotalsAndNoDays) {
   g_records = {x4Record()};
 
   StatsSource::build(*local, NO_DAY, serverOf(&summary, nullptr, scratch), view);
-  EXPECT_EQ(Scope::ALL_DEVICES, view.scope);
   EXPECT_EQ(1u, view.otherDevices);
   EXPECT_EQ(2u + 3u, view.sessions);
   EXPECT_EQ(1200u + 1800u, view.seconds);

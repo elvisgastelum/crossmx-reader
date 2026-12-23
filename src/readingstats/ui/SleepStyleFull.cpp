@@ -19,6 +19,7 @@
 #include "readingstats/SleepStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMath.h"
+#include "readingstats/StatsMerge.h"
 #include "readingstats/StatsSource.h"
 #include "util/BookProgress.h"
 
@@ -172,6 +173,8 @@ std::unique_ptr<Work> openWork() {
     LOG_ERR("RSSLP", "Stats cache update failed");
     return nullptr;
   }
+  // Counted before the page data is allocated: it needs up to about 13 KB, freed on return.
+  const FinishedTotals finished = StatsMerge::countFinished(0);
   // On the heap: localStats::load adds about 2 KB for the held sessions, and
   // StatsSource::load about 1.3 KB, each freed on return; they use no network.
   auto work = makeUniqueNoThrow<Work>();
@@ -183,6 +186,8 @@ std::unique_ptr<Work> openWork() {
     LOG_ERR("RSSLP", "Stats cache load failed");
     return nullptr;
   }
+  // The books of every reader, as the hub counts them; otherwise this reader's own count stays.
+  if (finished.known) work->summary.booksFinished = finished.total;
   return work;
 }
 

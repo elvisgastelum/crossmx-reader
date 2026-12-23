@@ -2,8 +2,8 @@
 # SyncProcess, SyncEngine, SyncOnSleep, SyncRequest, RemotePosition, ProgressComparison, SeenRecords, PendingPosition,
 # KOReaderSyncClient, ReadingSessionLog, StatsUploader
 # (with what it needs), ClockSyncRun, WifiJoin, Dating, the held store and the time files. Faked at link
-# level in the test: clippingSync, bookmarkSync, KOReaderDocumentId, ProgressMapper (toSavedProgress, toCrossPoint and
-# fromRichPosition) and StatsPull::refresh. stubs/ comes first: the heap, the book, the renderer and its loan, the
+# level in the test: clippingSync, bookmarkSync, KOReaderDocumentId and ProgressMapper (toSavedProgress, toCrossPoint and
+# fromRichPosition). stubs/ comes first: the heap, the book, the renderer and its loan, the
 # render lock and the SD card reads and writes of this test. The other stubs come from the neighbouring folders.
 rs_add_test(WakeSyncTest
   SOURCES WakeSyncTest.cpp

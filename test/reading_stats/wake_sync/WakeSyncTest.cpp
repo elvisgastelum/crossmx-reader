@@ -44,7 +44,6 @@
 #include "readingstats/power/SplashRun.h"
 #include "readingstats/sync/PendingPosition.h"
 #include "readingstats/sync/SeenRecords.h"
-#include "readingstats/sync/StatsPull.h"
 #include "readingstats/sync/SyncProcess.h"
 #include "readingstats/sync/UploadState.h"
 #include "readingstats/time/ClockPolicy.h"
@@ -64,9 +63,8 @@ sleepPolicy::Board testBoard = sleepPolicy::Board::X4;
 std::string documentId = "0123456789abcdef0123456789abcdef";  // what the fake document id answers
 std::string binaryId;                                         // what the binary document id answers; empty: documentId
 bool binaryUnreadable = false;                                // the book file cannot be read for the binary id
-int statsRefreshes = 0;
-std::vector<CrossPointPosition> mappedPositions;  // what the progress mapper was asked for
-float localPercentage = 0.5f;                     // what it answers
+std::vector<CrossPointPosition> mappedPositions;              // what the progress mapper was asked for
+float localPercentage = 0.5f;                                 // what it answers
 const std::string BASE = "https://sync.test";
 
 // The position that the fake progress mapper gives a server record. Unresolved: no spine or page, so the comparison
@@ -116,12 +114,6 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>&, co
 std::optional<CrossPointPosition> ProgressMapper::fromRichPosition(const std::shared_ptr<Epub>&,
                                                                    const KOReaderRichPosition&, GfxRenderer&, bool) {
   return std::nullopt;
-}
-
-// The wake sync only uploads; a call here would be a bug.
-StatsPull::State StatsPull::refresh(SyncRequest&) {
-  ++statsRefreshes;
-  return StatsPull::State::OK;
 }
 
 // One recognizable request each, through the request the engine gives them.
@@ -466,7 +458,6 @@ class WakeSyncTest : public ::testing::Test {
     mapLent.clear();
     mappedPositions.clear();
     localPercentage = 0.5f;
-    statsRefreshes = 0;
     saveProgress({3, 0, 7, 0, 20, 0});
   }
   void TearDown() override {

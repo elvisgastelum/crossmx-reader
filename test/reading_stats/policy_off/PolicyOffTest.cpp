@@ -145,7 +145,6 @@ TEST(PolicyOffFlow, ClockTextIsAsItWas) { expectGroup("clock"); }
 TEST(PolicyOffFlow, ManualClockIsAsItWas) { expectGroup("manual"); }
 TEST(PolicyOffFlow, SessionsAreAsTheyWere) { expectGroup("sessions"); }
 TEST(PolicyOffFlow, BackgroundDatingIsAsItWas) { expectGroup("dating"); }
-TEST(PolicyOffFlow, UploadDatingIsAsItWas) { expectGroup("upload"); }
 
 TEST(PolicyOffFlow, EveryBaselineLineIsRunOnce) {
   ASSERT_EQ(current().size(), BASELINE_COUNT);

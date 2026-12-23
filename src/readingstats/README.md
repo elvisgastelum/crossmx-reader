@@ -51,7 +51,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 3 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. Version 3 keeps the layout and counts a book as finished from 98%; the next upload sends the books this changed again, under the same `counter_id`. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:82`) | 6 | The hub shows "Not synced yet" until the next sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device); version 6 adds the BOOK_TITLE records (titles from the server's progress list, 184 bytes a book). Until Sync, Finished Books and Book Stats show this device only. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:81`) | 6 | The hub shows "Not synced yet" until the next sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device); version 6 adds the BOOK_TITLE records (titles from the server's progress list, 184 bytes a book). Until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. No screen on the hub shows it. Nothing else is lost. |
@@ -216,11 +216,15 @@ are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
 
 ## Known limitations
 
-- **All Devices needs a snapshot.** Rhythm, the sleep styles, Finished Books
+- **Other readers need a snapshot.** Rhythm, the sleep styles, Finished Books
   and Book Stats add each other device's cached snapshot to the local figures.
   A session-only reader (for example KOReader) sends no snapshot, so its time
-  is not in the All Devices sums. A device whose first fetch failed is missing
+  is not in the sums. A device whose first fetch failed is missing
   until the next Sync.
+- **Finished books on the sleep page.** The Statistics sleep page counts the
+  same books as the hub (`StatsMerge::countFinished`). With more than 32 books
+  on the server, a cut list of devices or too little memory, both count this
+  reader's books only.
 - **Per-device GETs on an older server.** The per-device GETs reuse the
   per-book status handling, and a 404 does not count toward the two-failures
   stop. A server without the per-device route therefore gets up to 8 wasted
@@ -240,8 +244,7 @@ came back not found or whose book rows failed; let `fillFullPage`
 (`SleepStats.cpp`) take day figures directly, so the copied formatting in
 `SleepStyleFull.h` can go.
 
-Owner measurements on hardware (not measured yet): `sizeof(AllDevicesActivity)`
-and free heap on the C3; stack use and sleep-entry time with the sleep styles;
+Owner measurements on hardware (not measured yet): free heap on the C3; stack use and sleep-entry time with the sleep styles;
 real `/stats/books` page sizes.
 
 ## Hardware checklist
@@ -307,15 +310,14 @@ one.
    signing in, Back returns to the hub and the icon syncs. With no reading sessions, or with a KOSync
    server, no sync starts and the hub keeps its message. Failure signs: Back
    also leaves the hub, a white or half-drawn screen after the sync, a tap on the icon that does nothing,
-   a shortened title, no selected row after Down. The This Device and All Devices screens still
-   exist in the code but nothing opens them.
+   a shortened title, no selected row after Down.
 8. **Reading Rhythm.** Expected: a reader
    type with a percentage, Time of Day rows and, last, a Day of Week chart: one
-   page in portrait, two in landscape. No calendar, streak or scope line. With a
+   page in portrait, two in landscape. No calendar or streak. With a
    test account where another device has read, sync from the hub first (step 7):
    the figures are this device's plus the other device's, not the larger of the
    two. Without a sync, or when the device list was cut, they are local only.
-   Failure signs: an empty extra page, a scope line, the wrong weekday in solid
+   Failure signs: an empty extra page, the wrong weekday in solid
    black, the larger figure instead of the sum.
 9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
    heads the list, under a heading for its month with the number of books
@@ -329,8 +331,7 @@ one.
    it, a progress bar at
    100%, Started, Finished, Days to Finish, Reading Time, Sessions and Avg
    Session ("--" when unknown), and a "Minutes per Day" chart. A book read over
-   more than 14 days shows "Minutes per Week" instead. Book Stats has no "This
-   Device" or "All Devices" line. Back returns to the list. Empty list: "No
+   more than 14 days shows "Minutes per Week" instead. Back returns to the list. Empty list: "No
    finished books yet. A book counts when you reach 98%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
    With a test account where another device read a finished book: sync
@@ -353,7 +354,8 @@ one.
     hidden while the time is never synced; an estimated date shows it with the
     estimate note under the stats. After a sync
     from the hub (step 7), all sleep styles show this device's figures plus the other
-    devices'; without one, this device's only (the page has no scope line).
+    devices'; without one, this device's only. The "Books Finished" box of Statistics
+    shows the same number as the all-time line of the hub.
     Then Cover + Statistics: the book cover with a white
     band at the bottom (date, Today, streak, book percent). Then Custom +
     Statistics: the custom sleep image with the same band (no book percent

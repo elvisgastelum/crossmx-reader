@@ -10,22 +10,21 @@
 
 class SyncRequest;
 
-// The stats refresh, and the SD cache of what it fetched from CrossPoint Sync. The shared sync
-// process runs its two halves as steps (StatsSteps.h); only host tests call refresh() itself.
-// Screens start a sync with StatsNetSession::refresh, then read the cache with the functions
-// below, which work offline.
+// The stats download, and the SD cache of what it fetched from CrossPoint Sync. The shared sync
+// process runs it as a step, after the uploads (StatsSteps.h). The hub starts a sync with
+// StatsNetSession::refresh; the screens read the cache with the functions below, which work offline.
 //
-// refresh() order: the upstream extensions probe (StatsSyncClient::offered, with the doc
-// hash of the newest session-log line; when it does not offer them, one more GET of the same
-// URL tells why), readingSessionLog::upload, StatsUploader::upload
-// (counters/*, only changed snapshots), then the GETs: summary, overview, activity, then the
+// probe(): the upstream extensions probe (StatsSyncClient::offered, with the doc hash of the
+// newest session-log line; when it does not offer them, one more GET of the same URL tells why).
+//
+// download() order: the GETs of the summary, overview, activity, then the
 // snapshot of each other device the summary just fetched lists (GET /stats/global?device_id=,
 // never this device's statsDeviceId), at most MAX_OTHER_DEVICES, in the summary's order, then
 // the book rows of the same devices in the same order (GET /stats/books?device_id=,
 // DEVICE_BOOKS_PAGE items a page, at most MAX_DEVICE_BOOK_PAGES pages each; the same answers
 // carry the books' days), and last the
-// activity of up to MAX_BOOKS local books, most recently read first. The client uses
-// StatsSyncClient::Mode::REFRESH, so endpoints marked unsupported are tried again and a
+// activity of up to MAX_BOOKS local books, most recently read first. With
+// StatsSyncClient::Mode::REFRESH, endpoints marked unsupported are tried again and a
 // success clears their mark; sleep sync keeps skipping them. After a 401, a failed cache
 // write, or two GETs in a row without a usable answer (a 404 does not count), the rest are
 // not sent.
@@ -62,7 +61,7 @@ class SyncRequest;
 // rewrite makes the whole old file count as no cache. Bump VERSION when this layout or any of the eight
 // statsParsers structs changes; StatsPull.cpp pins their sizes with static_asserts.
 //
-// Every reader opens the file on each call: call them on the task that runs refresh().
+// Every reader opens the file on each call: call them on the task that runs download().
 namespace StatsPull {
 
 // The state a stats screen shows.
@@ -140,34 +139,31 @@ struct Info {
 // state, then NO_SESSIONS for an empty log, else NEVER_SYNCED. Reads the SD card only.
 State state();
 
-// What refresh() would return without sending anything: NOT_SET_UP, UNSUPPORTED for a
+// What a sync would return without sending anything: NOT_SET_UP, UNSUPPORTED for a
 // KOSync server or NO_SESSIONS, else OK when a refresh can start. Reads the end of the log.
 State precheck();
 
-// Runs one Refresh as described above and records it in the cache. Blocks for every
-// request. The caller has Wi-Fi up and, on the C3, holds the FrameBufferLoan that sync
-// lives in. Nothing is sent and nothing recorded for NOT_SET_UP, NO_SESSIONS, a KOSync
-// server, or when sync is not ready (FAILED).
+// Asks the server once: precheck()'s states, FAILED when sync is not ready, else what it answered:
+// OK, UNSUPPORTED, SIGN_IN_FAILED or FAILED. Records nothing.
+State probe(SyncRequest& sync);
+
+// True once the caller's time limit or stop keeps further requests from being sent.
+using CutFn = bool (*)();
+
+// Runs the GETs described above and records them in the cache. Blocks for every request. The caller
+// has Wi-Fi up, ran the uploads and, on the C3, holds the FrameBufferLoan that sync lives in. Nothing
+// is sent and nothing recorded for NOT_SET_UP, NO_SESSIONS, a KOSync server, or when sync is not
+// ready (FAILED). offer: what probe() answered earlier in the same run, so it is not asked again;
+// with NEVER_SYNCED or FAILED it is asked here. When cut (may be null) ended it before any answer,
+// the cache keeps the state it had.
 // Heap: the cache writer (two open files and a record index, under 1 KB) for the whole
-// refresh; StatsUploader's blocks; then at most one statsParsers struct (Activity, about
+// download; then at most one statsParsers struct (Activity, about
 // 3 KB) beside the parser's own block, freed before the next request, plus the book list
 // (about 0.4 KB) during the per-book GETs and the device id list (about 0.3 KB) from the
 // summary GET to the end of the device-book GETs, and one block of the device book rows
 // (about 5.8 KB plus two page cursors, about 6 KB) and one of their days (1 KB, taken out of the
 // parser's block: statsParsers::DEVICE_BOOKS_MAX_HEAP) during those GETs. When the connection drops
 // between two of them, the new TLS handshake runs beside those 7 KB; before the days it was 6 KB.
-State refresh(SyncRequest& sync);
-
-// The probe of refresh() alone: precheck()'s states, FAILED when sync is not ready, else what the
-// server answered: OK, UNSUPPORTED, SIGN_IN_FAILED or FAILED. Records nothing.
-State probe(SyncRequest& sync);
-
-// True once the caller's time limit or stop keeps further requests from being sent.
-using CutFn = bool (*)();
-
-// refresh() without its two uploads, for a caller that ran them. offer: what probe() answered
-// earlier in the same run, so it is not asked again; with NEVER_SYNCED or FAILED it is asked here.
-// When cut (may be null) ended it before any answer, the cache keeps the state it had.
 State download(SyncRequest& sync, StatsSyncClient::Mode mode, State offer, CutFn cut);
 
 // Header and STATE record. False when there is no valid cache for the configured account.
