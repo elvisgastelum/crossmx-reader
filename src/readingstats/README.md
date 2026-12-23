@@ -35,6 +35,22 @@ override of `build_src_flags` still wins.
 feature too. The X3 is untested: hardware tests cover the X4 and the X4 Pro
 only.
 
+What each board does with a sync:
+
+- **Every board (X4, X3, X4 Pro):** the sync at sleep, the "Syncing device"
+  page at wake with its book sync, and the manual sync.
+- **X4 only:** the silent wake every 3 hours of sleep. It needs a confirmed X4
+  with "Keep clock during sleep" on. The X3 and the X4 Pro never arm the timer.
+- **Clock step:** the X4 asks for network time in every run. A board with a clock
+  chip (X3, X4 Pro) asks only while its time is not set.
+- **After the page at wake:** a confirmed X4 restarts and keeps the picture. The
+  other boards open the book or Home directly.
+- **Automatic Sync:** starts on for the X4 and off for the others.
+
+**The X3 wake sync is untested.** Host tests cover its rules, but nobody has run
+the page on an X3. The release notes say so too
+([docs/fork-upstream.md](../../docs/fork-upstream.md#x3-note-in-the-release-notes)).
+
 ## State files
 
 Every file the feature writes (logs, caches, snapshots) starts with a version
@@ -54,7 +70,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:81`) | 6 | The hub shows "Not synced yet" until the next sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device); version 6 adds the BOOK_TITLE records (titles from the server's progress list, 184 bytes a book). Until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
-| `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. No screen on the hub shows it. Nothing else is lost. |
+| `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. The upload still writes it, but no firmware code reads it since SV2-29. Nothing else is lost. |
 | `reading_held_v1.bin` | `heldSessions::VERSION` (`held/HeldSessions.h:34`) | 1 | Sessions that ended before the clock was dated, held until a Wi-Fi sync dates them (IRS-7). The version is in the file name too, so firmware without it never opens the file. Another version is left untouched and no session is held or published until it is dealt with. Deleting the file loses the held sessions, which exist nowhere else. The stats screens add them at their estimated dates (`localStats::load`); uploads and `reading_stats.bin` never hold them. |
 | `reading_steps.bin` | `stepLog::VERSION` (`time/StepLog.h`) | 1 | The corrections of past syncs, written only while the clock policy is on, kept until the held sessions they cover are dated. Those of this power-on are always kept, for a session still open in the reader. If deleted or another version: ignored and replaced at the next sync; held sessions it covered keep their own start (minutes off) or, when stamped before the first sync of an earlier power-on, are counted back. Max 32 corrections. |
 | `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
@@ -202,6 +218,17 @@ what was already sent: counters and snapshots on the sync server stay as they
 are, and state files stay on the SD card. A later flag-on build reads them
 again through the version byte rule above.
 
+Going back to a fork build from before Statistics v2:
+
+- `reading_stats.bin`: that build knows version 2, so it rebuilds the file from
+  the session log and counts a book as finished only at 100% again. No session
+  is lost. The next Statistics v2 build rebuilds it once more, from 98%.
+- `reading_stats_server.bin`: that build knows version 3 and ignores version 6.
+  It shows no figures of other readers until its next sync. The titles and the
+  other readers' days come back with the first sync of a Statistics v2 build.
+- `pending_position.bin`: that build does not know the file and leaves it on the
+  card. A kept question is not asked and Go back is not offered there.
+
 ## String flash exception
 
 `STR_RS_*` strings ship on every board, also when the flag is off: the i18n
@@ -225,6 +252,11 @@ are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
   same books as the hub (`StatsMerge::countFinished`). With more than 32 books
   on the server, a cut list of devices or too little memory, both count this
   reader's books only.
+- **"Untitled book".** A finished book shows this only when no title exists in the
+  stats rows (this reader's or another reader's) or within the page cap of the
+  progress lookup: 4 pages of 16 books, the ones read last. A lookup that was cut
+  starts again at the next sync
+  ([hooks/sync.md](hooks/sync.md#titles-from-the-progress-list-sv2-22)).
 - **Per-device GETs on an older server.** The per-device GETs reuse the
   per-book status handling, and a 404 does not count toward the two-failures
   stop. A server without the per-device route therefore gets up to 8 wasted
@@ -244,12 +276,11 @@ came back not found or whose book rows failed; let `fillFullPage`
 (`SleepStats.cpp`) take day figures directly, so the copied formatting in
 `SleepStyleFull.h` can go.
 
-Owner measurements on hardware (not measured yet): free heap on the C3; stack use and sleep-entry time with the sleep styles;
-real `/stats/books` page sizes.
+Not measured on hardware yet: see [Measurements](#measurements), and real `/stats/books` page sizes.
 
 ## Hardware checklist
 
-The final pull request into `develop` copies this list. Run it on the X4
+The final pull request into `crossmx-development` copies this list. Run it on the X4
 (`default`) and the X4 Pro (`x4pro`). The X3 shares the `default` image but is
 untested; it has a DS3231 clock chip. The X4 Pro has a clock chip (BM8563);
 the X4 has none. On the X4 the day figures (Today, the 7-day average, the streak,
@@ -260,6 +291,51 @@ the note "Estimated until Wi-Fi sync"; a reader who never synced sees the
 "first network or manual time" note instead of day figures, with the totals still
 counted. Steps that need a sync account use a test account, never a real
 one.
+
+### Statistics v2 pass (SV2-1)
+
+The owner ticks one box per board. "Step" is a step of [All steps](#all-steps), "clock step" one of
+[Keep clock during sleep](#keep-clock-during-sleep); they have the details and the failure signs. Unless a line says
+otherwise: Automatic Sync on, a saved network in range, a CrossPoint Sync test account, a second reader that has read,
+and no plugin that connects at sleep (its events can join Wi-Fi whatever Automatic Sync says).
+
+| Item | Do and expect | X4 | X4 Pro |
+| --- | --- | --- | --- |
+| Update | Flash over an older build that has statistics. The first load is slower. This reader's totals and streaks stay the same; Books Finished may go up (98% rule). Until the first sync the hub shows "Not synced yet" and this reader only. The X4 has Automatic Sync on, once: turn it off, restart, it stays off. The X4 Pro keeps its saved value. | [ ] | [ ] |
+| Sleep sync, 30 s | Read in an EPUB and sleep; then sleep from Home. The sleep picture stays, the log shows `[SLP] Sync on sleep: clock=…`, and on a blocked network it ends after about 30 s (steps 11 and 17). | [ ] | [ ] |
+| Wake splash, 3 h rule, 20 s | Wake less than 3 hours after a sync: no page. Wake after 3 hours or more: "Catching up", at most about 20 s, then the book or Home (clock steps 14 to 19 and 21). | [ ] | [ ] |
+| Silent wake, 28 s | Leave it asleep past a timer wake. The panel does not change and the log shows `Silent sync: …` (clock steps 5 to 10). | [ ] | n/a |
+| Manual sync from the hub | The sync icon syncs. Back cancels: the hub stays open and keeps the old Synced time (step 7). | [ ] | [ ] |
+| Manual sync from the book | Sync Progress syncs. Back cancels: the book opens (step 11). | [ ] | [ ] |
+| Smart Sync move | The wake page says "Moved from 38% to 44%". The reader menu offers "Go back to 38%" as its first row; it opens the old page. The row goes after 2 forward turns or when the book is closed, and stays over a sleep (clock step 22). | [ ] | [ ] |
+| Ask Every Time on the splash | "You read further" comes last, after the sync. Answer Continue, Stay and Back, with buttons and, on the X4 Pro, by touch (clock steps 23 to 25). | [ ] | [ ] |
+| Ask Every Time kept | Wake to Home, or press power late in the sync: no question then. It shows when the book opens, also without Wi-Fi, and once only (clock step 20). | [ ] | [ ] |
+| Stock KOSync server | Set Server Type to KoSync. Sleep, wake page and Sync Progress sync the position. No statistics are sent. The "Reading statistics" line of the wake page can show at first, then goes. The hub says "This sync server does not support stats…" and its icon starts no sync. No other error shows. | [ ] | [ ] |
+| No account | The hub shows local figures and its icon opens the sync settings. The X4 still gets the time at sleep and in a silent wake. The X4 Pro, once its clock is set, uses no Wi-Fi at sleep and shows no wake page. | [ ] | [ ] |
+| Automatic Sync off | No Wi-Fi at sleep (`Automatic Sync is off` in the log), no page at wake and, on the X4, no join on the timer. The manual sync still works. | [ ] | [ ] |
+| Sleep screens | Statistics, and the band of Cover + Statistics and Custom + Statistics: no text says "This Device" or "All Devices", in English and in Spanish. "Books Finished" is the number of the hub (step 10). | [ ] | [ ] |
+| Finished Books titles | A book finished on another reader and never opened here shows its title and author after a sync, also later without Wi-Fi (step 9). | [ ] | [ ] |
+| Hub, Timeline, Finished Books, Rhythm | Steps 4, 8, 9 and 18, in portrait and landscape. | [ ] | [ ] |
+
+For the owner to confirm, accepted as built in SV2-27: the Timeline shows one week per page with two-letter day names;
+it writes "4 h 27 min" where the hub writes "4h 27m"; sessions that wait for a date show only after a Wi-Fi sync.
+
+### Measurements
+
+Nobody has measured these on a device. Write the numbers down; the X4 (ESP32-C3) matters most. Use a `default` or
+`x4pro` build with the serial log open.
+
+| What | How | X4 | X4 Pro |
+| --- | --- | --- | --- |
+| Time to sleep | Statistics style, books finished on two readers, from an open EPUB. Time from the power press to the finished page, and compare with the build before Statistics v2: "Books Finished" now reads the book cache and the server cache once more. | | |
+| Length of a sync | `[SYNC] Sync trigger T outcome N after N ms`. T is 0 sleep, 1 wake page, 2 silent wake, 3 manual. For 2 the time counts from the wake. | | |
+| Lowest free heap | `Min Free` in the `[MEM]` line, printed every 10 s while awake. It counts from the last start. Read it after the hub, Finished Books, Book Stats opened from the Timeline, a manual sync with an untitled book, and a kept question. | | |
+| Heap at sleep and in a silent wake | "Books Finished" needs up to about 13 KB for a short time, and the silent sync (X4 only) 32 KB and TLS. The device sleeps before the next `[MEM]` line, so this needs a diagnostic build. | | |
+| Free stack after a full sync | No log line prints it: it needs a diagnostic build. | | |
+| Long session log | About 2,000 sessions: the time to open the hub (more than about 2 s is a problem) and `RSTIME: N entries in M ms` of the Timeline. | | |
+| Kept question | A long chapter: how long the old screen stays before the box. | | |
+
+### All steps
 
 1. **Home row.** Home > "Reading Statistics" ("Estadísticas de lectura"),
    after the Plugins or OPDS slot and before File Transfer, in every theme.
@@ -614,7 +690,7 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
 26. **Power click late in the sync.** With the short power press set to sleep, click power late in a sync that moves the
     page, then try a long hold. Expected: the long hold sleeps.
 27. **Memory in the book sync.** Keep the serial log open in a book sync with a long chapter and Sync Clippings on, and
-    note the free stack, the lowest free heap and the largest block. Failure signs: an "insufficient heap" line, a
+    note the lowest free heap and the largest block ([Measurements](#measurements)). Failure signs: an "insufficient heap" line, a
     crash, a restart loop.
 28. **Spanish.** Repeat a move and a question in Spanish. Expected: the lines and the question fit. Failure signs: cut
     text, ghost text from the line before.

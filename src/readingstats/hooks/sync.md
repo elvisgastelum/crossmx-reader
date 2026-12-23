@@ -39,8 +39,8 @@ The shared sync process and the places that start a sync.
 | src/network/WifiJoin.cpp | 151 | After a join, asks for network time again through `networkTime::request()`, also when SNTP already runs; a flag-off build calls `trustedtime::startSync()` as upstream does (APC-4). |
 | platformio.ini | 320 | Turns lwIP's random SNTP startup delay off in every C3 env, so a time request goes out at once. It is a core setting, so the C3 flag-off build has it too (APC-4). |
 
-`syncExtensions` sends no statistics: the statistics steps of the shared process do it. The sync at sleep and the
-manual sync run them, and so does the "Syncing device" page. What a run does not send goes with the next one, and nothing
+`syncExtensions` sends no statistics: the statistics steps of the shared process do it, for every trigger: sleep, the
+"Syncing device" page, the silent wake and the manual sync. What a run does not send goes with the next one, and nothing
 is lost, because a snapshot holds the whole history.
 
 The uploader keeps its state in `/.crosspoint/reading_stats_upload.bin`
@@ -51,6 +51,19 @@ version keeps it and only its acknowledgements start over, and a file too
 short to hold it turns the upload off, because a new `counter_id` would make
 the server count this device's history twice. This is the one exception to
 the version rule in [../README.md](../README.md#state-files).
+
+Tests that pin it:
+
+- `test/reading_stats/upload/UploadTest.cpp`: `CounterIdIsMadeOnceAndKept`,
+  `AnotherAccountResendsEverythingWithTheSameCounterId`,
+  `StateTooShortForTheCounterIdSendsNothingAndKeepsTheFile`,
+  `AnotherVersionKeepsTheCounterIdAndResends`,
+  `DamagedRecordsKeepTheCounterIdAndResend` and
+  `CounterIdThatCannotBeStoredIsNeverSent`.
+- One test per trigger that a whole run leaves it alone: `SleepSyncTest` and
+  `SplashSyncTest` (`ARunChangesNeitherTheDatedLogNorTheCounterId`),
+  `SilentWakeSyncTest` (`WithNothingHeldTheDatedLogAndTheCounterIdAreNotRewritten`)
+  and `ManualSyncTest` (`AWholeRunKeepsTheSessionLogAndTheCounterId`).
 
 ## Wi-Fi join helper (APC-4)
 
@@ -107,6 +120,9 @@ Rules:
 - A step says what it needs. If the run cannot offer it, the step is skipped with a reason, which is not an error.
   Wi-Fi is different: without a network the step fails.
 - The clock step runs in every run on a board without a clock chip, and on a chip board only while the time is not set.
+- The Synced time of the hub (`StatsPull::Info::syncedAt`) changes only when the download ended OK and was not cut. A
+  download that was cancelled or cut by the time limit keeps the old time, for every trigger. A cut during the title
+  lookup after it keeps the new time: the statistics are complete then.
 
 **Sync at sleep (SV2-14).** `sleepSync::run()` (`src/readingstats/sync/SleepSync.{h,cpp}`) is the one call from
 `syncBookOnSleep` in `src/main.cpp`. It runs at every sleep with Automatic Sync on, also without an open book.
@@ -132,8 +148,6 @@ statistics hub (SV2-25). Sync clock now in the settings only sets the clock and 
 - Back, or Home, cancels (`BackCancel.h`): the request under way is aborted and no other is sent. A DNS lookup, a TCP
   connect or a blocked upload ends first. What the server acknowledged stays acknowledged; the rest stays queued for the
   next sync of any trigger. A cancelled Sync Progress returns to the book, also after Home.
-- A cancelled download keeps the time of the last successful sync (`StatsPull::Info::syncedAt`). A cancel during the
-  title lookup after it keeps the new time: the statistics are complete then.
 - Back is not read while the server's position is mapped to a page (hold it then) or while plugin events go out.
 - No account: `Outcome::NO_ACCOUNT`, without Wi-Fi. The screen then points to the sync settings. The Automatic Sync
   setting is not asked.
