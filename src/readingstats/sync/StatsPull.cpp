@@ -549,9 +549,9 @@ class Writer {
   // Replaces the old file's count, after a successful summary.
   void setDevicesSkipped(const uint8_t skipped) { devicesSkipped_ = skipped; }
 
-  // Writes the STATE record and moves the file into place.
-  bool finish(const State state, const uint32_t now) {
-    if (state == State::OK) syncedAt_ = now;
+  // Writes the STATE record and moves the file into place. cut: the caller ended the refresh before its last GET.
+  bool finish(const State state, const uint32_t now, const bool cut = false) {
+    if (state == State::OK && !cut) syncedAt_ = now;
     uint8_t payload[StatsPull::STATE_SIZE] = {};
     payload[0] = static_cast<uint8_t>(state);
     payload[1] = devicesSkipped_;
@@ -993,7 +993,7 @@ State run(SyncRequest& sync, const bool upload, const StatsSyncClient::Mode mode
   const State fetched = fetchAll(client, *writer, now);
   if (cutShort(fetched)) return fetched;
   // A failed write keeps the old file.
-  return writer->ok() && writer->finish(fetched, now) ? fetched : State::FAILED;
+  return writer->ok() && writer->finish(fetched, now, cut && cut()) ? fetched : State::FAILED;
 }
 }  // namespace
 

@@ -239,6 +239,35 @@ TEST_F(HubViewTest, EstimatedDatesAndSyncProblemsHaveANote) {
   }
 }
 
+TEST_F(HubViewTest, SyncedTimeIsLocalAndEmptyBeforeTheFirstSync) {
+  EXPECT_STREQ("", figures().syncedTime);
+  const struct {
+    uint32_t minuteOfDay;
+    const char* time24;
+    const char* time12;
+  } kTimes[] = {{14 * 60 + 18, "14:18", "2:18 PM"}, {5, "00:05", "12:05 AM"}, {12 * 60 + 48, "12:48", "12:48 PM"}};
+  for (const auto& expected : kTimes) {
+    const int64_t local = int64_t{kToday} * 86400 + expected.minuteOfDay * 60 + 59;
+    // The day numbers start at 2000-01-01.
+    const int64_t utc = local + 946684800;
+    data.syncedAt = static_cast<uint32_t>(utc - StatsMath::utcOffsetMinutesAt(utc) * 60);
+    data.twelveHour = false;
+    EXPECT_STREQ(expected.time24, figures().syncedTime);
+    data.twelveHour = true;
+    EXPECT_STREQ(expected.time12, figures().syncedTime);
+  }
+}
+
+// A failed or cancelled run leaves the time of the last successful one in the cache.
+TEST_F(HubViewTest, AFailedSyncKeepsTheSyncedTimeBesideItsNote) {
+  data.syncedAt = 1797516000;
+  const std::string before = figures().syncedTime;
+  data.sync = StatsPull::State::FAILED;
+  EXPECT_FALSE(before.empty());
+  EXPECT_EQ(before, figures().syncedTime);
+  EXPECT_STREQ(tr(STR_RS_SYNC_FAILED), figures().syncNote);
+}
+
 TEST_F(HubViewTest, TheMapHas84DaysAndNothingOverlapsOnAnyScreen) {
   data.now.day = kToday + 3;  // a Sunday: no day of the grid is after today
   onEveryScreen([&](const Screen& screen, const HubSpace& space, const std::string& where) {

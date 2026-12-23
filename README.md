@@ -8,7 +8,7 @@ A personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/cros
 
 **Reading Statistics**, on Home in every theme:
 
-- **One statistics screen**: today, 7-day average, streak, a 12-week reading heat map and the all-time total. With a CrossPoint Sync account the figures also count your other readers; their data arrives with the sync at sleep, and this device always uses its local data, so nothing is counted twice.
+- **One statistics screen**: today, 7-day average, streak, a 12-week reading heat map and the all-time total. With a CrossPoint Sync account the figures also count your other readers; their data arrives with a sync, and this device always uses its local data, so nothing is counted twice. The refresh icon in the header starts a sync and shows the time of the last successful one; **Back** cancels it. Automatic Sync does the same at sleep.
 - **Timeline**: shows the book you read yesterday. Its own screen does not open yet.
 - **Reading Rhythm** and **Finished Books**, with **Book Stats** for each book.
 - **Sleep screen**: Display > Sleep Screen adds **Statistics**, **Custom + Statistics** and **Cover + Statistics**. The Statistics page includes a 12-week reading heat map.

@@ -51,7 +51,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `reading_stats.bin` | `StatsCache::VERSION` (`StatsCache.h:57`) | 3 | Rebuilt from the session log on the next stats screen or sleep. Also rebuilt when the timezone rule changes. Version 2 stores that rule and counts streaks again when a held session is logged after newer ones. Version 3 keeps the layout and counts a book as finished from 98%; the next upload sends the books this changed again, under the same `counter_id`. |
 | `reading_pages.bin` | `PageSidecar::VERSION` (`PageSidecar.h:20`) | 1 | Started over; older sessions show `--` for pages. |
 | `reading_stats_sleep.bin` | `SleepStats::VERSION` (`SleepStats.h:20`) | 1 | The sleep-screen stats style goes back to Off: the upstream Sleep Screen mode shows. |
-| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:81`) | 6 | The hub shows "Not synced yet" until the next sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device); version 6 adds the BOOK_TITLE records (titles from the server's progress list, 184 bytes a book). Until Sync, Finished Books and Book Stats show this device only. |
+| `reading_stats_server.bin` | `StatsPull::VERSION` (`sync/StatsPull.h:82`) | 6 | The hub shows "Not synced yet" until the next sync. Version 3 adds the DEVICE_BOOKS records (the other devices' book rows); version 4 adds each row's title and author; version 5 adds the DEVICE_DAYS records (those books' reading per day, 1,016 bytes a device); version 6 adds the BOOK_TITLE records (titles from the server's progress list, 184 bytes a book). Until Sync, Finished Books and Book Stats show this device only. |
 | `reading_stats_sync.bin` | `StatsSyncClient::Unsupported::VERSION` (`sync/StatsSyncClient.h:38`) | 1 | The "server does not support stats" marks are cleared. |
 | `reading_stats_upload.bin` | `UploadState::VERSION` (`sync/UploadState.h:53`) | 1 | Another version keeps `counter_id` and resends. A too-short file turns the upload off. A deleted file makes a new `counter_id`, so the server counts this device twice: never delete it on a real account. |
 | `reading_stats_upload_result.bin` | `UploadState::RESULT_VERSION` (`sync/UploadState.h:64`) | 1 | 12 bytes: this device's last stats upload result for the sync account. No screen on the hub shows it. Nothing else is lost. |
@@ -283,7 +283,7 @@ one.
    the all-time line stays. No sessions: "No reading sessions yet…". Without a sync account: the
    local figures and no sync note; after a rejected sign-in or with a KOSync server: that
    message above the map. With an account and no sync yet: "Not synced yet…"; after a failed sync:
-   "Sync failed…". Both name a Sync button that the hub does not have yet. In landscape the map is on the left, the boxes and the rows
+   "Sync failed…". Both say "Press Sync": that is the sync icon of step 7. In landscape the map is on the left, the boxes and the rows
    on the right. Failure signs: overlapping text, a row under the button hints, a
    shortened Spanish label, today not in the last column.
 5. **Reader counting.** Open a book, turn 20 pages forward and 2 back, wait,
@@ -293,14 +293,26 @@ one.
 6. **Hub after reading.** Open the hub after step 5, then rebuild its cache (step 13).
    Expected: the boxes, the map's shade of today and the all-time line agree with
    what was read. Failure signs: today not updating, a wrong day shaded.
-7. **Sync from the hub.** Not there yet, and a manual sync in CrossPoint Sync does not
-   download statistics. Sleep with Automatic Sync on and a saved network in range, wake,
-   then open the hub. Expected: the figures include the other readers. The This
-   Device and All Devices screens still exist in the code but nothing opens them.
+7. **Sync from the hub** (test account, another reader has read). The header corner shows a
+   refresh icon with "Synced 14:18" beside it: the local time of the last successful sync,
+   without a date, and nothing before the first one. On a 480 px screen Spanish shows the time alone, and
+   only the Wi-Fi icon during a sync.
+   Press Up on the first row: the icon turns inverted and the button hint reads "Sync". Down
+   goes back to the first row, Up to the last one. Press Select on the icon, or tap it.
+   Expected: the icon changes to a Wi-Fi icon with "Syncing…" and the Back hint reads "Cancel";
+   then the hub shows again with the other reader's time added and the new time beside the
+   icon. Start it again and press Back: within about 5 s (longer on a bad network) the hub is back, still
+   open, with the time of the last sync that ended. Without a saved network: "Sync failed…"
+   and the old time. Without an account the hint reads "CrossPoint Sync" and the icon opens those settings; after
+   signing in, Back returns to the hub and the icon syncs. With no reading sessions, or with a KOSync
+   server, no sync starts and the hub keeps its message. Failure signs: Back
+   also leaves the hub, a white or half-drawn screen after the sync, a tap on the icon that does nothing,
+   a shortened title, no selected row after Down. The This Device and All Devices screens still
+   exist in the code but nothing opens them.
 8. **Reading Rhythm.** Expected: a reader
    type with a percentage, Time of Day rows and, last, a Day of Week chart: one
    page in portrait, two in landscape. No calendar, streak or scope line. With a
-   test account where another device has read, sync at sleep first (step 7):
+   test account where another device has read, sync from the hub first (step 7):
    the figures are this device's plus the other device's, not the larger of the
    two. Without a sync, or when the device list was cut, they are local only.
    Failure signs: an empty extra page, a scope line, the wrong weekday in solid
@@ -322,7 +334,7 @@ one.
    finished books yet. A book counts when you reach 98%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
    With a test account where another device read a finished book: sync
-   at sleep (step 7), then open Finished Books. Expected: the book's
+   from the hub (step 7), then open Finished Books. Expected: the book's
    time is this device's plus the other device's, not the larger of the two; Book Stats sessions are the sum. Read only on
    this device, then reopen Finished Books without Sync: the new minutes
    are added once. Failure signs: the larger figure shown, the new minutes
@@ -340,7 +352,7 @@ one.
     under 15 min, medium for 15 to 44 min, black for 45 min or more. It is
     hidden while the time is never synced; an estimated date shows it with the
     estimate note under the stats. After a sync
-    at sleep (step 7), all sleep styles show this device's figures plus the other
+    from the hub (step 7), all sleep styles show this device's figures plus the other
     devices'; without one, this device's only (the page has no scope line).
     Then Cover + Statistics: the book cover with a white
     band at the bottom (date, Today, streak, book percent). Then Custom +
