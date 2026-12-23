@@ -1840,7 +1840,12 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     if (!keptQuestion->box.isOpen()) return;
     renderer.clearScreen();
     keptQuestion->box.render(renderer, mappedInput);
-    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh);
+    if (keptQuestion->box.isShown() && !forcedRefreshPending) {
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);  // only the selection changed
+    } else {
+      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh);
+      forcedRefreshPending = false;
+    }
     keptQuestion->box.shown();
     return;
   }
@@ -3838,6 +3843,8 @@ void EpubReaderActivity::restoreSavedPosition() {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 void EpubReaderActivity::onExit() {
   if (!keepGoBack) goBack.closed(bookPath);
+  // Left at the question, before a page could set it: still the last open book. ReaderActivity::onExit() saves it.
+  if (keptQuestion) APP_STATE.openEpubPath = bookPath;
   ReaderActivity::onExit();
 }
 #endif
@@ -3847,9 +3854,8 @@ void EpubReaderActivity::prepareForSleep() {
   keepGoBack = true;
   goBack.savePagesRead(bookPath);
   if (keptQuestion) {
-    // As on the page at wake, no answer means "Stay". The next wake opens this book.
+    // As on the page at wake, no answer means "Stay".
     keptQuestion->answer(bookPath, /*continueThere=*/false);
-    APP_STATE.openEpubPath = bookPath;
   }
 #endif
   ReaderActivity::prepareForSleep();

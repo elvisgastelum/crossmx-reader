@@ -38,6 +38,7 @@ class PositionQuestion {
   // Draws over the framebuffer. The caller shows it on the panel and then calls shown().
   void render(GfxRenderer& renderer, const MappedInputManager& input) const;
   void shown() { shown_ = true; }
+  bool isShown() const { return shown_; }
 
   // Loop task. `redraw` is set when the selection changed.
   AskBox::Answer handleInput(const MappedInputManager& input, bool& redraw);

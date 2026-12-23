@@ -250,8 +250,13 @@ in_order(
 in_order(
     reader_function("void EpubReaderActivity::prepareForSleep() {"),
     "keptQuestion->answer(bookPath, /*continueThere=*/false);",
-    "APP_STATE.openEpubPath = bookPath;",
     "ReaderActivity::prepareForSleep();",
+)
+# Left at the question by Home or sleep, the book stays the last open one; the base class saves the state.
+in_order(
+    reader_function("void EpubReaderActivity::onExit() {"),
+    "if (keptQuestion) APP_STATE.openEpubPath = bookPath;",
+    "ReaderActivity::onExit();",
 )
 
 print("sleep paths OK")

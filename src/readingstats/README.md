@@ -448,7 +448,8 @@ it writes no file and starts no radio. `wake_sync` proves the book sync of that 
 shared limit, the stop and memory checks before each phase, that unsent data stays queued, and when the page moves to
 another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. It
 also proves that a wake with no screen only fetches and keeps the position, with no renderer, framebuffer or book, and
-that the next wake applies it without Wi-Fi. `seen_records` proves the file of handled records and
+that the next wake applies it without Wi-Fi. `pending_question` proves that a kept question is asked when its book opens,
+without a request, and what both answers do. `seen_records` proves the file of handled records and
 `credential_default` the start value of Sync Behavior.
 
 `policy_off` covers the whole flow in one test with the setting off: sleep, wake, clock text, sessions and the clock
@@ -547,7 +548,9 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
     further position on the server, no question shows, and opening that book asks it before the first page, also
     without a network. "Continue at 44%" opens that page with "Go back to 38%" in the reader menu; "Stay at 38%" opens
     yours. Opening the book again asks nothing, and opening another book never asks. Repeat in landscape, and sleep on
-    the question: the next wake opens the book on your page. Failure signs: a Wi-Fi join, the box a second time, Home
+    the question: the next wake opens the book on your page. Repeat with a power press late in the sync, and on an X4
+    with a position that a silent sync fetched: the question shows when the book opens. With Smart Sync the book opens
+    on the further page, with no question. With a long chapter, note how long the old screen stays before the box. Failure signs: a Wi-Fi join, the box a second time, Home
     after that sleep. In another run wake into a book that is not an EPUB. Expected: the clock and the statistics only.
 21. **Book sync on a slow network.** On a slow or throttled network, make a sync due
     and wake. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half

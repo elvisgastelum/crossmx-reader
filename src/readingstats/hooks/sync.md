@@ -245,7 +245,7 @@ heap, so the step borrows no framebuffer, also on a C3.
 - The step does not know whether the record is further than our page. A record behind it can be kept; the second part
   removes it.
 
-**Apply.** `wakeSync::applyKept` decides at a later user wake, without Wi-Fi, with the rules of the next section. It
+**Apply.** `wakeSync::applyKept` decides later, at a user wake or when the book opens, without Wi-Fi, with the rules of the next section. It
 has two callers: `splashSync::run()`, for a wake into the book when the book step did not end as done, and the reader at
 every book open ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). Smart
 Sync moves and stores Go back, Ask Every Time returns the question (or leaves it kept with `canAsk` off), and a record

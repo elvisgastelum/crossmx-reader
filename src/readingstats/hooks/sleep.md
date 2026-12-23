@@ -101,7 +101,7 @@ The order in one silent wake:
 The silent sync never draws the panel, loads the book, moves the page, or makes or
 ends a session. Held sessions are dated and sent. Their plugin events are only
 queued; the next drain delivers them. The position of the server is kept for
-`wakeSync::applyKept()` at a later user wake
+`wakeSync::applyKept()`, at a later user wake or when the book opens
 ([sync.md](sync.md#book-step-without-a-screen-sv2-16)).
 
 A complete silent sync restarts the 3 hours of the "Syncing device" page. The page calls `applyKept()` only when its
@@ -201,8 +201,8 @@ The order, on every board:
    EPUB or its file the step is skipped (`Result::bookLineHidden`). It can move the book to a further page of another
    device, or ask first; see [sync.md](sync.md#continue-from-another-device-apc-15). A wake to Home, and a run ended with
    the power button, do not ask: the question is kept in the pending-position file, and the reader asks it when the book
-   opens, after a power press at once ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). A question on the page shows after all steps,
-   with Wi-Fi off, in an `AskBox`, and has no time limit of its own.
+   opens ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). After a power press on a wake into the book, that
+   is right away. A question on the page shows after all steps, with Wi-Fi off, in an `AskBox`, and has no time limit of its own.
 6. When the wake opens the book and the server could not be asked, `wakeSync::applyKept()` handles a position that an
    earlier wake kept: the book moves, or the question shows, without Wi-Fi.
 7. The page is drawn once more with the result, the marker is removed, and the target opens. `splashSync::endOn()` says
