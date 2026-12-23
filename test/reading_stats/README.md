@@ -22,6 +22,8 @@ developer machine, not on the device.
 - `seen_records/` tests the file of handled server records: layout, other versions, the book limit and power cuts.
 - `pending_position/` tests the file of the pending remote position and Go back: its lifetime, damaged files, power
   cuts, and that the session log and upload state stay untouched.
+- `pending_question/` tests the question kept by an earlier wake, asked when its book opens: the box, both answers, no
+  request, Smart Sync, another book, old presses and the fit in both orientations.
 - `credential_default/` runs the real credential store: Sync Behavior of a new install, an old file and a bad value.
 - `wake_sync/` tests the book sync of the "Syncing device" page at wake, also as the book step of the shared process:
   phase order, the time limit, the checks before each phase, moves with Go back, questions and kept questions.

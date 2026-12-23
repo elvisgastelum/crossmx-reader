@@ -29,7 +29,7 @@ constexpr End endOn(const sleepPolicy::Board board) {
 }
 
 struct Result {
-  // Outcome::STOPPED after a press of the power button: open the wake target without a question.
+  // Outcome::STOPPED after a press of the power button: open the wake target without a question on the page.
   syncProcess::Report report;
   // ASK only when the wake opens this book. MOVED also with a run that was stopped or did not finish.
   wakeSync::Continuation continuation;
@@ -54,8 +54,9 @@ struct Options {
 // Whether the run will sync this book: an account, an EPUB, and the file is there. For the first paint.
 bool syncsBook(const std::string& bookPath);
 
-// A question for a wake to Home, or in a run that was stopped, is kept in the pending-position file until the book
-// opens. When the server could not be asked, a position kept by an earlier run is applied here, without Wi-Fi.
+// A question for a wake to Home, or in a run that was stopped, is kept in the pending-position file until the reader
+// asks it when the book opens. When the server could not be asked, a position kept by an earlier run is applied here,
+// without Wi-Fi.
 //
 // Starts the 3 hours of the splash rule again, whatever the outcome. Returns with the radio off when it joined.
 //

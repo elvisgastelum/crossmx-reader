@@ -101,8 +101,8 @@ bool applyKept(GfxRenderer& renderer, const std::string& bookPath, bool canAsk, 
 
 // The two answers to ASK. Neither needs Wi-Fi, and the same server record is not asked about again.
 //
-// Saves the server's page as the book's position, as a move does. False: it could not be saved, and the next sync asks
-// again.
+// Saves the server's page as the book's position, as a move does. False: it could not be saved. A kept
+// question is asked again when the book opens next, any other at the next sync.
 bool continueThere(const std::string& bookPath, const Continuation& continuation);
 void stayHere(const Continuation& continuation);
 // No answer now: keeps the question of an ASK for the next time the book opens (KEPT). False: it could not be saved,

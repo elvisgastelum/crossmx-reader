@@ -261,6 +261,18 @@ line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
 Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
 `COMPLETED` once and then `RESET`.
 
+### Kept question at book open
+
+This change is a hook behind the crossmx flag, unlike the fixes above. All
+reader hooks are listed in `src/readingstats/hooks/reader.md`.
+
+Before `EpubReaderActivity` (`src/activities/reader/EpubReaderActivity.h` and
+`.cpp`) reads the saved page, it applies a position that an earlier wake kept
+for the book. Smart Sync moves the page. Ask Every Time asks first, and the book
+loads after the answer. A flag-off build is unchanged.
+
+Test: `test/reading_stats/pending_question/`.
+
 ### CrossMX logo bitmap
 
 `src/images/CrossmxLogo120.h` is built from `src/images/crossmx-logo.svg`;

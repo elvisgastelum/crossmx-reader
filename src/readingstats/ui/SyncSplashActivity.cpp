@@ -4,7 +4,6 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
-#include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
@@ -12,15 +11,11 @@
 #include <string>
 #include <utility>
 
-#include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "SilentRestart.h"
 #include "activities/ActivityManager.h"
-#include "components/UITheme.h"
-#include "readingstats/LocalStats.h"
-#include "readingstats/StatsMath.h"
 #include "readingstats/power/SplashRun.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/ui/SyncSplashView.h"
@@ -29,9 +24,6 @@
 namespace readingstats {
 
 namespace {
-// Longer than the button debounce: a press made during the sync reaches the main loop only after it.
-constexpr uint32_t QUIET_MS = 150;
-
 bool powerPressed(void*) { return gpio.isPowerButtonPhysicallyPressed(); }
 
 // Its title, or its file name.
@@ -74,14 +66,11 @@ void SyncSplashActivity::prepareForSleep() {
 
 void SyncSplashActivity::render(RenderLock&&) {
   drawSyncSplash(renderer, page_);
-  if (question_.isOpen()) {
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    question_.render(renderer);
-  }
+  question_.render(renderer, mappedInput);
   // The first paint replaces the sleep picture; later ones change little.
   renderer.displayBuffer(firstPaint_ ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstPaint_ = false;
+  if (question_.isOpen()) question_.shown();
   // The sync needs the heap that the decompressed fonts hold.
   if (FontCacheManager* fonts = renderer.getFontCacheManager()) fonts->clearCache();
 }
@@ -100,10 +89,6 @@ void SyncSplashActivity::loop() {
       return;
 
     case State::Question: {
-      if (!inputOpen_) {
-        inputOpen_ = inputQuiet();
-        return;
-      }
       bool redraw = false;
       const AskBox::Answer chosen = question_.handleInput(mappedInput, redraw);
       if (chosen != AskBox::Answer::NONE) {
@@ -125,7 +110,7 @@ void SyncSplashActivity::loop() {
       return;
 
     case State::Leaving:
-      if (inputQuiet()) leave();
+      if (quiet_.isQuiet(mappedInput)) leave();
       return;
 
     case State::Left:
@@ -178,20 +163,6 @@ void SyncSplashActivity::sync() {
   finish();
 }
 
-// A press or touch made during the sync must not reach the question or the wake target.
-bool SyncSplashActivity::inputQuiet() {
-  using Button = MappedInputManager::Button;
-  for (const Button button : {Button::Back, Button::Confirm, Button::Left, Button::Right, Button::Up, Button::Down,
-                              Button::PageBack, Button::PageForward}) {
-    if (mappedInput.isPressed(button)) lastHeld_ = millis();
-  }
-  if (mappedInput.isPowerHeld()) lastHeld_ = millis();  // its release can count as Confirm
-  int x = 0;
-  int y = 0;
-  if (mappedInput.isScreenTouchHeld(x, y)) lastHeld_ = millis();
-  return millis() - lastHeld_ >= QUIET_MS;
-}
-
 void SyncSplashActivity::enterPowerPress() {
   state_ = State::PowerPress;
   lastHeld_ = millis();
@@ -208,27 +179,17 @@ void SyncSplashActivity::finish() {
     return;
   }
   state_ = State::Leaving;
-  lastHeld_ = millis();
+  quiet_.restart();
 }
 
 void SyncSplashActivity::ask() {
-  const localStats::Today today = localStats::today();
-  // Without a known time "yesterday" could be wrong: the box shows the date of the other position then.
-  const bool dayKnown = today.state == timeState::State::Trusted || today.state == timeState::State::Drifting;
-  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   {
     RenderLock lock;
     page_.hold(result_.report);
-    question_.open(renderer, {safe.x, safe.y, safe.width, safe.height},
-                   {.here = result_.continuation.localPercentage,
-                    .there = result_.continuation.remote.percentage,
-                    .readAt = result_.continuation.remote.timestamp,
-                    .today = dayKnown ? today.day : StatsMath::NO_DAY,
-                    .twelveHour = SETTINGS.clockFormat == 1});
+    question_.open(renderer, result_.continuation);
   }
   state_ = State::Question;
   requestUpdateAndWait();
-  lastHeld_ = millis();
 }
 
 void SyncSplashActivity::answer(const bool continueThere) {
