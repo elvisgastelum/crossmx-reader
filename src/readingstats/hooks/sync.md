@@ -224,7 +224,7 @@ Host tests: `test/reading_stats/wake_sync`.
 ## Book step without a screen (SV2-16)
 
 A silent wake cannot find the page of a server position: that needs the book, the renderer and the framebuffer. So the
-work has two parts. `silentWakeSync::run()` runs the first at a timer wake; the "Syncing device" page calls the second.
+work has two parts. `silentWakeSync::run()` runs the first at a timer wake; the "Syncing device" page and the reader call the second.
 
 **Fetch.** `wakeSync::fetchStep` is the book step for that wake. It needs Wi-Fi and the path of the last open book. It
 sends the same progress GET as the book sync (two with Smart Sync, one per match method), and keeps the record in the
@@ -245,9 +245,9 @@ heap, so the step borrows no framebuffer, also on a C3.
 - The step does not know whether the record is further than our page. A record behind it can be kept; the second part
   removes it.
 
-**Apply.** `wakeSync::applyKept` decides at a later user wake, without Wi-Fi, with the rules of the next section. Its
-caller is `splashSync::run()`, for a wake into the book when the book step did not end as done. Opening a book without the
-"Syncing device" page does not call it yet (SV2-28). Smart
+**Apply.** `wakeSync::applyKept` decides at a later user wake, without Wi-Fi, with the rules of the next section. It
+has two callers: `splashSync::run()`, for a wake into the book when the book step did not end as done, and the reader at
+every book open ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). Smart
 Sync moves and stores Go back, Ask Every Time returns the question (or leaves it kept with `canAsk` off), and a record
 that is not further, was handled before or belongs to a book finished here is removed. Call it before the reader reads
 `progress.bin`, and draw the whole screen afterwards: it borrows the framebuffer. The record stays for the next time if
@@ -288,7 +288,8 @@ applied from the other match method leaves the question. Whoever asks a kept que
 a finger on the screen, so a press made during the sync does not answer it. Back is "Stay". So is no answer: the
 question stays until auto-sleep, and `prepareForSleep()` then stores the record as handled. "Stay" uploads nothing, and
 the next wake still opens the book. A power press during the sync opens the book without the question; a question that
-was already found is kept for later. So is a question that the Home gesture leaves open.
+was already found is kept, and the reader asks it when the book opens. So is a question that the Home gesture leaves
+open.
 
 **Handled records.** `/.crosspoint/sync_seen_v1.bin` (`readingstats/sync/SeenRecords.h`) holds, per book, the last server
 record this device handled: server timestamp and position. These paths write it:

@@ -269,6 +269,18 @@ EpubReaderActivity::~EpubReaderActivity() {
 }
 
 bool EpubReaderActivity::loadBook() {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // Before progress.bin is read. A question opens the book after its answer, in loopKeptQuestion().
+  if (!keptChecked) {
+    keptChecked = true;
+    auto question = readingstats::KeptQuestion::atOpen(renderer, bookPath);
+    if (question) {
+      RenderLock lock;
+      keptQuestion = std::move(question);
+      return false;
+    }
+  }
+#endif
   auto loadedEpub = makeUniqueNoThrow<Epub>(bookPath, "/.crosspoint");
   if (!loadedEpub) {
     LOG_ERR("ERS", "Failed to allocate EPUB object");
@@ -356,6 +368,44 @@ bool EpubReaderActivity::loadBook() {
 #endif
   return true;
 }
+
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+void EpubReaderActivity::loopKeptQuestion() {
+  if (appliedOrientation != SETTINGS.orientation) {
+    applyOrientation(SETTINGS.orientation);
+    {
+      RenderLock lock;
+      keptQuestion->layout(renderer);
+    }
+    requestUpdate();
+    return;
+  }
+  bool redraw = false;
+  const auto chosen = keptQuestion->box.handleInput(mappedInput, redraw);
+  if (chosen == readingstats::AskBox::Answer::NONE) {
+    if (redraw) requestUpdate();
+    return;
+  }
+  const bool saved = keptQuestion->answer(bookPath, chosen == readingstats::AskBox::Answer::CONTINUE);
+  {
+    RenderLock lock;
+    // A render still pending draws nothing while the book loads.
+    keptQuestion->box.close();
+    pendingSyncSaveError = !saved;
+    disableFastInitialRefresh();
+  }
+  const bool loaded = loadBook();
+  {
+    RenderLock lock;
+    keptQuestion.reset();
+  }
+  if (loaded) {
+    requestUpdate();
+  } else if (!handleLoadFailure()) {
+    finish();
+  }
+}
+#endif
 
 ChapterPosition EpubReaderActivity::chapterPosition() const {
   if (section) return {section->currentPage, section->estimatedTotalPages()};
@@ -802,6 +852,10 @@ void EpubReaderActivity::openClippings() {
 void EpubReaderActivity::loop() {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   goBack.savePagesRead(bookPath);
+  if (keptQuestion) {
+    loopKeptQuestion();
+    return;
+  }
 #endif
   if (loadFailurePopup.isActive()) {
     loadFailurePopup.handleInput(mappedInput, [this] { requestUpdate(); });
@@ -1713,6 +1767,12 @@ bool EpubReaderActivity::skipPages(int amount) {
 // instead of silently falling back to the previous screen. Exact error
 // strings are set by openProtectedBook (ContentProtection.cpp).
 bool EpubReaderActivity::handleLoadFailure() {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (keptQuestion) {
+    requestUpdate();
+    return true;
+  }
+#endif
   if (loadProtectionError.empty()) return false;
   const std::string& perr = loadProtectionError;
   StrId msg = StrId::STR_DRM_PROTECTED_FILE;
@@ -1775,6 +1835,16 @@ void EpubReaderActivity::beginLoanTimeSync() {
 }
 
 void EpubReaderActivity::render(RenderLock&& lock) {
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  if (keptQuestion) {
+    if (!keptQuestion->box.isOpen()) return;
+    renderer.clearScreen();
+    keptQuestion->box.render(renderer, mappedInput);
+    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh);
+    keptQuestion->box.shown();
+    return;
+  }
+#endif
   if (loadFailurePopup.isActive()) {
     renderer.clearScreen();
     loadFailurePopup.processRender(renderer, mappedInput);
@@ -3776,6 +3846,11 @@ void EpubReaderActivity::prepareForSleep() {
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
   keepGoBack = true;
   goBack.savePagesRead(bookPath);
+  if (keptQuestion) {
+    // As on the page at wake, no answer means "Stay". The next wake opens this book.
+    keptQuestion->answer(bookPath, /*continueThere=*/false);
+    APP_STATE.openEpubPath = bookPath;
+  }
 #endif
   ReaderActivity::prepareForSleep();
   if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
@@ -3894,6 +3969,10 @@ ScreenshotInfo EpubReaderActivity::getScreenshotInfo() const {
     }
   }
   if (isAtEndOfBook()) info.endProgressPercent = 100;
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
+  // The book is not loaded yet, but the reader.exit event must not report 0%.
+  if (keptQuestion) info.progressPercent = info.endProgressPercent = keptQuestion->localPercent();
+#endif
   return info;
 }
 

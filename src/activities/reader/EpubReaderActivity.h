@@ -23,6 +23,7 @@
 #include "components/OptionPopup.h"
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
 #include "readingstats/sync/GoBack.h"
+#include "readingstats/ui/KeptQuestion.h"
 #endif
 
 class EpubReaderActivity final : public ReaderActivity {
@@ -147,6 +148,10 @@ class EpubReaderActivity final : public ReaderActivity {
   GoBack goBack;
   // The book is left for sleep or for a sync that returns to it: Go back stays.
   bool keepGoBack = false;
+  // A question kept by an earlier wake: while it is set, the book is not loaded. Replaced under the render lock.
+  std::unique_ptr<readingstats::KeptQuestion> keptQuestion;
+  bool keptChecked = false;
+  void loopKeptQuestion();
 #endif
 
   // Footnote support

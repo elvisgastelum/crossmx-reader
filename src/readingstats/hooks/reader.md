@@ -1,6 +1,6 @@
 # Reader hooks
 
-Forward page turns and the page sidecar (RST-12, RST-35), and Go back (SV2-9).
+Forward page turns and the page sidecar (RST-12, RST-35), Go back (SV2-9) and the kept question (SV2-28).
 
 | File | Line | Why |
 | --- | --- | --- |
@@ -11,22 +11,27 @@ Forward page turns and the page sidecar (RST-12, RST-35), and Go back (SV2-9).
 | src/activities/reader/ReaderSession.cpp | 41 | The session start takes the tag of the anchor it takes its time from (IRS-10). |
 | src/activities/reader/ReaderSession.cpp | 55 | Keeps the tag of the stamp that becomes the next anchor (IRS-10). |
 | src/activities/reader/ReaderSession.cpp | 75 | Clears the forward page counter and the stamp tags when the session resets. |
-| src/activities/reader/EpubReaderActivity.cpp | 354 | Opens the Go back state of the book once it is loaded (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 399 | Passes the label of "Go back to 38%" to the list menu (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 803 | Saves the pages turned in the last loop pass toward the end of Go back (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 1124 | Keeps the length of a queued turn run before it is drained. |
-| src/activities/reader/EpubReaderActivity.cpp | 1133 | Reports every successful turn of a queued run to `noteTurns`. |
-| src/activities/reader/EpubReaderActivity.cpp | 1406 | Selecting the entry restores the old position (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 1524 | Keeps Go back while the plugin-only sync screen replaces the reader (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 1578 | Keeps Go back while the sync screen replaces the reader (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 1649 | Counts a forward turn for Go back, in the one function every page turn passes (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 3534 | Puts the entry first in the toolbar's More panel (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 3540 | Gives that row its text with the old percent (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 3768 | `onExit`: closing the book ends Go back, unless it is left for sleep or for a sync (SV2-9). |
-| src/activities/reader/EpubReaderActivity.cpp | 3776 | Marks the exit that follows as sleep and saves the turned pages (SV2-9). |
-| src/activities/reader/EpubReaderActivity.h | 24 | Includes `GoBack` (SV2-9). |
-| src/activities/reader/EpubReaderActivity.h | 146 | Holds the Go back state of the open book (SV2-9). |
-| src/activities/reader/EpubReaderActivity.h | 316 | Declares the `onExit` override (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 272 | Applies a kept position before the saved page is read, and holds the book back while its question is open (SV2-28). |
+| src/activities/reader/EpubReaderActivity.cpp | 366 | Opens the Go back state of the book once it is loaded (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 372 | `loopKeptQuestion()`: input and answer of the kept question, then the book load (SV2-28). |
+| src/activities/reader/EpubReaderActivity.cpp | 449 | Passes the label of "Go back to 38%" to the list menu (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 853 | Saves the pages turned in the last loop pass toward the end of Go back (SV2-9). An open kept question then takes the pass (SV2-28). |
+| src/activities/reader/EpubReaderActivity.cpp | 1178 | Keeps the length of a queued turn run before it is drained. |
+| src/activities/reader/EpubReaderActivity.cpp | 1187 | Reports every successful turn of a queued run to `noteTurns`. |
+| src/activities/reader/EpubReaderActivity.cpp | 1460 | Selecting the entry restores the old position (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 1578 | Keeps Go back while the plugin-only sync screen replaces the reader (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 1632 | Keeps Go back while the sync screen replaces the reader (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 1703 | Counts a forward turn for Go back, in the one function every page turn passes (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 1770 | Keeps the reader open while the kept question shows (SV2-28). |
+| src/activities/reader/EpubReaderActivity.cpp | 1838 | Draws the kept question instead of the page (SV2-28). |
+| src/activities/reader/EpubReaderActivity.cpp | 3604 | Puts the entry first in the toolbar's More panel (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 3610 | Gives that row its text with the old percent (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 3838 | `onExit`: closing the book ends Go back, unless it is left for sleep or for a sync (SV2-9). |
+| src/activities/reader/EpubReaderActivity.cpp | 3846 | Marks the exit that follows as sleep and saves the turned pages (SV2-9). Sleep on the kept question means "Stay" (SV2-28). |
+| src/activities/reader/EpubReaderActivity.cpp | 3972 | The `reader.exit` event reports the saved percent when the reader is left at the kept question (SV2-28). |
+| src/activities/reader/EpubReaderActivity.h | 24 | Includes `GoBack` (SV2-9) and `KeptQuestion` (SV2-28). |
+| src/activities/reader/EpubReaderActivity.h | 147 | Holds the Go back state of the open book (SV2-9) and the kept question (SV2-28). |
+| src/activities/reader/EpubReaderActivity.h | 321 | Declares the `onExit` override (SV2-9). |
 | src/activities/reader/EpubReaderMenuActivity.h | 34 | The `GO_BACK` menu action (SV2-9). |
 | src/activities/reader/EpubReaderMenuActivity.h | 51 | Adds the label argument to the constructor (SV2-9). |
 | src/activities/reader/EpubReaderMenuActivity.h | 68 | One more slot in the fixed row array, for the entry (SV2-9). |
@@ -162,3 +167,27 @@ Changed in place, also in a flag-off build, with the same behavior: a comma afte
 `EpubReaderMenuActivity.h`, and line breaks around the hooks in the constructor of `EpubReaderMenuActivity` and its call.
 
 Test: `test/reading_stats/reader_menu/`.
+
+## Kept question at book open (SV2-28)
+
+A wake to Home, a wake ended with the power button and the silent wake of the X4 keep a further position of the server in
+the pending-position file ([sync.md](sync.md#book-step-without-a-screen-sv2-16)). Every open of an EPUB looks at it
+first: `loadBook()` calls `readingstats::KeptQuestion::atOpen()` (`src/readingstats/ui/KeptQuestion.{h,cpp}`), which runs
+`wakeSync::applyKept()`. No Wi-Fi is used. Without the file this costs two file checks; the record of another book is
+left alone.
+
+- Smart Sync: the saved page is moved before the reader reads it, so the book opens there and Go back is offered.
+- Ask Every Time: the box of the page at wake shows on an empty screen, in the orientation of the reader. The book is not
+  loaded yet, so it opens by the usual path after the answer, and an answer needs no position hand-over. No reading
+  session runs meanwhile, and a Bluetooth remote turns no page.
+- "Continue" writes the page and the move for Go back; "Stay" stores the record as handled. Both clear the kept record.
+  When "Continue" cannot be saved, the book opens on the old page with the save error, and the next open asks again.
+- Sleep on the question means "Stay", as on the page at wake, and the next wake opens this book. Leaving with Home keeps
+  the question. The reader asks at most once per open.
+
+`PositionQuestion` (`src/readingstats/ui/PositionQuestion.{h,cpp}`) is the part shared with the page at wake: the texts,
+the button hints, and no input until the box is on the panel and nothing was held for 150 ms.
+
+The question object is on the heap only while the box is open.
+
+Tests: `test/reading_stats/pending_question/`; the order in the reader: `test/test_sleep_paths.py`.

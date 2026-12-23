@@ -247,6 +247,12 @@ hook.
 | One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
 | CrossMX logo and name | `src/activities/boot_sleep/BootActivity.cpp`, `src/activities/boot_sleep/SleepActivity.cpp`, `scripts/generate_userguide_epub.py`, `USER_GUIDE.md` | The boot screen, the default sleep screen and the user guide cover show the CrossMX logo and name. Flag-off builds show them too. |
 
+The reader is changed only behind the flag:
+
+| Hook | Where | Effect |
+| --- | --- | --- |
+| Kept question at book open | `src/activities/reader/EpubReaderActivity.h`, `src/activities/reader/EpubReaderActivity.cpp` | Before the reader reads the saved page it applies a position that an earlier wake kept for the book: Smart Sync moves, Ask Every Time asks and loads the book after the answer. A flag-off build is unchanged. Hooks: `src/readingstats/hooks/reader.md`. Test: `test/reading_stats/pending_question/`. |
+
 `syncNow()` read `sntp_get_sync_status()` in its wait loop and again after it.
 The pinned framework returns `COMPLETED` once and then sets the status back to
 `RESET` (esp-idf v5.5.5, `components/lwip/apps/sntp/sntp.c:82-95`; the pinned

@@ -152,8 +152,8 @@ in_order(question, "ask();", "finish();")
 assert "preventAutoSleep" not in SPLASH_H
 # The question is drawn before it takes input, and a move is told also when a power press ended the sync.
 in_order(question, "if (stopped) {", "page_.hold(result_.report);", "requestUpdateAndWait();", "enterPowerPress();", "ask();")
-in_order(SPLASH_CPP, "if (!inputOpen_) {", "inputOpen_ = inputQuiet();", "question_.handleInput(")
-in_order(question, "void SyncSplashActivity::ask() {", "requestUpdateAndWait();", "lastHeld_ = millis();")
+in_order(SPLASH_CPP, "renderer.displayBuffer(", "if (question_.isOpen()) question_.shown();", "question_.handleInput(")
+in_order(question, "void SyncSplashActivity::ask() {", "question_.open(", "requestUpdateAndWait();")
 # During the sync the page is drawn only when the model says so: when a step ended (test/reading_stats/wake_splash).
 in_order(question, ".onStep =", "page_.stepChanged(", ")) return;", "self.requestUpdateAndWait();", "result_);")
 for word in ("isReaderActivity", "emit", "drawPopup"):
@@ -205,6 +205,53 @@ in_order(
     SPLASH_CPP[SPLASH_CPP.index("bool startSyncSplash(") :],
     "if (!splashRun::start(userWake)) return false;\n",
     "makeUniqueNoThrow<SyncSplashActivity>(",
+)
+
+# A question kept by an earlier wake: the reader applies it before it reads the saved page, once per open, and loads the
+# book after the answer. Sleep on it means "Stay" and the next wake opens the book again.
+READER = (ROOT / "src/activities/reader/EpubReaderActivity.cpp").read_text()
+
+
+def reader_function(signature):
+    start = READER.index(signature)
+    return READER[start : READER.index("\n}\n", start)]
+
+
+assert READER.count("KeptQuestion::atOpen(") == 1
+in_order(
+    reader_function("bool EpubReaderActivity::loadBook() {"),
+    "if (!keptChecked) {",
+    "keptChecked = true;",
+    "KeptQuestion::atOpen(renderer, bookPath);",
+    "return false;",
+    "loadedEpub->load(",
+    "progress.bin",
+    "goBack.open(bookPath);",
+)
+in_order(
+    reader_function("void EpubReaderActivity::loopKeptQuestion() {"),
+    "keptQuestion->box.handleInput(",
+    "keptQuestion->answer(",
+    "keptQuestion->box.close();",
+    "loadBook();",
+    "keptQuestion.reset();",
+    "requestUpdate();",
+    "handleLoadFailure()",
+    "finish();",
+)
+in_order(
+    reader_function("void EpubReaderActivity::render(RenderLock&& lock) {"),
+    "if (keptQuestion) {",
+    "ReaderUtils::displayWithRefreshCycle(",
+    "keptQuestion->box.shown();",
+    "return;",
+    "ReaderActivity::render(",
+)
+in_order(
+    reader_function("void EpubReaderActivity::prepareForSleep() {"),
+    "keptQuestion->answer(bookPath, /*continueThere=*/false);",
+    "APP_STATE.openEpubPath = bookPath;",
+    "ReaderActivity::prepareForSleep();",
 )
 
 print("sleep paths OK")

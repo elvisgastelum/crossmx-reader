@@ -105,7 +105,8 @@ queued; the next drain delivers them. The position of the server is kept for
 ([sync.md](sync.md#book-step-without-a-screen-sv2-16)).
 
 A complete silent sync restarts the 3 hours of the "Syncing device" page. The page calls `applyKept()` only when its
-own book step did not end as done, and opening a book without the page does not call it yet (SV2-28).
+own book step did not end as done; the reader calls it at every book open
+([reader.md](reader.md#kept-question-at-book-open-sv2-28)).
 
 With Automatic Sync off the timer still wakes the device every 3 hours for the
 battery check, but the clock is not corrected.
@@ -199,7 +200,8 @@ The order, on every board:
 5. The book is the last open one (`APP_STATE.openEpubPath`), also when the wake goes to Home. Without an account, an
    EPUB or its file the step is skipped (`Result::bookLineHidden`). It can move the book to a further page of another
    device, or ask first; see [sync.md](sync.md#continue-from-another-device-apc-15). A wake to Home, and a run ended with
-   the power button, do not ask: the question is kept in the pending-position file. A question shows after all steps,
+   the power button, do not ask: the question is kept in the pending-position file, and the reader asks it when the book
+   opens, after a power press at once ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). A question on the page shows after all steps,
    with Wi-Fi off, in an `AskBox`, and has no time limit of its own.
 6. When the wake opens the book and the server could not be asked, `wakeSync::applyKept()` handles a position that an
    earlier wake kept: the book moves, or the question shows, without Wi-Fi.

@@ -34,6 +34,18 @@ class GfxRenderer {
 
   GfxRenderer(const int width, const int height) : width_(width), height_(height) {}
 
+  // The framebuffer comes back white, as on the device.
+  class FrameBufferLoan {
+   public:
+    explicit FrameBufferLoan(GfxRenderer& renderer) : renderer_(renderer) {}
+    ~FrameBufferLoan() { renderer_.clearScreen(); }
+    FrameBufferLoan(const FrameBufferLoan&) = delete;
+    FrameBufferLoan& operator=(const FrameBufferLoan&) = delete;
+
+   private:
+    GfxRenderer& renderer_;
+  };
+
   mutable std::vector<Text> texts;
   mutable std::vector<Shape> shapes;
   mutable std::vector<Box> images;
