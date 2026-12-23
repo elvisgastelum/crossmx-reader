@@ -5,7 +5,7 @@
 
 #include "activities/Activity.h"
 #include "readingstats/sync/SplashSync.h"
-#include "readingstats/ui/AskBox.h"
+#include "readingstats/ui/PositionQuestion.h"
 #include "readingstats/ui/SyncSplashModel.h"
 
 namespace readingstats {
@@ -28,7 +28,6 @@ class SyncSplashActivity final : public Activity {
   enum class State : uint8_t { Paint, AwaitRelease, PowerPress, Question, Leaving, Left };
 
   void sync();
-  bool inputQuiet();
   void leave();
   // Shows the result, then leave().
   void finish();
@@ -39,12 +38,12 @@ class SyncSplashActivity final : public Activity {
   const bool toBook_;
   State state_ = State::Paint;
   uint32_t startedAt_ = 0;
-  uint32_t lastHeld_ = 0;
+  uint32_t lastHeld_ = 0;  // the power button, in PowerPress
   bool firstPaint_ = true;
   SyncSplashModel page_;  // changed under the render lock
   splashSync::Result result_;
-  AskBox question_;
-  bool inputOpen_ = false;  // the question takes input once nothing was held for a moment
+  PositionQuestion question_;
+  QuietInput quiet_;  // in Leaving: a press or touch made during the sync must not reach the wake target
 };
 
 // Shows the page when this wake needs it (splashRun::start). False: the caller opens the wake target itself.

@@ -465,7 +465,8 @@ it writes no file and starts no radio. `wake_sync` proves the book sync of that 
 shared limit, the stop and memory checks before each phase, that unsent data stays queued, and when the page moves to
 another device's position, asks, keeps the question or does nothing, also as the book step of the shared process. It
 also proves that a wake with no screen only fetches and keeps the position, with no renderer, framebuffer or book, and
-that the next wake applies it without Wi-Fi. `seen_records` proves the file of handled records and
+that the next wake applies it without Wi-Fi. `pending_question` proves that a kept question is asked when its book opens,
+without a request, and what both answers do. `seen_records` proves the file of handled records and
 `credential_default` the start value of Sync Behavior.
 
 `policy_off` covers the whole flow in one test with the setting off: sleep, wake, clock text, sessions and the clock
@@ -561,8 +562,13 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
     in range. Expected: the book opens on the same page, and the server has the position and the session with the right
     date.
 20. **Home or another format.** Wake to Home. Expected: the last open EPUB is synced too; with Ask Every Time and a
-    further position on the server, no question shows, and the next wake into that book that shows the page asks it, also
-    without a network. In another run wake into a book that is not an EPUB. Expected: the clock and the statistics only.
+    further position on the server, no question shows, and opening that book asks it before the first page, also
+    without a network. "Continue at 44%" opens that page with "Go back to 38%" in the reader menu; "Stay at 38%" opens
+    yours. Opening the book again asks nothing, and opening another book never asks. Repeat in landscape, and sleep on
+    the question: the next wake opens the book on your page. Repeat with a power press late in the sync, and on an X4
+    with a position that a silent sync fetched: the question shows when the book opens. With Smart Sync the book opens
+    on the further page, with no question. With a long chapter, note how long the old screen stays before the box. Failure signs: a Wi-Fi join, the box a second time, Home
+    after that sleep. In another run wake into a book that is not an EPUB. Expected: the clock and the statistics only.
 21. **Book sync on a slow network.** On a slow or throttled network, make a sync due
     and wake. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half
     uploaded, and the next sync sends the rest. Failure signs: the page stays much longer than 20 s, a session or
@@ -578,8 +584,7 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
     Expected: no move and no question, also after Go to % back.
 25. **Button held into the question.** Hold Confirm during the sync until the question shows, then release. Expected:
     the question stays open. On an X4 Pro do the same with a finger on the screen. Then leave the question with the Home
-    gesture, sleep, make a sync due and wake into the book. Expected: the page shows and asks again. Failure sign: no
-    page.
+    gesture and open the book. Expected: the reader asks again. Failure sign: no question.
 26. **Power click late in the sync.** With the short power press set to sleep, click power late in a sync that moves the
     page, then try a long hold. Expected: the long hold sleeps.
 27. **Memory in the book sync.** Keep the serial log open in a book sync with a long chapter and Sync Clippings on, and
