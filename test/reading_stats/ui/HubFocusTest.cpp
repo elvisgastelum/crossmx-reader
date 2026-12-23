@@ -20,7 +20,7 @@ struct Expected {
   int row;
 };
 
-// Rows: Timeline (no screen yet), Finished Books, Reading Rhythm.
+// Rows: Timeline, Finished Books, Reading Rhythm.
 TEST(HubFocus, EveryKeyInEveryIdleState) {
   const struct {
     HubState state;
@@ -39,7 +39,7 @@ TEST(HubFocus, EveryKeyInEveryIdleState) {
       {{.row = 0, .account = true},
        {HubAction::Focus, true, 0},
        {HubAction::Focus, false, 1},
-       {HubAction::None, false, 0},
+       {HubAction::OpenRow, false, 0},
        {HubAction::Leave, false, 0}},
       {{.row = 1, .account = true},
        {HubAction::Focus, false, 0},

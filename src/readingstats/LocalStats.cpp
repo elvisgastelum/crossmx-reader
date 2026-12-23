@@ -4,6 +4,8 @@
 
 #include <Memory.h>
 
+#include <algorithm>
+
 #include "StatsMath.h"
 #include "time/ClockPolicy.h"
 #include "time/StepLog.h"
@@ -27,7 +29,11 @@ int64_t estimatedStart(const heldSessions::Held& held, const Clock& clock, const
   return StatsMath::localDay(held.rawStart, 0) != StatsMath::NO_DAY ? held.rawStart : 0;
 }
 
-bool addHeld(StatsCache::Summary& summary, const Clock& clock) {
+namespace {
+
+// Calls visit(held, start, offset) for every held session without a dated start; start is 0 when none can be estimated.
+template <typename Visit>
+bool forEachUndated(const Clock& clock, Visit visit) {
   std::unique_ptr<stepLog::Corrections> corrections;
   if (clockPolicy::keepsClock()) {
     corrections = makeUniqueNoThrow<stepLog::Corrections>();
@@ -35,20 +41,36 @@ bool addHeld(StatsCache::Summary& summary, const Clock& clock) {
     if (corrections && !stepLog::load(*corrections)) corrections.reset();
   }
   struct Context {
-    StatsCache::Summary* summary;
+    Visit* visit;
     const Clock* clock;
     const stepLog::Corrections* corrections;
-  } context{&summary, &clock, corrections.get()};
+  } context{&visit, &clock, corrections.get()};
   return heldSessions::forEach(
       [](void* raw, const heldSessions::Held& held) {
         const auto& c = *static_cast<Context*>(raw);
         if (held.datedStart > 0) return true;
         const int64_t start = estimatedStart(held, *c.clock, c.corrections);
-        const int16_t offset = start > 0 ? StatsMath::utcOffsetMinutesAt(start) : 0;
-        StatsCache::addOverlay(*c.summary, start, held.seconds, offset, true, held.pages);
+        (*c.visit)(held, start, start > 0 ? StatsMath::utcOffsetMinutesAt(start) : int16_t{0});
         return true;
       },
       &context);
+}
+
+}  // namespace
+
+bool addHeld(StatsCache::Summary& summary, const Clock& clock) {
+  return forEachUndated(clock, [&summary](const heldSessions::Held& held, const int64_t start, const int16_t offset) {
+    StatsCache::addOverlay(summary, start, held.seconds, offset, true, held.pages);
+  });
+}
+
+int32_t oldestUndatedDay(const Clock& clock) {
+  int32_t oldest = StatsMath::NO_DAY;
+  (void)forEachUndated(clock, [&oldest](const heldSessions::Held&, const int64_t start, const int16_t offset) {
+    const int32_t day = std::max<int32_t>(0, StatsMath::localDay(start, offset));
+    if (oldest == StatsMath::NO_DAY || day < oldest) oldest = day;
+  });
+  return oldest;
 }
 
 bool load(StatsCache::Summary& out) {

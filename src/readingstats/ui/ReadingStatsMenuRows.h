@@ -17,8 +17,5 @@ constexpr MenuRow menuRowAt(const int position) {
   return static_cast<MenuRow>(position);
 }
 
-// True when Select opens a screen from the row. The Timeline screen does not exist yet.
-constexpr bool menuRowOpens(const MenuRow row) { return row == MenuRow::FinishedBooks || row == MenuRow::Rhythm; }
-
 }  // namespace readingstats
 #endif

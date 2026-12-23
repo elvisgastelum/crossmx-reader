@@ -127,6 +127,20 @@ TEST_F(LocalStatsTest, HeldSessionsCountAtTheirDatesAndUndatedOnesInTheTotals) {
   EXPECT_EQ(600u, summary->daySeconds[0]);
 }
 
+TEST_F(LocalStatsTest, TheOldestUndatedDaySkipsDatedRecordsAndIsZeroWithoutAnEstimate) {
+  const localStats::Clock clock{span, false, 0, 0};
+  EXPECT_EQ(NO_DAY, localStats::oldestUndatedDay(clock));
+  Held dated = make(at(TODAY - 5), span);
+  dated.datedStart = at(TODAY - 5);
+  hold(dated);
+  EXPECT_EQ(NO_DAY, localStats::oldestUndatedDay(clock));
+  hold(make(at(TODAY), span));
+  hold(make(at(TODAY - 2), span));
+  EXPECT_EQ(TODAY - 2, localStats::oldestUndatedDay(clock));
+  hold(make(700, span));  // never synced: no date
+  EXPECT_EQ(0, localStats::oldestUndatedDay(clock));
+}
+
 TEST_F(LocalStatsTest, ADatedRecordIsLeftOutSoACutCannotCountItTwice) {
   Held held = make(at(TODAY), span);
   held.datedStart = at(TODAY);

@@ -238,4 +238,56 @@ TEST_F(BookStatsScreenTest, UnreadableBookShowsTheError) {
   EXPECT_FALSE(has(texts, tr(STR_RS_SESSIONS)));
 }
 
+TEST_F(BookStatsScreenTest, OpensByDocumentInEitherCaseAlsoInProgress) {
+  fake::add(SessionLogReader::LOG_PATH, line(kDay, 600, 4000));
+  ASSERT_NE(StatsCache::UpdateResult::FAILED, StatsCache::update());
+  for (const char* document : {"0123456789abcdef0123456789abcdef", "0123456789ABCDEF0123456789ABCDEF"}) {
+    Activity::open(BookStatsActivity::createForDocument(renderer, input, document));
+    const auto texts = allTexts();
+    EXPECT_TRUE(has(texts, "Dune"));
+    EXPECT_TRUE(has(texts, "40%"));
+    EXPECT_TRUE(has(texts, "10m"));
+    Activity::stack.pop_back();
+  }
+  Activity::open(BookStatsActivity::createForDocument(renderer, input, kOtherDoc));
+  EXPECT_TRUE(has(allTexts(), tr(STR_FILE_OPEN_FAILED)));
+}
+
+// The Timeline lists every book the other readers sent, also one the activity does not hold.
+TEST_F(BookStatsScreenTest, ABookOfOtherReadersOpensByDocumentWithoutAPercent) {
+  readOver(kDay + 2);
+  const std::string item = std::string("{\"device_id\":\"DEV00001\",\"document\":\"") + kOtherDoc +
+                           "\",\"title\":\"Botchan\",\"author\":\"Natsume Soseki\","
+                           "\"stats\":{\"sessions\":1,\"seconds\":600,\"pages\":9}}";
+  std::string many = "{\"device_id\":\"DEV00001\"}";  // more readers than the cache keeps
+  for (size_t i = 0; i < statsParsers::MAX_DEVICES; i++)
+    many += ",{\"device_id\":\"MORE" + std::to_string(1000 + i) + "\"}";
+  struct Case {
+    bool listed, cut;
+  };
+  for (const auto [listed, cut] : {Case{false, false}, Case{true, false}, Case{false, true}}) {
+    const std::string activity =
+        listed ? std::string("{\"document\":\"") + kOtherDoc + "\",\"percentage\":0.5}" : std::string();
+    fakehttp::reset();
+    fakehttp::reply(200, std::string("{\"sessions\":1,\"seconds\":600,\"devices\":[") +
+                             (cut ? many : "{\"device_id\":\"DEV00001\"}") + "]}");
+    fakehttp::reply(404, "");  // overview
+    fakehttp::reply(200, "{\"books\":[" + activity + "]}");
+    fakehttp::reply(404, "");  // the device's snapshot
+    fakehttp::reply(200, "{\"items\":[" + item + "],\"next\":null}");
+    {
+      SyncRequest sync;
+      ASSERT_EQ(StatsPull::State::OK,
+                StatsPull::download(sync, StatsSyncClient::Mode::REFRESH, StatsPull::State::OK, nullptr));
+    }
+    Activity::open(BookStatsActivity::createForDocument(renderer, input, kOtherDoc));
+    const auto texts = allTexts();
+    EXPECT_TRUE(has(texts, "Botchan")) << listed;
+    EXPECT_TRUE(has(texts, "10m")) << listed;
+    EXPECT_EQ(cut, has(texts, tr(STR_RS_CUT_READERS)));
+    for (const std::string& text : texts) EXPECT_EQ(std::string::npos, text.find('%')) << text;
+    Activity::stack.pop_back();
+  }
+}
+
 }  // namespace

@@ -19,6 +19,7 @@
 #include "ReadingStatsMenuHeader.h"
 #include "RhythmActivity.h"
 #include "RhythmModel.h"
+#include "TimelineActivity.h"
 #include "activities/settings/KOReaderSettingsActivity.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
@@ -248,9 +249,20 @@ void ReadingStatsMenuActivity::activateIndex(const int index) {
   app.clearTapFlash();
   iconFocused = false;
   nav.selected = index;
-  if (!readingstats::menuRowOpens(row)) return;
-  std::unique_ptr<Activity> child = row == MenuRow::Rhythm ? RhythmActivity::create(renderer, mappedInput)
-                                                           : FinishedBooksActivity::create(renderer, mappedInput);
+  std::unique_ptr<Activity> child;
+  switch (row) {
+    case MenuRow::Timeline:
+      child = TimelineActivity::create(renderer, mappedInput);
+      break;
+    case MenuRow::FinishedBooks:
+      child = FinishedBooksActivity::create(renderer, mappedInput);
+      break;
+    case MenuRow::Rhythm:
+      child = RhythmActivity::create(renderer, mappedInput);
+      break;
+    case MenuRow::Count:
+      return;
+  }
   if (child) {
     startActivityForResult(std::move(child), nullptr);
   } else {
