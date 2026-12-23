@@ -117,11 +117,12 @@ void addRow(ServerBook& out, const statsParsers::DeviceBook& row) {
 
 // Calls visit(row) for each row of every counted other device; stops with false when visit does.
 // A counted device is one StatsSource::countedSlot accepts, once. False when the summary is
-// missing, its device list is cut, or a counted device's rows are cut.
+// missing, its device list is cut, or a counted device's rows are cut. With partial set, a cut stops nothing.
 template <typename Visit>
-bool forEachCountedRow(const OtherDevices& devices, Visit visit) {
+bool forEachCountedRow(const OtherDevices& devices, Visit visit, const bool partial = false) {
   const statsParsers::Summary* summary = devices.summary;
-  if (summary == nullptr || !StatsSource::wholeDeviceList(*summary, devices.devicesSkipped)) return false;
+  if (summary == nullptr) return false;
+  if (!partial && !StatsSource::wholeDeviceList(*summary, devices.devicesSkipped)) return false;
   static_assert(statsParsers::MAX_DEVICES <= 32, "claimed is a uint32 bitmask");
   uint32_t claimed = 0;  // bit N: summary->devices[N] was added
   for (size_t i = 0; i < devices.count && devices.read != nullptr && devices.scratch != nullptr; i++) {
@@ -130,7 +131,7 @@ bool forEachCountedRow(const OtherDevices& devices, Visit visit) {
     const int slot = StatsSource::countedSlot(*summary, record.deviceId, devices.ownId);
     if (slot < 0 || (claimed >> slot) & 1u) continue;
     claimed |= 1u << slot;
-    if (record.cut) return false;
+    if (record.cut && !partial) return false;
     for (size_t r = 0; r < record.count && r < statsParsers::MAX_DEVICE_BOOKS; r++) {
       if (!visit(record.books[r])) return false;
     }
@@ -261,6 +262,25 @@ bool loadServerBook(const char* document, ServerBook& out, bool& found,
   days = makeUniqueNoThrow<statsParsers::BookActivity>();
   if (!days || !StatsPull::findBookActivity(document, *days)) days.reset();  // the chart stays local
   return true;
+}
+
+bool loadReaderRows(const char* document, ServerBook& out) {
+  out = ServerBook{};
+  copyDocument(out.document, sizeof(out.document), document);
+  out.firstDay = NO_DAY;
+  out.finishDay = NO_DAY;
+  const auto block = makeUniqueNoThrow<OtherBlock>();
+  std::string ownId;
+  OtherDevices devices;
+  if (!block || !loadOtherDevices(*block, ownId, devices)) return false;
+  forEachCountedRow(
+      devices,
+      [&out](const statsParsers::DeviceBook& row) {
+        if (strcasecmp(row.document, out.document) == 0) addRow(out, row);
+        return true;
+      },
+      true);
+  return out.hasRows;
 }
 
 bool claimLocal(ServerBooks& server, const StatsCache::Book& local) {

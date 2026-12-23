@@ -107,6 +107,11 @@ bool loadServerBooks(ServerBooks& out);
 bool loadServerBook(const char* document, ServerBook& out, bool& found,
                     std::unique_ptr<statsParsers::BookActivity>& days);
 
+// One document's rows of the other devices alone, for a book the activity does not list or while a list
+// is cut: the sum can then miss a device, and no date or finish is known. False without a row for it.
+// Heap: the 6.5 KB Summary and DeviceBooks block, freed.
+bool loadReaderRows(const char* document, ServerBook& out);
+
 // Finished Books' first pass: marks the server entry of a local book as matched and returns
 // whether the merged book is finished (the same rule as mergeBook).
 bool claimLocal(ServerBooks& server, const StatsCache::Book& local);

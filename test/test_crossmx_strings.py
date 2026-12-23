@@ -176,6 +176,15 @@ FROZEN_KEYS = (
     "STR_RS_DATE_SHORT",
     "STR_RS_MONTH_YEAR",
     "STR_RS_NO_DATE",
+    "STR_RS_RANGE",
+    "STR_RS_TIME_HM",
+    "STR_RS_TIME_M",
+    "STR_RS_BOOKS",
+    "STR_RS_ONE_BOOK",
+    "STR_RS_ONE_DAY",
+    "STR_RS_NO_READING",
+    "STR_RS_CUT_DAYS",
+    "STR_RS_CUT_READERS",
 )
 
 # printf conversions (%% included) and named {tokens} substituted by the caller.
@@ -225,6 +234,15 @@ NEW_KEYS = (
     "STR_RS_DATE_SHORT",
     "STR_RS_MONTH_YEAR",
     "STR_RS_NO_DATE",
+    "STR_RS_RANGE",
+    "STR_RS_TIME_HM",
+    "STR_RS_TIME_M",
+    "STR_RS_BOOKS",
+    "STR_RS_ONE_BOOK",
+    "STR_RS_ONE_DAY",
+    "STR_RS_NO_READING",
+    "STR_RS_CUT_DAYS",
+    "STR_RS_CUT_READERS",
 )
 
 # Baseline is commit 69c6f563. Each list was printed from `git show 69c6f563:<path>` with the
@@ -496,9 +514,12 @@ class NewSettingTest(unittest.TestCase):
 
     def test_new_keys_repeat_no_english_text(self):
         english = load("english")
+        # The Spanish text of the upstream key ends with a period, so the time inside a line needs its own key.
+        repeated = {"STR_RS_TIME_M": ["STR_SLEEP_TIMER_VALUE_FORMAT"]}
         for key in NEW_KEYS:
             with self.subTest(key=key):
-                self.assertEqual([k for k, text in english.items() if text == english[key]], [key])
+                expected = repeated.get(key, []) + [key]
+                self.assertEqual([k for k, text in english.items() if text == english[key]], expected)
 
     def test_reworded_strings(self):
         english = load("english")

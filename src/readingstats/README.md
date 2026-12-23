@@ -277,8 +277,8 @@ one.
    "All time: <time>, N books" (finished books), and three rows on every board: Timeline
    ("Yesterday: <book>"), Finished Books ("N this year") and Reading Rhythm (the
    reader type). The figures are this reader's plus the other readers' from the last
-   sync, and no text names a reader or a scope. Confirm on Timeline does nothing until
-   its screen exists. With an estimated date: the note "Estimated until Wi-Fi sync".
+   sync, and no text names a reader or a scope. Confirm on a row opens its
+   screen (Timeline: step 18). With an estimated date: the note "Estimated until Wi-Fi sync".
    Never synced time: "--" in the boxes and the never-synced note in place of the map;
    the all-time line stays. No sessions: "No reading sessions yet…". Without a sync account: the
    local figures and no sync note; after a rejected sign-in or with a KOSync server: that
@@ -440,6 +440,20 @@ one.
     refresh) with the dated figures. With nothing held, with Quick Resume or an
     upstream sleep mode: no second drawing. Failure signs: a blank or white
     page, a redraw on every sleep, figures that still miss the session.
+18. **Timeline.** Hub > Timeline. Expected, after a short "Loading": the header "Timeline" with the
+    week ("Dec 14 to Dec 20"), a line for that week such as "4 h 27 min, 6 days, 3 books", then one
+    entry per day, newest first, with a dot on a vertical line: the day in bold with its total, and
+    under it each book with "38% to 44%, 42 min". A book read only on another reader shows the time alone.
+    The day a book reached 98% has a "Finished" badge. A day without reading is one line, "No
+    reading". Down goes to the next book, then to the next page; each week starts a new page, back to
+    the oldest day with reading of the last 12 weeks. Hold Down or Up, or swipe, for a whole page. Select, or a tap on
+    a book, opens its Book Stats, also for a book in progress; Back returns to the same book, and Back
+    again to the hub. Turn the orientation and open it again: the text stays clear of the button hints. With an
+    estimated date: the note "Estimated until Wi-Fi sync". When data was left out: "Some reading up to
+    <date> is not shown" or "Some reading on other readers is not shown", and "--" on a day that may
+    miss reading. No sessions: "No reading sessions yet…". With a long session log, note the load time in the
+    serial log ("RSTIME: N entries in M ms"). Failure signs: a text over another, a book missing or
+    listed twice, a page that Up and Down skip, "File open failed" from Select.
 
 ### Keep clock during sleep
 

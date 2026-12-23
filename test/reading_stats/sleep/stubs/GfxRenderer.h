@@ -16,7 +16,7 @@
 #include "builtinFonts/ubuntu_8_regular.h"
 #include "fontIds.h"
 
-enum class Color { White, LightGray, DarkGray };
+enum class Color { White, LightGray, DarkGray, Black };
 
 class GfxRenderer {
  public:
@@ -56,6 +56,8 @@ class GfxRenderer {
     images.clear();
     lines.clear();
   }
+  template <typename Mode>
+  void displayBuffer(Mode) const {}
   void drawText(const int fontId, const int x, const int y, const char* text, bool = true,
                 const EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {
     if (text == nullptr || *text == '\0') return;
@@ -80,7 +82,9 @@ class GfxRenderer {
   }
   // A white fill hides what is under it and is not recorded.
   void fillRoundedRect(const int x, const int y, const int w, const int h, int, const Color color) const {
-    if (color != Color::White) shapes.push_back({{x, y, w, h}, color == Color::LightGray ? Fill::Light : Fill::Dark});
+    if (color == Color::White) return;
+    const Fill fill = color == Color::Black ? Fill::Black : color == Color::LightGray ? Fill::Light : Fill::Dark;
+    shapes.push_back({{x, y, w, h}, fill});
   }
   void fillRectDither(const int x, const int y, const int w, const int h, const Color color) const {
     shapes.push_back({{x, y, w, h}, color == Color::LightGray ? Fill::Light : Fill::Dark});

@@ -10,9 +10,9 @@
 #include "activities/Activity.h"
 #include "readingstats/time/TimeState.h"
 
-// Stats for one finished book across all readers, opened from Finished Books.
+// Stats for one book across all readers, opened from Finished Books or the Timeline.
 // Reads the book's cache record and its server data once in onEnter, merged by
-// the same rule as the list (StatsMerge); the list already ran StatsCache::update().
+// the same rule as the list (StatsMerge); the list or the hub already ran StatsCache::update().
 class BookStatsActivity final : public Activity {
  public:
   // bookIndex: StatsCache::readBook index, or StatsMerge::SERVER_ROW | the
@@ -22,12 +22,19 @@ class BookStatsActivity final : public Activity {
   BookStatsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const uint32_t bookIndex)
       : Activity("RsBookStats", renderer, mappedInput), bookIndex(bookIndex) {}
 
+  // document: the book's hash, copied. A book in progress is shown too, also one only other readers
+  // read. nullptr when out of memory.
+  static std::unique_ptr<Activity> createForDocument(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                     const char* document);
+
   void onEnter() override;
   void loop() override;
   void render(RenderLock&&) override;
 
  private:
-  const uint32_t bookIndex;
+  const uint32_t bookIndex;  // not used when document is set
+  char document[SessionLogReader::DOC_ID_LENGTH + 1] = {};
+  bool percentKnown = false;  // finished, or read on this reader
   // Texts and chart arrays the view points to; filled once in onEnter.
   readingstats::finished::BookStatsRows content;
   readingstats::bookStats::Head head{};

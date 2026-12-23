@@ -12,6 +12,7 @@
 #include "DateNote.h"
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
+#include "WrapText.h"
 #include "readingstats/LocalStats.h"
 #include "readingstats/StatsCache.h"
 #include "readingstats/StatsMerge.h"
@@ -25,6 +26,17 @@ static_assert(rsf::kValueBytes == readingstats::PagedStatsView::kValueBytes, "ro
 namespace {
 // Chart height in the body, about a third of the X4 portrait body.
 constexpr uint16_t kChartHeight = 130;
+
+// Merges a book of this reader with the server cache. days: its per-book days, when cached.
+void mergeLocal(const StatsCache::Book& book, StatsMerge::MergedBook& out, uint32_t& localSessions,
+                std::unique_ptr<statsParsers::BookActivity>& days) {
+  localSessions = book.sessions;  // before the merge adds the other readers'
+  StatsMerge::ServerBook entry;
+  bool found = false;
+  const bool merged = StatsMerge::loadServerBook(book.doc, entry, found, days);
+  if (!merged || !found) days.reset();  // mergeBook ignores them then
+  StatsMerge::mergeBook(book, merged && found ? &entry : nullptr, days.get(), out);
+}
 
 // Merges the book at bookIndex with the server cache. Returns nullptr, or the error state.
 // localSessions: this reader's own sessions, 0 for a book only the server knows. days: the server's
@@ -47,12 +59,26 @@ const char* loadBook(const uint32_t bookIndex, StatsMerge::MergedBook& out, uint
 
   StatsCache::Book book{};
   if (!StatsCache::readBook(bookIndex, book)) return tr(STR_FILE_OPEN_FAILED);
-  localSessions = book.sessions;  // before the merge adds the other readers'
+  mergeLocal(book, out, localSessions, days);
+  return nullptr;
+}
+
+// The same for the book with this document hash. A book this reader has not read takes the server's
+// figures, or without them the time the other readers sent.
+const char* loadBook(const char* document, StatsMerge::MergedBook& out, uint32_t& localSessions,
+                     std::unique_ptr<statsParsers::BookActivity>& days) {
+  localSessions = 0;
+  StatsCache::Book book{};
+  if (StatsCache::findBook(document, book)) {
+    mergeLocal(book, out, localSessions, days);
+    return nullptr;
+  }
   StatsMerge::ServerBook entry;
   bool found = false;
-  const bool merged = StatsMerge::loadServerBook(book.doc, entry, found, days);
-  if (!merged || !found) days.reset();  // mergeBook ignores them then
-  StatsMerge::mergeBook(book, merged && found ? &entry : nullptr, days.get(), out);
+  const bool listed = StatsMerge::loadServerBook(document, entry, found, days) && found;
+  days.reset();  // a book without local sessions has no chart
+  if (!listed && !StatsMerge::loadReaderRows(document, entry)) return tr(STR_FILE_OPEN_FAILED);
+  StatsMerge::serverOnlyBook(entry, out);
   return nullptr;
 }
 
@@ -74,18 +100,27 @@ std::unique_ptr<Activity> BookStatsActivity::create(GfxRenderer& renderer, Mappe
   return makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, bookIndex);
 }
 
+std::unique_ptr<Activity> BookStatsActivity::createForDocument(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                               const char* document) {
+  auto activity = makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, 0);
+  if (activity) readingstats::copyText(activity->document, sizeof(activity->document), document);
+  return activity;
+}
+
 void BookStatsActivity::onEnter() {
   Activity::onEnter();
   const timeState::State state = localStats::today().state;
   StatsMerge::MergedBook book{};
   uint32_t localSessions = 0;
   std::unique_ptr<statsParsers::BookActivity> days;
-  const char* error = loadBook(bookIndex, book, localSessions, days);
+  const char* error = document[0] != '\0' ? loadBook(document, book, localSessions, days)
+                                          : loadBook(bookIndex, book, localSessions, days);
   if (error != nullptr) {
-    LOG_ERR("RSBOOK", "Book %x unreadable", static_cast<unsigned>(bookIndex));
+    LOG_ERR("RSBOOK", "Book %x %s unreadable", static_cast<unsigned>(bookIndex), document);
   } else {
     const bool known = readingstats::datesKnown(state);
     StatsMerge::buildBookStats(book, known, content);
+    percentKnown = book.finished || localSessions > 0;
     const char* author = findAuthor(book.book);
     if (author[0] == '\0') author = book.author;
     bookStats::buildHead(book.book, book.finished, author, head);
@@ -107,7 +142,7 @@ void BookStatsActivity::fillView(const char* error, const timeState::State state
   }
   view.addHeading(head.title);
   if (head.author[0] != '\0') view.addNote(head.author);
-  view.addProgress(head.percent);
+  if (percentKnown) view.addProgress(head.percent);
   if (const char* note = readingstats::dateNote(state)) view.addNote(note);
   for (uint8_t i = 0; i < content.count; i++) {
     const rsf::StatRow& row = content.rows[i];
