@@ -3854,6 +3854,8 @@ void EpubReaderActivity::prepareForSleep() {
   keepGoBack = true;
   goBack.savePagesRead(bookPath);
   if (keptQuestion) {
+    // The sleep.enter event reads the open book before onExit() runs.
+    APP_STATE.openEpubPath = bookPath;
     // As on the page at wake, no answer means "Stay".
     keptQuestion->answer(bookPath, /*continueThere=*/false);
   }

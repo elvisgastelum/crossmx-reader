@@ -249,6 +249,7 @@ in_order(
 )
 in_order(
     reader_function("void EpubReaderActivity::prepareForSleep() {"),
+    "APP_STATE.openEpubPath = bookPath;",
     "keptQuestion->answer(bookPath, /*continueThere=*/false);",
     "ReaderActivity::prepareForSleep();",
 )

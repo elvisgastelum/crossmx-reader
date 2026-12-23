@@ -28,7 +28,7 @@ Forward page turns and the page sidecar (RST-12, RST-35), Go back (SV2-9) and th
 | src/activities/reader/EpubReaderActivity.cpp | 3615 | Gives that row its text with the old percent (SV2-9). |
 | src/activities/reader/EpubReaderActivity.cpp | 3843 | `onExit`: closing the book ends Go back, unless it is left for sleep or for a sync (SV2-9). A book left at the kept question stays the last open one (SV2-28). |
 | src/activities/reader/EpubReaderActivity.cpp | 3853 | Marks the exit that follows as sleep and saves the turned pages (SV2-9). Sleep on the kept question means "Stay" (SV2-28). |
-| src/activities/reader/EpubReaderActivity.cpp | 3978 | The `reader.exit` event reports the saved percent when the reader is left at the kept question (SV2-28). |
+| src/activities/reader/EpubReaderActivity.cpp | 3980 | The `reader.exit` event reports the saved percent when the reader is left at the kept question (SV2-28). |
 | src/activities/reader/EpubReaderActivity.h | 24 | Includes `GoBack` (SV2-9) and `KeptQuestion` (SV2-28). |
 | src/activities/reader/EpubReaderActivity.h | 147 | Holds the Go back state of the open book (SV2-9) and the kept question (SV2-28). |
 | src/activities/reader/EpubReaderActivity.h | 321 | Declares the `onExit` override (SV2-9). |
@@ -183,8 +183,8 @@ left alone.
 - "Continue" writes the page and the move for Go back; "Stay" stores the record as handled. Both clear the kept record.
   When "Continue" cannot be saved, the book opens on the old page with the save error, and the next open asks again.
 - Sleep on the question means "Stay", as on the page at wake, and the next wake opens this book. Leaving with Home keeps
-  the question. In both cases `onExit()` keeps the book as the last open one, for the next sync. The reader
-  asks at most once per open.
+  the question. In both cases `onExit()` keeps the book as the last open one, for the next sync. Sleep
+  sets it earlier too, because the `sleep.enter` event reads it before `onExit()`. The reader asks at most once per open.
 
 `PositionQuestion` (`src/readingstats/ui/PositionQuestion.{h,cpp}`) is the part shared with the page at wake: the texts,
 the button hints, and no input until the box is on the panel and nothing was held for 150 ms.
