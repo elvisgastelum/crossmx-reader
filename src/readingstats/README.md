@@ -318,7 +318,13 @@ one.
    Failure signs: an empty extra page, a scope line, the wrong weekday in solid
    black, the larger figure instead of the sum.
 9. **Finished Books and Book Stats.** Read a short book to 98 %. Expected: it
-   heads the list ("N books · M this year"); selecting it opens Book Stats with
+   heads the list, under a heading for its month with the number of books
+   ("December 2026 · 3"). The header shows "N this year". Each row has the title and
+   a line such as "Dec 21, 3 days, 2h 35m". Books without a date come last under
+   "No date". While the date is estimated the list starts with "Estimated until
+   Wi-Fi sync"; a reader who never synced sees the never-synced note, no
+   headings and "N finished" in the header. In landscape the list and the header stay clear of the button hints.
+   No text names a reader or a scope. Selecting the book opens Book Stats with
    the title, the author when the book is in Recent Books or the server knows
    it, a progress bar at
    100%, Started, Finished, Days to Finish, Reading Time, Sessions and Avg
@@ -328,12 +334,11 @@ one.
    finished books yet. A book counts when you reach 98%." Failure signs: the
    book missing, "File open failed", Back leaving the stats.
    With a test account where another device read a finished book: sync
-   from the hub (step 7), then open Finished Books. Expected: it says "All
-   Devices", and the book's time is this device's plus the other device's,
-   not the larger of the two; Book Stats sessions are the sum. Read only on
+   from the hub (step 7), then open Finished Books. Expected: the book's
+   time is this device's plus the other device's, not the larger of the two; Book Stats sessions are the sum. Read only on
    this device, then reopen Finished Books without Sync: the new minutes
    are added once. Failure signs: the larger figure shown, the new minutes
-   counted twice or not at all, "All Devices" missing after Sync.
+   counted twice or not at all.
    A finished book never opened on this device shows its title and author from
    the server, also when no other device sent statistics for it: Sync then takes
    the title from the server's progress list. "Untitled book" stays only when the

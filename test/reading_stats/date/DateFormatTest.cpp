@@ -184,6 +184,38 @@ TEST_F(DateFormatTest, TemplateNumbers) {
   EXPECT_EQ("4294967295 4294967295", expand(64, "{day} {year}", "May", 4294967295u, 4294967295u));
 }
 
+TEST_F(DateFormatTest, ShortDateAndMonthYear) {
+  char buf[32];
+  EXPECT_TRUE(DateFormat::formatShortDate(buf, sizeof(buf), 12, 21));
+  EXPECT_STREQ("Dec 21", buf);
+  EXPECT_TRUE(DateFormat::formatShortDate(buf, sizeof(buf), 5, 1));
+  EXPECT_STREQ("May 1", buf);
+  EXPECT_TRUE(DateFormat::formatMonthYear(buf, sizeof(buf), 2026, 12));
+  EXPECT_STREQ("December 2026", buf);
+  I18N.setLanguage(Language::ES);
+  EXPECT_TRUE(DateFormat::formatShortDate(buf, sizeof(buf), 9, 30));
+  EXPECT_STREQ("30 sep", buf);
+  EXPECT_TRUE(DateFormat::formatMonthYear(buf, sizeof(buf), 2026, 12));
+  EXPECT_STREQ("diciembre de 2026", buf);
+}
+
+TEST_F(DateFormatTest, ShortDateAndMonthYearInvalid) {
+  char buf[32] = "x";
+  EXPECT_FALSE(DateFormat::formatShortDate(buf, sizeof(buf), 0, 1));
+  EXPECT_STREQ("", buf);
+  EXPECT_FALSE(DateFormat::formatShortDate(buf, sizeof(buf), 13, 1));
+  EXPECT_FALSE(DateFormat::formatShortDate(buf, sizeof(buf), 1, 0));
+  EXPECT_FALSE(DateFormat::formatShortDate(buf, sizeof(buf), 1, 32));
+  EXPECT_FALSE(DateFormat::formatShortDate(buf, 4, 12, 21));
+  EXPECT_STREQ("Dec", buf);
+  EXPECT_FALSE(DateFormat::formatShortDate(nullptr, 10, 12, 21));
+  EXPECT_FALSE(DateFormat::formatMonthYear(buf, sizeof(buf), 0, 1));
+  EXPECT_STREQ("", buf);
+  EXPECT_FALSE(DateFormat::formatMonthYear(buf, sizeof(buf), 2026, 0));
+  EXPECT_FALSE(DateFormat::formatMonthYear(buf, sizeof(buf), 2026, 13));
+  EXPECT_FALSE(DateFormat::formatMonthYear(nullptr, 10, 2026, 1));
+}
+
 TEST_F(DateFormatTest, DurationEnglish) {
   EXPECT_EQ("0m", duration(0));
   EXPECT_EQ("0m", duration(59));

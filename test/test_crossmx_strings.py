@@ -173,6 +173,9 @@ FROZEN_KEYS = (
     "STR_RS_ALL_TIME",
     "STR_RS_UNTITLED_BOOK",
     "STR_RS_YESTERDAY",
+    "STR_RS_DATE_SHORT",
+    "STR_RS_MONTH_YEAR",
+    "STR_RS_NO_DATE",
 )
 
 # printf conversions (%% included) and named {tokens} substituted by the caller.
@@ -219,6 +222,9 @@ NEW_KEYS = (
     "STR_RS_ALL_TIME",
     "STR_RS_UNTITLED_BOOK",
     "STR_RS_YESTERDAY",
+    "STR_RS_DATE_SHORT",
+    "STR_RS_MONTH_YEAR",
+    "STR_RS_NO_DATE",
 )
 
 # Baseline is commit 69c6f563. Each list was printed from `git show 69c6f563:<path>` with the
