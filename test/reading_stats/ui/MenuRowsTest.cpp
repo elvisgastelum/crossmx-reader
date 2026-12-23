@@ -10,16 +10,15 @@ using readingstats::menuRowCount;
 
 // Rhythm shows on every board: never synced, it explains what it is waiting for.
 TEST(ReadingStatsMenuRows, ListsAllRowsInOrderOnEveryBoard) {
-  ASSERT_EQ(menuRowCount(), 4);
-  EXPECT_EQ(menuRowAt(0), MenuRow::ThisDevice);
-  EXPECT_EQ(menuRowAt(1), MenuRow::AllDevices);
+  ASSERT_EQ(menuRowCount(), 3);
+  EXPECT_EQ(menuRowAt(0), MenuRow::Timeline);
+  EXPECT_EQ(menuRowAt(1), MenuRow::FinishedBooks);
   EXPECT_EQ(menuRowAt(2), MenuRow::Rhythm);
-  EXPECT_EQ(menuRowAt(3), MenuRow::FinishedBooks);
 }
 
 TEST(ReadingStatsMenuRows, PositionsOutsideTheListMapToCount) {
   EXPECT_EQ(menuRowAt(-1), MenuRow::Count);
-  EXPECT_EQ(menuRowAt(4), MenuRow::Count);
+  EXPECT_EQ(menuRowAt(3), MenuRow::Count);
 }
 
 }  // namespace

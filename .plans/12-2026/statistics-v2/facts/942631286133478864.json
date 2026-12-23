@@ -1,0 +1,6 @@
+{
+  "fact": "Flag-off build must cost nothing beyond the size budget; firmware-handoff with four reviews per firmware change; one pio build at a time; new code under src/readingstats, in-place upstream changes listed in docs/fork-upstream.md",
+  "id": 942631286133478864,
+  "source": "CLAUDE.md; docs/fork-upstream.md",
+  "topic": "rules"
+}

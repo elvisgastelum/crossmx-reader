@@ -1,10 +1,11 @@
-// Sync Behavior default of the real KOReaderCredentialStore, loaded and saved by the real PersistableStore logic
-// over a fake SD card.
+// Sync Behavior and Automatic Sync of the real KOReaderCredentialStore, loaded and saved by the real PersistableStore
+// logic over a fake SD card.
 #include <ArduinoJson.h>
 #include <gtest/gtest.h>
 
 #include <string>
 
+#include "HalGPIO.h"
 #include "HalStorage.h"
 #include "KOReaderCredentialStore.h"
 
@@ -18,6 +19,7 @@ const KOReaderSyncBehavior untouchedBehavior = KOREADER_STORE.getSyncBehavior();
 // Puts the process-wide store back to its field defaults and empties the SD card.
 void resetAll() {
   fake::files.clear();
+  gpio.confirmedX4 = false;
   auto& store = KOREADER_STORE;
   store.setCredentials("", "");
   store.setServerUrl("");
@@ -163,6 +165,84 @@ TEST_F(KOReaderCredentialDefaultTest, CorruptJsonFailsTheLoadAndLeavesStoreAndFi
     EXPECT_EQ(store.getUsername(), "kept");
     EXPECT_EQ(fake::files[kPath], content);
   }
+}
+
+// A whole file as the firmware before the Automatic Sync marker wrote it.
+std::string previousFile(const bool syncOnSleep) {
+  return std::string(
+             "{\"cfgVersion\":3,\"username\":\"reader\",\"password_obf\":\"o:secret\","
+             "\"serverUrl\":\"https://sync.crosspointreader.com\",\"serverType\":2,\"matchMethod\":1,"
+             "\"sendMetadata\":true,\"syncClippings\":true,\"syncOnSleep\":") +
+         (syncOnSleep ? "true" : "false") +
+         ",\"syncBehavior\":1,\"headers\":[{\"name\":\"X-Key\",\"value_obf\":\"o:one\"},"
+         "{\"name\":\"\",\"value_obf\":\"o:\"}]}";
+}
+
+std::string withMarker(std::string file) {
+  file.insert(file.size() - 1, ",\"autoSyncSet\":true");
+  return file;
+}
+
+TEST_F(KOReaderCredentialDefaultTest, AnX4IsSwitchedOnOnceAndOnlyTheSettingAndTheMarkerChangeInTheFile) {
+  auto& store = KOREADER_STORE;
+  for (const bool before : {false, true}) {
+    SCOPED_TRACE(before);
+    resetAll();
+    gpio.confirmedX4 = true;
+    fake::files[kPath] = previousFile(before);
+
+    ASSERT_TRUE(store.loadFromFile());
+    EXPECT_TRUE(store.getSyncOnSleep());
+    EXPECT_EQ(fake::files[kPath], withMarker(previousFile(true)));
+
+    // The user turns it off: it stays off, and a load writes nothing.
+    store.setSyncOnSleep(false);
+    ASSERT_TRUE(store.saveToFile());
+    for (int load = 0; load < 2; ++load) {
+      store.setSyncOnSleep(true);
+      ASSERT_TRUE(store.loadFromFile());
+      EXPECT_FALSE(store.getSyncOnSleep());
+      EXPECT_EQ(fake::files[kPath], withMarker(previousFile(false)));
+    }
+  }
+}
+
+TEST_F(KOReaderCredentialDefaultTest, AnX4FileWithoutTheKeyIsSwitchedOnToo) {
+  gpio.confirmedX4 = true;
+  fake::files[kPath] = "{\"cfgVersion\":3,\"username\":\"reader\",\"serverType\":0,\"syncBehavior\":0}";
+  ASSERT_TRUE(KOREADER_STORE.loadFromFile());
+  EXPECT_TRUE(KOREADER_STORE.getSyncOnSleep());
+  EXPECT_TRUE(savedFile()["syncOnSleep"].as<bool>());
+}
+
+TEST_F(KOReaderCredentialDefaultTest, AnotherBoardKeepsTheSavedValueAndTheSameFile) {
+  auto& store = KOREADER_STORE;
+  for (const bool before : {false, true}) {
+    SCOPED_TRACE(before);
+    resetAll();
+    fake::files[kPath] = previousFile(before);
+    store.setSyncOnSleep(!before);
+
+    ASSERT_TRUE(store.loadFromFile());
+    EXPECT_EQ(store.getSyncOnSleep(), before);
+    EXPECT_EQ(fake::files[kPath], previousFile(before));
+    ASSERT_TRUE(store.saveToFile());
+    EXPECT_EQ(fake::files[kPath], previousFile(before));
+  }
+}
+
+// An X4 whose detection was unclear in one boot must not forget that it was switched on before.
+TEST_F(KOReaderCredentialDefaultTest, ASaveWhileTheBoardIsUnclearKeepsTheMarker) {
+  auto& store = KOREADER_STORE;
+  fake::files[kPath] = withMarker(previousFile(false));
+  ASSERT_TRUE(store.loadFromFile());
+  EXPECT_FALSE(store.getSyncOnSleep());
+  ASSERT_TRUE(store.saveToFile());
+  EXPECT_EQ(fake::files[kPath], withMarker(previousFile(false)));
+
+  gpio.confirmedX4 = true;
+  ASSERT_TRUE(store.loadFromFile());
+  EXPECT_FALSE(store.getSyncOnSleep());
 }
 
 }  // namespace

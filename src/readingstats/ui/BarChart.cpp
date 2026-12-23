@@ -12,7 +12,9 @@ namespace readingstats {
 namespace BarChart {
 
 namespace {
-constexpr int kBandGap = 4;  // between the value or label band and the bars
+constexpr int kBandGap = 4;        // between the value or label band and the bars
+constexpr int kProgressGap = 8;    // between a progress bar and its percent
+constexpr int kProgressInset = 2;  // between a progress bar's outline and its fill
 
 // DarkGray dithers as a 50% checkerboard; LightGray is only 25% black.
 constexpr Color kGrayFill = Color::DarkGray;
@@ -61,6 +63,23 @@ void draw(GfxRenderer& renderer, const int x, const int y, const int width, cons
       drawCentered(renderer, slotX + slot / 2, y + height - lineHeight, data.labels[i]);
     }
   }
+}
+
+void drawProgress(GfxRenderer& renderer, const int x, const int y, const int width, const int height,
+                  const uint8_t percent) {
+  // The widest text sets the bar's end, so bars line up whatever they show.
+  const int barWidth = width - renderer.getTextWidth(SMALL_FONT_ID, "100%") - kProgressGap;
+  if (barWidth <= 2 * kProgressInset || height <= 2 * kProgressInset) return;
+
+  renderer.drawRect(x, y, barWidth, height, true);
+  const int filled = progressFill(percent, barWidth - 2 * kProgressInset);
+  if (filled > 0) {
+    renderer.fillRect(x + kProgressInset, y + kProgressInset, filled, height - 2 * kProgressInset, true);
+  }
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%u%%", static_cast<unsigned>(percent));
+  renderer.drawText(SMALL_FONT_ID, x + width - renderer.getTextWidth(SMALL_FONT_ID, buf),
+                    y + (height - renderer.getLineHeight(SMALL_FONT_ID)) / 2, buf);
 }
 
 }  // namespace BarChart

@@ -1,0 +1,11 @@
+{
+  "done_when": "1. SleepStyleBand.cpp and SleepStyleFull.cpp (and their headers) no longer read the scope or call scopeText; totals come from StatsSource sums; git grep for scopeText and Scope:: in both files finds nothing.\n2. Host tests test/reading_stats/sleep_band and test/reading_stats/sleep pass and gain a case for each screen that checks no scope text is drawn (text list from the draw call stub).\n3. Both screens render at 480x800 and 800x480 in the tests with no clipped line; a missing cover still shows the existing no-cover string.\n4. Flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeens8zb21jq",
+  "kind": "story",
+  "outcome": "The two statistics sleep screens show the account-wide totals with no this-device or all-devices scope, so removing the scope later breaks neither.",
+  "size": "P3",
+  "title": "Both sleep screens (Band and Full) without scope wording",
+  "touches": "src/readingstats/ui/SleepStyleBand.h, src/readingstats/ui/SleepStyleBand.cpp, src/readingstats/ui/SleepStyleFull.h, src/readingstats/ui/SleepStyleFull.cpp, test/reading_stats/sleep_band, test/reading_stats/sleep",
+  "tracker_id": "SV2-12"
+}

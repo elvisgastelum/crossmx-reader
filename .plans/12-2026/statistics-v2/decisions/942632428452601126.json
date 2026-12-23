@@ -1,0 +1,8 @@
+{
+  "answer": "Reuse existing strings: no sessions, no finished books, sign-in failed, unsupported, estimated-date note. Reword No finished books to 98%, and Not synced yet to drop all devices. With no last book the splash hides the book line",
+  "decided_by": "recommendation",
+  "id": 942632428452601126,
+  "question": "Empty and first-run wording?",
+  "topic": "states",
+  "why": "Few new strings in 35 files"
+}

@@ -1,6 +1,6 @@
 #pragma once
 
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
 
 #include <KOReaderSyncClient.h>
 #include <ProgressComparison.h>
@@ -9,8 +9,9 @@
 
 #include "readingstats/sync/SeenRecords.h"
 
-// What the sync at wake does with the server's progress record. Sync Behavior changes only the case of a further
-// server record that this device has not handled yet.
+// What the book sync does with the server's progress record. Sync Behavior changes only the case of a further server
+// record that this device has not handled yet: Smart Sync moves, Ask Every Time asks. A wake with no screen first keeps
+// the record (keepFetched() in WakeSync.cpp, which also looks at its age); this decision then follows in applyKept().
 namespace wakeSync {
 
 enum class Action : uint8_t {
@@ -34,8 +35,7 @@ constexpr Action decide(const KOReaderSyncClient::Error result, const ProgressCo
       return Action::REMEMBER;
     case ProgressComparison::RemoteAhead:
       if (finished || seen == seenRecords::Match::SAME) return Action::KEEP;
-      // With no stored record the further page can be this device's own old upload, so Smart Sync asks once too.
-      return smart && seen == seenRecords::Match::DIFFERENT ? Action::MOVE : Action::ASK;
+      return smart ? Action::MOVE : Action::ASK;
     case ProgressComparison::Unknown:
       break;
   }

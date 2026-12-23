@@ -264,6 +264,30 @@ TEST(StatsMathTotals, SessionsSecondsAveragePages) {
   EXPECT_EQ(30u, s.pages);
 }
 
+TEST(StatsMathFinished, RuleStartsAt98Percent) {
+  EXPECT_FALSE(StatsMath::isFinished(0));
+  EXPECT_FALSE(StatsMath::isFinished(9700));
+  EXPECT_FALSE(StatsMath::isFinished(9799));
+  EXPECT_TRUE(StatsMath::isFinished(9800));
+  EXPECT_TRUE(StatsMath::isFinished(10000));
+}
+
+TEST(StatsMathFinished, ServerFinishWinsOverLocalProgress) {
+  EXPECT_TRUE(StatsMath::isFinished(9700, true));  // finished_at: a date or a manual status
+  EXPECT_FALSE(StatsMath::isFinished(9700, false));
+  EXPECT_TRUE(StatsMath::isFinished(9800, false));  // no server date yet
+}
+
+TEST(StatsMathFinished, SessionsFinishAt98PercentOnce) {
+  Acc a(true, TODAY);
+  EXPECT_FALSE(a->add(finishing(DOC_A, 9000, 9700, at(TODAY - 9)), false, 0));
+  EXPECT_TRUE(a->add(finishing(DOC_A, 9700, 9800, at(TODAY - 8)), false, 0));
+  EXPECT_FALSE(a->add(finishing(DOC_A, 9800, 10000, at(TODAY - 7)), false, 0));  // same finish
+  // The session that crossed 98% is not in the log.
+  EXPECT_TRUE(a->add(finishing(DOC_B, 9900, 10000, at(TODAY - 6)), false, 0));
+  EXPECT_EQ(2u, a->totals().booksFinished);
+}
+
 TEST(StatsMathFinished, CountsOnceAndReturnsTrue) {
   Acc a(true, TODAY);
   EXPECT_TRUE(a->add(finishing(DOC_A, 9000, 10000, at(TODAY - 10)), false, 0));

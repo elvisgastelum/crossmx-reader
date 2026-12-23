@@ -1,0 +1,6 @@
+{
+  "fact": "The probe already uses the newest book of the session log, not the open book; it answers NO_SESSIONS only when that log is empty; a 404 maps to UNSUPPORTED per endpoint",
+  "id": 942632435177116429,
+  "source": "StatsPull.cpp:813-817,621,646; StatsSyncClient.cpp:67-76",
+  "topic": "sync"
+}

@@ -1,0 +1,8 @@
+{
+  "answer": "The step counts as skipped, its splash line is hidden, and the result is not Not synced",
+  "decided_by": "recommendation",
+  "id": 942632428452671013,
+  "question": "Statistics when the server has no stats support or is stock KOSync?",
+  "topic": "stats",
+  "why": "The rest did sync"
+}

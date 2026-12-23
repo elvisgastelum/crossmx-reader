@@ -7,8 +7,9 @@
 #include "network/WifiJoin.h"
 #include "readingstats/time/NetworkTime.h"
 
-// One clock correction over a saved Wi-Fi network: no screen, book, session, dating, upload or plugin event. The
-// caller needs the SD card mounted. A silent wake and the "Syncing device" page of a normal wake use it.
+// One clock correction over a saved Wi-Fi network, for the "Syncing device" page of a normal wake, which does its other
+// work itself. Every other trigger, the silent wake included, syncs through syncProcess::run(). The caller needs the SD
+// card mounted.
 namespace clockSyncRun {
 
 enum class Result : uint8_t {

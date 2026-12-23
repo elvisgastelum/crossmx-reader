@@ -1,0 +1,8 @@
+{
+  "answer": "The hub, Timeline and the rest show local reading. The corner icon opens the sync settings. The splash runs only when the board needs its clock set",
+  "decided_by": "recommendation",
+  "id": 942631849099734867,
+  "question": "What happens without an account?",
+  "topic": "no account",
+  "why": "Statistics must work without sync"
+}

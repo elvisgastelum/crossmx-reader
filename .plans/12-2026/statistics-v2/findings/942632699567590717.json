@@ -1,0 +1,11 @@
+{
+  "detail": "String removal and two docs stories are too small alone",
+  "id": 942632699567590717,
+  "kind": "smell",
+  "lens": "draft",
+  "recommendation": "Merge strings into the screen removal; one docs story",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Extra review rounds"
+}

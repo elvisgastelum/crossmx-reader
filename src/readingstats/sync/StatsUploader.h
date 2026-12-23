@@ -51,14 +51,6 @@ StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client, int3
 // Same, with today from the time state (trusted or estimated; NO_DAY while never synced).
 StatsSyncClient::Outcome upload(SyncRequest& sync, StatsSyncClient& client);
 
-// The sync hook: runs after readingSessionLog::upload once the extensions probe
-// offered them, on sleep sync and manual sync alike. Uses Mode::SLEEP: an
-// endpoint marked unsupported is skipped without building its snapshot, and
-// stays skipped until a caller of upload() with Mode::REFRESH clears the mark.
-// A manual sync then runs StatsPull::refresh, which uploads again with
-// Mode::REFRESH (see StatsNetSession::afterSessions).
-void uploadAfterSessions(SyncRequest& sync);
-
 }  // namespace StatsUploader
 
 #endif

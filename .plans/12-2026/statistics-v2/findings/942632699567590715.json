@@ -1,0 +1,11 @@
+{
+  "detail": "Manual sync story omits KOReaderSyncActivity.cpp:192",
+  "id": 942632699567590715,
+  "kind": "risk",
+  "lens": "draft",
+  "recommendation": "Name every caller and add the files",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Reader manual sync would keep the old path"
+}

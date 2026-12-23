@@ -1,0 +1,11 @@
+{
+  "detail": "Automatic Sync now also sends statistics for people who enabled it for the book only",
+  "id": 942632081628699147,
+  "kind": "risk",
+  "lens": "risk",
+  "recommendation": "Owner decides; statistics already upload with Sync on Sleep today (SyncEngine.cpp:47)",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Privacy surprise"
+}

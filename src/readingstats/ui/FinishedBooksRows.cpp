@@ -40,17 +40,16 @@ size_t append(char* out, const size_t size, size_t len, const char* text) {
   return len;
 }
 
-const char* timeOfDayName(const StatsMath::TimeOfDay tod) {
-  switch (tod) {
-    case StatsMath::MORNING:
-      return tr(STR_RS_MORNING);
-    case StatsMath::AFTERNOON:
-      return tr(STR_RS_AFTERNOON);
-    case StatsMath::EVENING:
-      return tr(STR_RS_EVENING);
-    default:
-      return tr(STR_RS_NIGHT);
-  }
+void appendPart(ListRow& row, const char* text) {
+  size_t len = strlen(row.detail);
+  if (len > 0) len = append(row.detail, sizeof(row.detail), len, ", ");
+  append(row.detail, sizeof(row.detail), len, text);
+}
+
+// Counts months, so equal keys are the same month of the same year. -1 for NO_DAY.
+int monthKey(const int32_t day) {
+  tm date{};
+  return calendarDate(day, date) ? date.tm_year * 12 + date.tm_mon : -1;
 }
 
 StatRow* nextRow(BookStatsRows& out, const char* label) {
@@ -62,6 +61,10 @@ StatRow* nextRow(BookStatsRows& out, const char* label) {
   return &row;
 }
 
+void addUnknownRow(BookStatsRows& out, const char* label) {
+  if (StatRow* row = nextRow(out, label)) snprintf(row->value, sizeof(row->value), "--");
+}
+
 void addNumberRow(BookStatsRows& out, const char* label, const uint32_t value) {
   if (StatRow* row = nextRow(out, label)) snprintf(row->value, sizeof(row->value), "%u", static_cast<unsigned>(value));
 }
@@ -71,8 +74,13 @@ void addDurationRow(BookStatsRows& out, const char* label, const uint32_t second
 }
 
 void addDayRow(BookStatsRows& out, const char* label, const int32_t day) {
+  char date[kValueBytes];
+  if (!formatDay(date, sizeof(date), day)) {
+    addUnknownRow(out, label);
+    return;
+  }
   if (StatRow* row = nextRow(out, label)) {
-    formatDay(row->value, sizeof(row->value), day);
+    memcpy(row->value, date, sizeof(row->value));
     row->valueBelow = true;
   }
 }
@@ -103,9 +111,9 @@ size_t insertNewestFirst(ListRow* rows, size_t count, const size_t capacity, con
   return count + 1;
 }
 
-void copyTitle(char* out, const size_t size, const char* title, const char* doc) {
+void copyTitle(char* out, const size_t size, const char* title) {
   if (size == 0) return;
-  const char* text = title != nullptr && title[0] != '\0' ? title : (doc != nullptr ? doc : "");
+  const char* text = title != nullptr && title[0] != '\0' ? title : tr(STR_RS_UNTITLED_BOOK);
   const size_t len = strlen(text);
   if (len < size) {
     memcpy(out, text, len + 1);
@@ -118,28 +126,55 @@ void copyTitle(char* out, const size_t size, const char* title, const char* doc)
   memcpy(out + keep, kEllipsis, sizeof(kEllipsis));
 }
 
-void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool datesKnown, ListRow& out) {
+void makeListRow(const StatsCache::Book& book, const uint32_t index, const bool datesKnown, ListRow& out,
+                 const bool showTime) {
   out.finishDay = book.finishDay;
   out.bookIndex = index;
-  copyTitle(out.title, sizeof(out.title), book.title, book.doc);
+  copyTitle(out.title, sizeof(out.title), book.title);
 
-  char duration[24];
-  DateFormat::formatDuration(duration, sizeof(duration), book.seconds);
   out.detail[0] = '\0';
-  size_t len = 0;
-  char date[kValueBytes];
-  if (datesKnown && formatDay(date, sizeof(date), book.finishDay)) {
-    len = append(out.detail, sizeof(out.detail), len, date);
-    len = append(out.detail, sizeof(out.detail), len, kSeparator);
+  char part[24];
+  tm date{};
+  if (datesKnown && calendarDate(book.finishDay, date) &&
+      DateFormat::formatShortDate(part, sizeof(part), static_cast<uint8_t>(date.tm_mon + 1),
+                                  static_cast<uint8_t>(date.tm_mday))) {
+    appendPart(out, part);
   }
-  len = append(out.detail, sizeof(out.detail), len, duration);
   const uint32_t days = datesKnown ? daysToFinish(book.firstDay, book.finishDay) : 0;
   if (days > 0) {
-    char dayText[24];
-    snprintf(dayText, sizeof(dayText), tr(STR_RS_DAYS), static_cast<unsigned>(days));
-    len = append(out.detail, sizeof(out.detail), len, kSeparator);
-    append(out.detail, sizeof(out.detail), len, dayText);
+    snprintf(part, sizeof(part), tr(STR_RS_DAYS), static_cast<unsigned>(days));
+    appendPart(out, part);
   }
+  if (showTime) {
+    DateFormat::formatDuration(part, sizeof(part), book.seconds);
+    appendPart(out, part);
+  }
+}
+
+size_t monthGroupSize(const ListRow* rows, const size_t count, const size_t index) {
+  if (index >= count) return 0;
+  const int key = monthKey(rows[index].finishDay);
+  if (index > 0 && monthKey(rows[index - 1].finishDay) == key) return 0;
+  size_t end = index + 1;
+  while (end < count && monthKey(rows[end].finishDay) == key) end++;
+  return end - index;
+}
+
+bool formatMonthHeading(char* out, const size_t size, const int32_t finishDay, const size_t books) {
+  if (size == 0) return false;
+  char month[kHeadingBytes];
+  tm date{};
+  if (!calendarDate(finishDay, date)) {
+    snprintf(month, sizeof(month), "%s", tr(STR_RS_NO_DATE));
+  } else if (!DateFormat::formatMonthYear(month, sizeof(month), static_cast<uint16_t>(date.tm_year + 1900),
+                                          static_cast<uint8_t>(date.tm_mon + 1))) {
+    out[0] = '\0';
+    return false;
+  }
+  // Spanish month names are lowercase inside a date; a heading starts with a capital.
+  if (month[0] >= 'a' && month[0] <= 'z') month[0] = static_cast<char>(month[0] - 'a' + 'A');
+  const int written = snprintf(out, size, "%s%s%u", month, kSeparator, static_cast<unsigned>(books));
+  return written >= 0 && static_cast<size_t>(written) < size;
 }
 
 bool formatSummary(char* out, const size_t size, const uint32_t finished, const uint32_t finishedThisYear,
@@ -156,9 +191,26 @@ bool formatSummary(char* out, const size_t size, const uint32_t finished, const 
   return static_cast<size_t>(written) < size;
 }
 
+const char* splitSummary(char* summary) {
+  char* separator = strstr(summary, kSeparator);
+  if (separator == nullptr) return nullptr;
+  *separator = '\0';
+  return separator + strlen(kSeparator);
+}
+
 int yearOfDay(const int32_t day) {
   tm date{};
   return calendarDate(day, date) ? date.tm_year + 1900 : 0;
+}
+
+int monthOfDay(const int32_t day) {
+  tm date{};
+  return calendarDate(day, date) ? date.tm_mon + 1 : 0;
+}
+
+int dayOfMonth(const int32_t day) {
+  tm date{};
+  return calendarDate(day, date) ? date.tm_mday : 0;
 }
 
 bool formatDay(char* out, const size_t size, const int32_t day) {
@@ -182,37 +234,26 @@ uint32_t daysToFinish(const int32_t firstDay, const int32_t finishDay) {
   return days > 0 ? days : 1;
 }
 
-bool mostlyRead(const uint32_t (&tod)[StatsMath::TIME_OF_DAY_COUNT], StatsMath::TimeOfDay& out) {
-  size_t best = 0;
-  for (size_t i = 1; i < StatsMath::TIME_OF_DAY_COUNT; i++) {
-    if (tod[i] > tod[best]) best = i;
-  }
-  if (tod[best] == 0) return false;
-  out = static_cast<StatsMath::TimeOfDay>(best);
-  return true;
-}
-
 void buildBookStats(const StatsCache::Book& book, const bool datesKnown, BookStatsRows& out) {
   out.count = 0;
-  if (datesKnown) {
-    if (book.firstDay != StatsMath::NO_DAY) addDayRow(out, tr(STR_RS_STARTED), book.firstDay);
-    if (book.finishDay != StatsMath::NO_DAY) addDayRow(out, tr(STR_RS_FINISHED), book.finishDay);
-    const uint32_t days = daysToFinish(book.firstDay, book.finishDay);
-    if (days > 0) addNumberRow(out, tr(STR_RS_DAYS_TO_FINISH), days);
+  out.weeks = 0;
+  // Never synced, session times are not real times: no dates, no week chart.
+  addDayRow(out, tr(STR_RS_STARTED), datesKnown ? book.firstDay : StatsMath::NO_DAY);
+  addDayRow(out, tr(STR_RS_FINISHED), datesKnown ? book.finishDay : StatsMath::NO_DAY);
+  const uint32_t days = datesKnown ? daysToFinish(book.firstDay, book.finishDay) : 0;
+  if (days > 0) {
+    addNumberRow(out, tr(STR_RS_DAYS_TO_FINISH), days);
+  } else {
+    addUnknownRow(out, tr(STR_RS_DAYS_TO_FINISH));
   }
   addDurationRow(out, tr(STR_RS_READING_TIME), book.seconds);
   addNumberRow(out, tr(STR_RS_SESSIONS), book.sessions);
-  if (book.sessions > 0) addDurationRow(out, tr(STR_RS_AVG_SESSION), book.seconds / book.sessions);
-  if (book.pagedSeconds > 0) addNumberRow(out, tr(STR_RS_PAGES_TURNED), book.pages);
-  out.weeks = 0;
-  // Never synced, session times are not real times: no time-of-day row, no week chart.
-  if (!datesKnown) return;
-  StatsMath::TimeOfDay tod;
-  if (mostlyRead(book.tod, tod)) {
-    if (StatRow* row = nextRow(out, tr(STR_RS_MOSTLY_READ)))
-      append(row->value, sizeof(row->value), 0, timeOfDayName(tod));
+  if (book.sessions > 0) {
+    addDurationRow(out, tr(STR_RS_AVG_SESSION), book.seconds / book.sessions);
+  } else {
+    addUnknownRow(out, tr(STR_RS_AVG_SESSION));
   }
-  buildWeeks(book, out);
+  if (datesKnown) buildWeeks(book, out);
 }
 
 }  // namespace finished

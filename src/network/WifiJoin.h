@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-// Joins a saved Wi-Fi network without a screen of its own: for the sleep path and for the stats refresh.
+// Joins a saved Wi-Fi network without a screen of its own: for the sleep path and the shared sync process.
 // The caller checks for an existing connection first; join() does not.
 //
 // join() blocks for up to 10 s per network and a scan, so call it from the main task only. It needs no

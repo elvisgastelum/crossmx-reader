@@ -1,0 +1,11 @@
+{
+  "detail": "X4 with Keep Clock in Sleep off cannot know how long it slept",
+  "id": 942632081628699148,
+  "kind": "gap",
+  "lens": "design",
+  "recommendation": "Treat the sync as due",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "The 3 h rule cannot be checked"
+}

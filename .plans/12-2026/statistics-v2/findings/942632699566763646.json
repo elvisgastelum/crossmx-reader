@@ -1,0 +1,11 @@
+{
+  "detail": "No story gives titles to finished books with progress but no stats rows",
+  "id": 942632699566763646,
+  "kind": "gap",
+  "lens": "draft",
+  "recommendation": "Add a P3 story with bounded GET /api/v1/progress title lookup, after server titles and before the Finished Books screen",
+  "resolution": "Fixed in the second draft",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Breaks the decision Untitled book only when no title exists"
+}

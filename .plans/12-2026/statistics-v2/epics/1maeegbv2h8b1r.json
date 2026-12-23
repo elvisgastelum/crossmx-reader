@@ -1,0 +1,8 @@
+{
+  "done_when": "Sleep, wake splash, silent wake (X4) and manual sync all run the same four steps in the same order within their time limits; the hub, Timeline, Finished Books, Book Stats and Rhythm show account-wide figures with no this-device or all-devices wording anywhere (screens, both sleep screens, strings); the old screens and strings are gone; flag-off size check passes on default and x4pro; docs and the X4 and X4 Pro hardware checklist are written. The owner tests the dev build and does the hardware pass on the X4 and X4 Pro; only after the owner confirms in chat does the epic branch merge once into crossmx-development. The X3 stays marked untested.",
+  "goal": "One shared sync process (clock, statistics up, book, statistics down) runs behind every trigger, and the reader shows one account-wide what-I-read view with no per-device screens or wording. All tickets merge into one epic branch off crossmx-development; after a dev build test it merges once into crossmx-development.",
+  "id": "1maeegbv2h8b1r",
+  "position": 1,
+  "title": "Statistics v2: one account-wide view and one shared sync process",
+  "tracker_id": "SV2-1"
+}

@@ -1,0 +1,6 @@
+{
+  "fact": "Only the wake splash has a deadline (20 s, 5 s per request); silent wake has 28 s radio; sleep, manual and stats refresh have none",
+  "id": 942631286133304817,
+  "source": "src/readingstats/power/SplashRun.h:17; SilentSync.h:17; src/sync/WakeSync.cpp:197",
+  "topic": "sync"
+}

@@ -1,0 +1,8 @@
+{
+  "answer": "Clock, statistics up, book (progress, clippings, bookmarks), statistics down",
+  "decided_by": "user",
+  "id": 942631279517837297,
+  "question": "Order of the sync steps?",
+  "topic": "sync",
+  "why": "The reader waits for its place in the book; the download must include this reader's own upload"
+}

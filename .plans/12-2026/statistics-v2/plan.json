@@ -1,0 +1,10 @@
+{
+  "created_at": "2026-12-22 08:01:10",
+  "kind": "epic",
+  "outcome": "One shared sync process (clock, statistics up, book, statistics down) runs behind every trigger, and the reader shows one account-wide what-I-read view with no per-device screens or wording",
+  "request": "Statistics v2: one account-wide 'what I read' view with no per-device split, and one shared sync process (clock, statistics up, book, statistics down) behind every sync trigger. Kaneo project SV2: https://kaneo.elvisgastelum.com/dashboard/workspace/mtkidiWpWQ6YV7TMBTelyN8pcYKrOikP/project/bs0yuxsai3vm61hrfp6h2jyt",
+  "state": "active",
+  "status": "written",
+  "title": "statistics-v2",
+  "tracker": "kaneo"
+}

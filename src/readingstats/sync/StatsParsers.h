@@ -14,7 +14,7 @@
 // fields into a fixed-size struct the caller owns. The parsed JSON lives on the heap only inside
 // the call and takes about the endpoint's *_MAX_HEAP at most (plus a small header per block):
 // past it the parse fails. Activity is about 3 KB and BookActivity about 1.4 KB, too big for a
-// small task stack; DeviceStats is about 0.5 KB and DeviceBooks about 2.6 KB.
+// small task stack; DeviceStats is about 0.5 KB, DeviceBooks about 5.8 KB and DeviceDays 1 KB.
 //
 // Outcomes are the client's. A 200 whose body lacks a required field, or has it with the wrong
 // type, returns TRANSIENT like any other unusable answer: the caller keeps its data and retries.
@@ -45,13 +45,19 @@ constexpr size_t OVERVIEW_MAX_HEAP = 8 * 1024;
 constexpr size_t ACTIVITY_MAX_HEAP = 16 * 1024;
 constexpr size_t BOOK_ACTIVITY_MAX_HEAP = 16 * 1024;
 constexpr size_t DEVICE_STATS_MAX_HEAP = 16 * 1024;
-constexpr size_t DEVICE_BOOKS_MAX_HEAP = 16 * 1024;
+// 1 KB under the others: the DeviceDays block (under 1 KB) is held beside this parse, so the two together
+// take no more than the 16 KB the parse had alone.
+constexpr size_t DEVICE_BOOKS_MAX_HEAP = 15 * 1024;
 
 // Server ids and names are cut to these sizes; names at a UTF-8 character boundary.
 constexpr size_t DEVICE_ID_SIZE = 33;
 constexpr size_t DEVICE_NAME_SIZE = 32;
 // docs/API.md "Document identity": up to 64 chars of [A-Za-z0-9._-].
 constexpr size_t DOCUMENT_SIZE = 65;
+// Title and author bytes kept per book row, with the terminator: 107 bytes a row, 3.3 KB in a full
+// DeviceBooks. A longer text is cut at a UTF-8 character boundary and ends with "…".
+constexpr size_t BOOK_TITLE_SIZE = 64;
+constexpr size_t BOOK_AUTHOR_SIZE = 43;
 constexpr size_t MAX_DEVICES = 8;
 constexpr size_t MAX_ACTIVITY_BOOKS = 32;
 constexpr size_t MAX_BOOK_DAYS = 64;
@@ -64,11 +70,20 @@ constexpr size_t DEVICE_DAYS = 84;
 // Book rows kept for each other device. An account with more books than the activity keeps is
 // this device only on Finished Books and Book Stats anyway.
 constexpr size_t MAX_DEVICE_BOOKS = MAX_ACTIVITY_BOOKS;
+// Per-day book seconds kept for each other device, over all its books (DeviceDays). One book has at most
+// one entry a day, so its own cap is the whole window: DEVICE_DAYS, and one day more because a device in
+// an earlier time zone may already be on tomorrow. 32 books of 84 days would take 10.5 KB a device;
+// 240 entries hold a full window at almost 3 books a day. Past that the oldest day goes first.
+constexpr size_t MAX_DEVICE_BOOK_DAYS = DEVICE_DAYS + 1;
+constexpr size_t MAX_DEVICE_DAYS = 240;
 // Items asked per page of /stats/books. Each item sends the book's whole daily list (about 36 bytes
-// a day; since= does not trim it), which the filter drops. A page fits DEVICE_BOOKS_MAX_BODY while
+// a day; since= does not trim it), which the filter drops: fetchDeviceBooks reads it from the body
+// text, without heap. A page fits DEVICE_BOOKS_MAX_BODY while
 // its books average up to about 100 reading days on that device; past that the page is TRANSIENT
 // and the device's old rows stay. Fewer items a page would mean more GETs on every Refresh.
-// The kept fields take a few hundred bytes of heap per item.
+// The kept fields take a few hundred bytes of heap per item, plus the whole title and author before
+// they are cut: up to 512 characters each on the server. A page whose texts average about 1.6 KB an
+// item, possible only in non-ASCII scripts, passes DEVICE_BOOKS_MAX_HEAP and is TRANSIENT too.
 constexpr uint8_t DEVICE_BOOKS_PAGE = 8;
 // The opaque next cursor of /stats/books ("<document>:<device id>" today), with its terminator.
 // A longer one cannot be sent back: the fetch returns TRANSIENT.
@@ -85,7 +100,7 @@ struct Summary {
   uint32_t sessions;
   uint32_t seconds;
   uint32_t pages;
-  // Books the server counts as completed. Never shown in place of the local 100% rule.
+  // Books the server counts as completed. Never shown in place of StatsMath::isFinished.
   uint32_t serverCompleted;
   uint32_t tod[StatsMath::TIME_OF_DAY_COUNT];  // seconds, StatsMath::TimeOfDay order
   uint32_t dow[7];
@@ -108,8 +123,8 @@ struct Overview {
   uint32_t readingDays;
   uint32_t currentStreak;
   uint32_t longestStreak;
-  // The server's finished counts. Parsed for completeness; never shown in place of the local
-  // 100% rule (books_finished counts every source and a manual status).
+  // The server's finished counts. Parsed for completeness; never shown: the screens
+  // count books with StatsMath::isFinished.
   uint32_t serverBooksFinished;
   uint32_t serverFinishedThisYear;
   uint32_t pagesRead;
@@ -128,7 +143,7 @@ struct ActivityBook {
   uint32_t pageCount;
   uint32_t pagesRead;
   int32_t daysToFinish;   // -1 when null
-  uint16_t percentageBp;  // 0..StatsMath::FINISHED_BP
+  uint16_t percentageBp;  // 0..StatsMath::PROGRESS_FULL_BP
 };
 
 // GET /api/v1/stats/activity?tz=. Required: books (an array). The per-day "days" list is not read.
@@ -182,12 +197,14 @@ struct DeviceStats {
 // One other device's row of a book, from GET /api/v1/stats/books?device_id=.
 struct DeviceBook {
   char document[DOCUMENT_SIZE];  // the hash the device uploaded the row with
+  char title[BOOK_TITLE_SIZE];   // the server's metadata; empty when it has none
+  char author[BOOK_AUTHOR_SIZE];
   uint32_t sessions;
   uint32_t seconds;
   uint32_t pages;
 };
 
-// Every book row of one other device, filled page by page. About 2.6 KB: allocate it.
+// Every book row of one other device, filled page by page. About 5.8 KB: allocate it.
 struct DeviceBooks {
   char deviceId[DEVICE_ID_SIZE];
   uint8_t count;  // rows kept, in the server's order (by document)
@@ -195,6 +212,34 @@ struct DeviceBooks {
   // Its figures are then not whole: a screen that needs them stays this device only.
   bool cut;
   DeviceBook books[MAX_DEVICE_BOOKS];
+};
+
+// One other device's reading of one book on one day.
+struct DeviceDay {
+  uint8_t book;      // index in DeviceBooks::books of the same device
+  uint8_t ago;       // days before DeviceDays::newestDay, below MAX_DEVICE_BOOK_DAYS
+  uint16_t seconds;  // capped at UINT16_MAX, about 18 hours
+};
+
+// The per-day seconds of the rows in the same device's DeviceBooks, in no order. 1,004 bytes.
+struct DeviceDays {
+  char deviceId[DEVICE_ID_SIZE];
+  uint16_t count;
+  // The newest day kept (days since 2000-01-01, the device's local dates); StatsMath::NO_DAY when empty.
+  // Days MAX_DEVICE_BOOK_DAYS or more before it are left out.
+  int32_t newestDay;
+  // The newest day left out because the list was full; StatsMath::NO_DAY when none was. Every later day
+  // is whole.
+  int32_t cutDay;
+  DeviceDay days[MAX_DEVICE_DAYS];
+};
+static_assert(sizeof(DeviceDays) <= 16 * 1024 - DEVICE_BOOKS_MAX_HEAP, "the days no longer fit what the parse gave up");
+
+// The title and author of one book, from GET /api/v1/progress. StatsPull stores one per file record. 172 bytes.
+struct BookTitle {
+  char document[DOCUMENT_SIZE];
+  char title[BOOK_TITLE_SIZE];  // empty until one is found
+  char author[BOOK_AUTHOR_SIZE];
 };
 
 // utcOffsetMinutes: local time minus UTC, as StatsMath::utcOffsetMinutesAt gives it. The query's
@@ -214,14 +259,28 @@ StatsSyncClient::Outcome fetchDeviceStats(StatsSyncClient& client, const char* d
 // One page of GET /api/v1/stats/books?device_id=&limit=DEVICE_BOOKS_PAGE[&cursor=]. cursor: the
 // previous page's next, or "" for the first page; sent percent-encoded. Required: an items array
 // whose every item has a document and a stats object with sessions and seconds. Items without
-// out.deviceId as device_id are skipped. stats.daily is not read. Appends each item to out, which
-// the caller cleared and named (deviceId): a document out already holds (either case) is skipped,
+// out.deviceId as device_id are skipped. title and author may be null or absent. Appends each
+// item to out, which the caller cleared and named (deviceId): a document out already holds (either case) is skipped,
 // and an item past MAX_DEVICE_BOOKS sets out.cut. next receives the answer's next cursor, or ""
 // when it is null or absent (the last page).
 // Unlike the other fetches, out is not cleared on a failure: the caller drops the whole fill. An
 // empty or over-long id or cursor sends nothing and returns TRANSIENT.
+// days, when given, receives the stats.daily seconds of every appended item; the caller cleared it with
+// clearDeviceDays. A missing or malformed list, date or seconds adds nothing. Days after the day that
+// follows today are left out: a wrong clock on the other device would push every real day out of the
+// window. NO_DAY takes them all.
 StatsSyncClient::Outcome fetchDeviceBooks(StatsSyncClient& client, const char* cursor, DeviceBooks& out,
-                                          char (&next)[CURSOR_SIZE]);
+                                          char (&next)[CURSOR_SIZE], DeviceDays* days = nullptr,
+                                          int32_t today = StatsMath::NO_DAY);
+// One page of GET /api/v1/progress?limit=PROGRESS_TITLES_LIMIT[&cursor=] (ProgressTitles.h holds its limits).
+// Fills title and author of the first count entries of wanted, at most 32, whose bit is set in pending and whose
+// document is on the page (either case), and clears the bit: the list has each document once, so a null title is
+// final for this run. An item without a valid document is skipped. cursor: "" for the first page; on OK it receives
+// the answer's next cursor, or "" on the last page. A 404 returns NOT_FOUND and marks nothing.
+StatsSyncClient::Outcome fetchProgressTitles(StatsSyncClient& client, char (&cursor)[CURSOR_SIZE], BookTitle* wanted,
+                                             size_t count, uint32_t& pending);
+// Empties out for this device. deviceId is shorter than DEVICE_ID_SIZE.
+void clearDeviceDays(DeviceDays& out, const char* deviceId);
 
 }  // namespace statsParsers
 

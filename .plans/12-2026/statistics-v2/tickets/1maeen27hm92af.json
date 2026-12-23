@@ -1,0 +1,11 @@
+{
+  "done_when": "1. The icon and the text Synced 14:18 (time of last successful sync) are drawn in the header corner; a failed or cancelled run keeps the previous time.\n2. Button boards: Up from the first row focuses the icon, drawn inverted; Select starts the manual sync; Down returns to the list; Back leaves the hub; while syncing Back cancels the run (focus model table test in test/reading_stats/ui covering each key and state). Touch boards: tapping the icon starts the sync (hit-area test).\n3. While syncing the icon shows a busy state; Back during a request cancels as the manual-sync story defines, and the screen shows the hub again with figures reloaded.\n4. With no account the icon opens the sync settings (KOReaderSettingsActivity) and starts no sync.\n5. Figures reload after a finished run without leaving the screen.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeen27hm92af",
+  "kind": "story",
+  "outcome": "A refresh icon sits in the hub header corner with Synced <time> beside it, like the library. It starts the manual sync, Back cancels a running sync, and it is reachable with buttons and touch.",
+  "size": "P3",
+  "title": "Hub sync icon in the header corner with Synced time, focus and Back cancel",
+  "touches": "src/readingstats/ui/ReadingStatsMenuActivity.h, src/readingstats/ui/ReadingStatsMenuActivity.cpp, test/reading_stats/ui",
+  "tracker_id": "SV2-25"
+}

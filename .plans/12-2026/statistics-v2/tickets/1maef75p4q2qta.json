@@ -1,0 +1,11 @@
+{
+  "done_when": "1. When a book opens and the pending-position file holds a kept remote position for it under Ask Every Time, the reader shows the same box as the splash (AskBox from the splash screen story): the title You read further, the choice Continue at 44% with the note Last read yesterday, 22:14, and the choice Stay at 38% with the note Where you left it here; no device name.\n2. Continue moves to the remote position and offers Go back to 38% as after an automatic move; Stay keeps the local position; either choice clears the kept record, so the box does not show again (host test through the pending-position API in test/reading_stats/pending_question).\n3. No Wi-Fi join and no network call happen when the box shows (test with Wi-Fi stubbed off).\n4. A kept record for another book does nothing; with Smart Sync a kept position moves by itself on open and shows no box.\n5. The box fits at 480x800 and 800x480 (label-fit case); flag-off size check passes on default and x4pro; the in-place change to the reader is listed for the docs story.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maef75p4q2qta",
+  "kind": "story",
+  "outcome": "A question kept by a wake to Home or by the X4 silent wake is asked when that book is opened, from the pending-position file, without waiting for Wi-Fi.",
+  "size": "P3",
+  "title": "Kept Ask Every Time question shown when the book opens",
+  "touches": "src/activities/reader/EpubReaderActivity.h, src/activities/reader/EpubReaderActivity.cpp, test/reading_stats/pending_question",
+  "tracker_id": "SV2-28"
+}

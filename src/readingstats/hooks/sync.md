@@ -1,30 +1,39 @@
 # Sync hooks
 
-Stats snapshot upload on sleep sync and manual sync (RST-26); the manual sync
-also downloads the stats (RST-44).
+The shared sync process and the places that start a sync.
 
 | File | Line | Why |
 | --- | --- | --- |
-| src/sync/SyncEngine.cpp | 13 | Includes the stats sync hook and the handled server records (APC-15). |
-| src/sync/SyncEngine.cpp | 46 | Uploads the global and per-book stats snapshots after the reading sessions, once the extensions probe offered them; a manual sync then also runs the stats Refresh. |
-| src/sync/SyncEngine.cpp | 95 | X4: `push()` stores each accepted upload as the handled server record of its book (APC-15). |
-| src/sync/SyncEngine.cpp | 108 | X4: stores a server record whose page was taken over, or is already the local one, as handled (APC-15). |
-| src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the wake sync does with the server's record (APC-15). |
-| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14). |
-| src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run`: progress first, then `syncEngine::syncExtensions`, all under one `SyncDeadline` (APC-14). |
-| src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync marker and the pre-upload dating step. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 90 | Stores the server record whose page the manual sync applied as handled (APC-15). |
-| src/activities/reader/KOReaderSyncActivity.cpp | 161 | Gets network time (up to 10 s, with the status line) and dates and appends the held sessions before the loan and `syncEngine::pull` (IRS-9). |
-| src/activities/reader/KOReaderSyncActivity.cpp | 191 | Marks the manual sync's `syncEngine::pull`, so the hook also downloads the stats. |
-| src/activities/reader/KOReaderSyncActivity.cpp | 269 | Stores a server record that is already the local page as handled (APC-15). |
-| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent clock sync (APC-10, APC-11), on the X4 the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the pre-upload dating step (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
-| src/main.cpp | 488 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
-| src/main.cpp | 509 | Sync On Sleep: gets network time (up to 10 s) and dates and appends the held sessions after the Wi-Fi join, before the loan and `syncEngine::syncOnSleep` (IRS-9), then delivers the plugin events of the sessions it dated, without toasts (IRS-11); keeps how many sessions it dated for the redraw (IRS-15). |
-| src/main.cpp | 628 | Clears the dated-session count before Sync On Sleep (IRS-15). |
-| src/main.cpp | 640 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
-| src/main.cpp | 838 | Policy on only: restores the clock floor before the clock chip is read, and learns whether the clock was lost (APC-10). |
-| src/main.cpp | 856 | Policy off: restores the clock floor as upstream; policy on: already done (APC-10). Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on or a lost clock starts a new span, deep sleep keeps it (IRS-6); policy on: notes the wake for the clock log (APC-10); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
-| src/main.cpp | 1378 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
+| src/sync/SyncEngine.cpp | 13 | Includes the handled server records (APC-15). |
+| src/sync/SyncEngine.cpp | 99 | `push()` stores each accepted upload as the handled server record of its book (APC-15) and ends its kept question. |
+| src/sync/SyncEngine.cpp | 113 | Stores a server record whose page was taken over, or is already the local one, as handled (APC-15) and ends the question kept under its id. |
+| src/sync/SyncEngine.cpp | 83 | Notes when the server gave no answer for the other match method, so the fetch of a wake with no screen does not drop the record it kept from there (SV2-16). |
+| src/sync/SyncEngine.h | 34 | Declares the field for it (SV2-16). |
+| src/sync/SyncOnSleep.cpp | 13 | Includes `wakeSync::keepForOpen` (SV2-33). |
+| src/sync/SyncOnSleep.cpp | 125 | Keeps a further server position for the next open of the book, and reports a failure when it cannot be saved (SV2-33). |
+| src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the book sync does with the server's record (APC-15). |
+| src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the shared process; also `wakeSync::fetchStep` and `wakeSync::applyKept`, for a wake with no screen (SV2-16). |
+| src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run` and `wakeSync::bookStep`: progress first, then `syncEngine::syncExtensions`, under one `SyncDeadline` when the run has a limit (APC-14). Also implements `wakeSync::fetchStep`, whose request a stop cuts (`StepLimit`), and `wakeSync::applyKept` (SV2-16). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 27 | Includes the manual sync and what its screen reads (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 92 | Stores the server record whose page the manual sync applied as handled (APC-15), and ends an older "Go back" (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 101 | While the run lasts the activity does not leave; `runManualSync()` does it at the end (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 161 | Runs the shared process with `performSync()` as its book step; a flag-off build calls `performSync()` as upstream (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 168 | The run, its book step, the status lines of the other steps and their screen with the Cancel hint (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 347 | After Back the page is not moved and nothing is uploaded (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 357 | Stores a server record that is already the local page as handled (APC-15). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 412 | Keeps the radio on for the last step of the run (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.cpp | 651 | Draws the line of the run instead of the state while it lasts (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.h | 12 | Includes the step types (SV2-17). |
+| src/activities/reader/KOReaderSyncActivity.h | 88 | Declares the members of the run (SV2-17). |
+| src/main.cpp | 59 | Includes the sleep activity and sleep-stats style for the redraw (IRS-15), the clock policy, the sleep and wake rules, the clock log and the silent sync (APC-10, APC-11), the wake splash (APC-13), the SNTP step record (IRS-6), the chip repair (IRS-17), the sync at sleep (SV2-14), the background dating (IRS-9), the dated-session plugin event (IRS-11) and the upload `device_time` source (IRS-25), the manual clock poll (IRS-18). |
+| src/main.cpp | 487 | The count of sessions Sync On Sleep dated this sleep (IRS-15). |
+| src/main.cpp | 495 | The sync at sleep also runs without an open book (SV2-14). |
+| src/main.cpp | 509 | The sync at sleep is one call of `sleepSync::run` (SV2-14). It keeps how many held sessions were dated for the redraw (IRS-15). A flag-off build keeps the join and `syncEngine::syncOnSleep` of upstream. |
+| src/main.cpp | 626 | Clears the dated-session count before Sync On Sleep (IRS-15). |
+| src/main.cpp | 638 | After every loan of Sync On Sleep and the Wi-Fi teardown, redraws the stats sleep page once when dating moved sessions; never for Quick Resume or a mode without stats (IRS-15). |
+| src/main.cpp | 836 | Policy on only: restores the clock floor before the clock chip is read, and learns whether the clock was lost (APC-10). |
+| src/main.cpp | 854 | Policy off: restores the clock floor as upstream; policy on: already done (APC-10). Starts the power-on span and the SNTP step record at boot, after the floor restore: a power-on or a lost clock starts a new span, deep sleep keeps it (IRS-6); policy on: notes the wake for the clock log (APC-10); then loads the manual clock record with `manualClock::begin()` on this task, so the render task never opens NVS on first draw (IRS-18); registers the plugin event of a dated session (IRS-11) and the raw-time `device_time` source of the session upload (IRS-25). |
+| src/main.cpp | 1376 | Main loop: dates the held sessions in the background when network time arrived on any connection (IRS-9), and delivers their plugin events while Wi-Fi is up, without toasts (IRS-11); writes network time to a clock chip that holds no plausible date, once per step generation, on the main task (IRS-17); removes a void chip-board manual offset from NVS, on the main task (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 19 | Includes the background dating request (IRS-9) and the manual clock check read by the first-join chip sync (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 544 | On the first join, skips the chip sync while `manualClock::chipSyncAllowed()` is false; `trustedtime::startSync` and `dating::requestBackground` still run, and `clockHasBeenSynced` is unchanged (IRS-18). |
 | src/activities/network/WifiSelectionActivity.cpp | 559 | After a join, asks the main loop to date the held sessions; the screen itself never waits (IRS-9). |
@@ -32,22 +41,9 @@ also downloads the stats (RST-44).
 | src/network/WifiJoin.cpp | 151 | After a join, asks for network time again through `networkTime::request()`, also when SNTP already runs; a flag-off build calls `trustedtime::startSync()` as upstream does (APC-4). |
 | platformio.ini | 320 | Turns lwIP's random SNTP startup delay off in every C3 env, so a time request goes out at once. It is a core setting, so the C3 flag-off build has it too (APC-4). |
 
-`syncOnSleep` (`src/sync/SyncOnSleep.cpp`) and the manual sync
-(`KOReaderSyncActivity::performSync`) both call `syncEngine::pull`, which runs
-`syncExtensions`, so both reach the second hook. The wake sync (APC-14, below) calls
-`syncEngine::syncExtensions` itself, so it reaches the second hook too. On every path the serial log
-shows `[RSU] Stats upload after sessions: outcome=N` just before
-`[SYNC] Bookmarks and reading sessions done`.
-
-Only the manual sync downloads the stats. `performSync` holds a
-`StatsNetSession::ManualSyncScope` around its `pull`, and the hook
-(`StatsNetSession::afterSessions`) runs `StatsPull::refresh` after the upload
-only while that marker is held, on the same `SyncRequest` and, on the C3,
-inside the same framebuffer loan. Sleep sync never holds it and stays
-upload-only. The refresh repeats the extensions probe (one more GET) and then
-finds nothing left to upload. The serial log then shows
-`[RSN] Manual sync refresh: state=N` before
-`[SYNC] Bookmarks and reading sessions done`; a sleep sync never shows it.
+`syncExtensions` sends no statistics: the statistics steps of the shared process do it, for every trigger: sleep, the
+"Syncing device" page, the silent wake and the manual sync. What a run does not send goes with the next one, and nothing
+is lost, because a snapshot holds the whole history.
 
 The uploader keeps its state in `/.crosspoint/reading_stats_upload.bin`
 (`src/readingstats/sync/UploadState.h`): the per-device `counter_id` and the
@@ -58,6 +54,19 @@ short to hold it turns the upload off, because a new `counter_id` would make
 the server count this device's history twice. This is the one exception to
 the version rule in [../README.md](../README.md#state-files).
 
+Tests that pin it:
+
+- `test/reading_stats/upload/UploadTest.cpp`: `CounterIdIsMadeOnceAndKept`,
+  `AnotherAccountResendsEverythingWithTheSameCounterId`,
+  `StateTooShortForTheCounterIdSendsNothingAndKeepsTheFile`,
+  `AnotherVersionKeepsTheCounterIdAndResends`,
+  `DamagedRecordsKeepTheCounterIdAndResend` and
+  `CounterIdThatCannotBeStoredIsNeverSent`.
+- One test per trigger that a whole run leaves it alone: `SleepSyncTest` and
+  `SplashSyncTest` (`ARunChangesNeitherTheDatedLogNorTheCounterId`),
+  `SilentWakeSyncTest` (`WithNothingHeldTheDatedLogAndTheCounterIdAreNotRewritten`)
+  and `ManualSyncTest` (`AWholeRunKeepsTheSessionLogAndTheCounterId`).
+
 ## Wi-Fi join helper (APC-4)
 
 `wifiJoin::join()` (`src/network/WifiJoin.{h,cpp}`) is the one place that joins a saved
@@ -65,24 +74,22 @@ network without a screen. It tries at most two networks, 10 s each. It calls `op
 and checks the total limit every 100 ms, in the scan (asynchronous) and in the join; a radio
 start or stop between two checks can add to that.
 
-- `joinWifiForSleep` in `src/main.cpp` uses `SCAN_IF_SEVERAL`: one saved network is tried
+- `joinWifiForSleep` in `src/main.cpp`, for the plugin events of a sleep, uses `SCAN_IF_SEVERAL`: one saved
+  network is tried
   directly; with several, a scan finds those in range, and the last one used goes first, then the
   strongest. It keeps its own rules: the battery check (`sleepBatteryAllows`, no join below 20%),
   the popup, one failed join per sleep and `setSleep(false)`.
-- `StatsNetSession::refresh` uses `LAST_THEN_OTHER`: no scan; the last one used, then the first
-  other saved one. Its `WifiPowerSaveGuard` covers the requests.
+- The manual sync uses `LAST_THEN_OTHER`: no scan; the last one used, then the first other saved one.
 
-`clockSyncRun::run()` (`src/readingstats/power/ClockSyncRun.h`) is the one caller of `SCAN_ALWAYS`,
-`limitMs` and `stop`. It joins with a scan, waits for a new SNTP step (`networkTime::waitForNewStep`
+`clockSyncRun::run()` (`src/readingstats/power/ClockSyncRun.h`) joins with `SCAN_ALWAYS`,
+`limitMs` and `stop`; `syncProcess::run()` passes the last two as well. It joins with a scan, waits for a new SNTP step (`networkTime::waitForNewStep`
 takes the same `stop` function and ends with `STOPPED`), and turns the radio off. Only the option
 `keepRadio` changes this: after `SYNCED` the radio then stays on, and the caller must call
-`radioOff()` (the wake book sync, APC-14, is the one caller that does). After any other result the
+`radioOff()` (no caller uses it since SV2-24). After any other result the
 radio is always off. Then it moves the queued correction to the SD card with `stepLog::save()`. It needs the SD card mounted
-and starts no screen, session, dating, upload or plugin event. It does not depend on the silent
-wake: the "Syncing device" page of a normal wake uses it too, with 5 s for the time request
-(`timeWaitMs`) instead of 10 s. The silent wake is described in
-[sleep.md](sleep.md#silent-clock-sync-apc-11), the page in
-[sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
+and starts no screen, session, dating, upload or plugin event. Since SV2-20 and SV2-24 no trigger calls it: the
+silent wake ([sleep.md](sleep.md#silent-sync-apc-11-sv2-20)) and the "Syncing device" page
+([sleep.md](sleep.md#syncing-device-page-at-wake-apc-13)) run the shared process.
 The caller owns the radio: after any result but `JOINED` it must turn the radio off.
 
 Every join asks for network time again with `wifiJoin::requestNetworkTime()`, also when SNTP
@@ -91,19 +98,100 @@ it runs from the activity loop, and calls the same function.
 
 Host tests: `test/reading_stats/wifi_join/`.
 
+## Shared sync process (SV2-3)
+
+`syncProcess::run()` (`src/readingstats/sync/SyncProcess.{h,cpp}`) runs one sync in a fixed order: clock,
+statistics up, book, statistics down. The sync at sleep, the manual sync (below), the silent wake
+([sleep.md](sleep.md#silent-sync-apc-11-sv2-20)) and the
+["Syncing device" page](sleep.md#syncing-device-page-at-wake-apc-13) run it.
+
+Limit and Wi-Fi pick of each trigger:
+
+- Sleep: 30 s, `SCAN_IF_SEVERAL`.
+- Wake splash: 20 s, `SCAN_ALWAYS`.
+- Silent wake: 28 s, `SCAN_ALWAYS`.
+- Manual: no limit, `LAST_THEN_OTHER`.
+
+Rules:
+
+- No step starts after the limit or after a stop. A running step gets the time left and the stop function, and must
+  end itself. Steps that were cut or not started are reported as unfinished, with the place where the next run can
+  carry on.
+- The process joins Wi-Fi at most once, dates the held sessions at most once (after the clock step, before anything is sent)
+  and turns off a radio it turned on. A step does none of these.
+- A step says what it needs. If the run cannot offer it, the step is skipped with a reason, which is not an error.
+  Wi-Fi is different: without a network the step fails.
+- The clock step runs in every run on a board without a clock chip, and on a chip board only while the time is not set.
+- The Synced time of the hub (`StatsPull::Info::syncedAt`) changes only when the download ended OK and was not cut. A
+  download that was cancelled or cut by the time limit keeps the old time, for every trigger. A cut during the title
+  lookup after it keeps the new time: the statistics are complete then.
+
+**Sync at sleep (SV2-14).** `sleepSync::run()` (`src/readingstats/sync/SleepSync.{h,cpp}`) is the one call from
+`syncBookOnSleep` in `src/main.cpp`. It runs at every sleep with Automatic Sync on, also without an open book.
+
+- No run, and no join, when Automatic Sync is off, the battery is below 20%, or a join of this sleep already failed.
+  `main.cpp` also skips it while Bluetooth did not stop, and on a Picco on USB power.
+- The book step is still `syncEngine::prepareSleepSync` and `syncOnSleep`: extensions first, then the position, which
+  never moves the server back and never moves the page here. A further position of the server is kept for the next open
+  of the book (`wakeSync::keepForOpen`, [below](#book-step-without-a-screen-sv2-16)), so a wake that is too early for the
+  "Syncing device" page still moves or asks. When it cannot be saved the step fails, and the 3 hours do not restart.
+  New is the time limit: 5 s for one request, and no request after the 30 s of the run.
+- The plugin events of the sessions just dated go out after the last step, while Wi-Fi is up, with at most the time left
+  of the run. So a plugin host that does not answer cannot cut the sync; without time left the events stay queued.
+- Unfinished steps are in the report and in the log line `[SLP] Sync on sleep: clock=.. up=.. book=.. down=.. next=..`.
+  Nothing more is saved for them: unsent data stays queued on the SD card and the next run starts from the clock again.
+- Nothing is shown when a step fails: the sleep screen is already drawn.
+
+Host tests: `test/reading_stats/sleep_sync/`, and the book step in `test/reading_stats/sync/`.
+
+**Manual sync (SV2-17).** `manualSync::run()` (`src/readingstats/sync/ManualSync.{h,cpp}`) has two callers:
+Sync Progress in the book (`KOReaderSyncActivity`) and `StatsNetSession::refresh`, without a book: the sync icon of the
+statistics hub (SV2-25). Sync clock now in the settings only sets the clock and does not use it.
+
+- No overall limit. Each request gets at most 5 s, also those of the book step.
+- Back, or Home, cancels (`BackCancel.h`): the request under way is aborted and no other is sent. A DNS lookup, a TCP
+  connect or a blocked upload ends first. What the server acknowledged stays acknowledged; the rest stays queued for the
+  next sync of any trigger. A cancelled Sync Progress returns to the book, also after Home.
+- Back is not read while the server's position is mapped to a page (hold it then) or while plugin events go out.
+- No account: `Outcome::NO_ACCOUNT`, without Wi-Fi. The screen then points to the sync settings. The Automatic Sync
+  setting is not asked.
+- Sync Progress joins on the Wi-Fi screen before the run, so the run uses that connection and leaves it up for the
+  upload the user may still choose. The hub lets the run join, and the radio is off afterwards. If the connection
+  drops before the first request, the run joins again and turns the radio off at its end: Upload Local then shows a
+  network error, and the user starts Sync Progress again.
+- The book step is `KOReaderSyncActivity::performSync()`: pull, compare, and with Smart Sync the upload or the move.
+  The compare screen and the other results appear after the last step, so a question never holds up the statistics. The
+  book is closed for that step and loaded again for the compare screen.
+- A page taken from the server ends an older "Go back" (`pendingPosition::moveUsed`).
+- The plugin events of the sessions just dated go out after the last step, for at most 5 s (a blocked connect can take
+  longer). After a cancel they stay queued.
+
+Host tests: `test/reading_stats/manual_sync/`.
+
+**Clock step.** `clockStep::make()` (`src/readingstats/sync/ClockStep.{h,cpp}`) makes the step and tells the run which
+clock the board has. The step only waits for new network time; the join, the radio and the dating stay with the process.
+
+- "Not set" on a chip board: `clockHasBeenSynced` is off, the chip holds no plausible date (it lost its
+  power), or a manual setting marks the chip as wrong (`timeState::chipDate`).
+- After new network time a chip board writes the chip and turns `clockHasBeenSynced` on, so later runs skip the step.
+  When the chip write fails, the next run tries again. While a manual setting waits for its check, only `chipRepair`
+  writes the chip.
+- No answer in 10 s, the limit or a stop: unfinished. No network: failed.
+- With Automatic Sync off an automatic trigger gets no clock step.
+
+**Setting of a run.** `automaticSync::allowsWifi()` (`src/readingstats/sync/AutomaticSync.{h,cpp}`) loads the saved
+Automatic Sync setting and answers for the whole run. A file that cannot be read counts as off; without a file (a new
+install) the default of the board counts. `syncProcess::run()` does not ask: the caller asks first and starts no run
+when the answer is no, or the other steps would still join Wi-Fi.
+
+Host tests: `test/reading_stats/sync_process/` and `clock_step/`.
+
 ## Book sync at wake (APC-14)
 
-After the "Syncing device" page has set the clock (`SYNCED`) and dated the held sessions, it can
-also sync the book that the wake opens. `wakeSync::run` (`src/sync/WakeSync.{h,cpp}`) does it,
-with the radio kept on (`keepRadio`) and the same Wi-Fi connection.
-
-When it runs. All of these must be true:
-
-- The time sync ended with `SYNCED`. Without network time there is no book sync.
-- The wake opens a book (`APP_STATE.openEpubPath`), and it is an EPUB.
-- A sync account is set up.
-
-It ignores the Sync On Sleep setting. The setting is not read.
+The book step of the "Syncing device" page: `wakeSync::bookStep` over `wakeSync::run` (`src/sync/WakeSync.{h,cpp}`). It
+syncs the last open book (`APP_STATE.openEpubPath`), also when the wake goes to Home. It needs a sync account and an EPUB
+whose file is there; it does not need the network time. The page starts only with Automatic Sync on, so the step does not
+read the setting again.
 
 Order:
 
@@ -111,13 +199,12 @@ Order:
    further, or continue from the server's (APC-15, below). Our position comes from the saved
    `progress.bin`, not from a reader.
 2. Phase 2, `syncEngine::syncExtensions`: clippings (only if Sync Clippings is on), the
-   extensions probe, bookmarks, reading sessions (with the sessions that were just dated), and
-   the statistics upload.
+   extensions probe, bookmarks and reading sessions (with the sessions that were just dated).
 
 This is the opposite of `syncEngine::pull()`, which runs the extensions first and then the
 progress. The order differs because this sync has a time limit: the progress goes first, so the
 limit cannot cut it off. `pull()`, `syncOnSleep()` and the manual sync keep their
-order and have no time limit. The wake sync calls the same steps as the others:
+order; of these only the sync at sleep has a limit, the 30 s of its run. The wake sync calls the same steps as the others:
 `syncEngine::syncExtensions` and `syncEngine::fetchProgress` of `pull()`, and `compareRemote` and `push`
 of the manual sync.
 
@@ -134,15 +221,60 @@ Guard. Before each phase, and again after each load of the book (before the GET 
 A power press during a request is seen only after that phase ends, because a request cannot be
 stopped in the middle.
 
-Page text. The text changes only between the phases ("Sync Progress", then "Syncing…"), because
-the framebuffer is lent while a request runs. The last line tells about the clock
-("Clock synced" or "Sync failed"), or about the move when the page moved.
+The page is drawn only between the steps, because the framebuffer is lent while a request runs.
 
-Nothing downloads statistics. The statistics are only uploaded.
+This step neither sends nor downloads statistics: the steps before and after it do.
 
 The page is described in [sleep.md](sleep.md#syncing-device-page-at-wake-apc-13).
 
+**Book step.** `wakeSync::bookStep` makes a `syncProcess::Step` of the same run, for every board. It needs Wi-Fi, the
+renderer and the book. The caller keeps the `BookStep` and reads its `continuation` after `syncProcess::run()`, so a
+question never holds up the steps that follow. `splashSync::run()` is its caller.
+
+- `canAsk` off, for a wake to Home or a trigger without a screen: a question is not returned but kept (`KEPT`).
+  `wakeSync::keepForLater()` does the same with a question that was returned but cannot be asked any more.
+- Skipped: no sync account, or the book is not an EPUB.
+- Failed: no document id, too little memory, a book or saved position that cannot be read, a failed progress request, a position or question that could not be
+  saved, or failed clippings. Other reading data that was not sent only stays queued.
+- Unfinished: the limit or a stop came before the step ended.
+- A process run without a limit sets no `SyncDeadline`.
+
 Host tests: `test/reading_stats/wake_sync`.
+
+## Book step without a screen (SV2-16)
+
+A silent wake cannot find the page of a server position: that needs the book, the renderer and the framebuffer. So the
+work has two parts. `silentWakeSync::run()` runs the first at a timer wake; the "Syncing device" page and the reader call the second.
+
+**Fetch.** `wakeSync::fetchStep` is the book step for that wake. It needs Wi-Fi and the path of the last open book. It
+sends the same progress GET as the book sync (two with Smart Sync, one per match method), and keeps the record in the
+pending-position file. It does not load the book: the document id comes from the file name or from raw bytes of the
+file. It uploads nothing and syncs no clippings, bookmarks or reading data. The answer to the GET is collected on the
+heap, so the step borrows no framebuffer, also on a C3.
+
+- Not kept: a record that was handled before, or that is older than the handled or the kept one (server times, when both
+  are known).
+- An older kept record is removed when the server has none, answers 0%, or its record was handled before. A failed
+  request leaves it. If only the request for the other match method fails, its kept record counts as that answer.
+- With records under both match methods, the higher percentage is kept.
+- After a change to another server, a kept record with a later time stays until a sync with a screen, or an answer of the
+  user, ends it. The first apply can then still move to it; Go back undoes that.
+- The caller must load `KOREADER_STORE` first. The limit and a stop also end a request under way, and the
+  second request is then not sent (`StepLimit`). Each request has at most 5 s, but a DNS lookup or a connect can take
+  longer.
+- The step does not know whether the record is further than our page. A record behind it can be kept; the second part
+  removes it.
+
+**At sleep.** `wakeSync::keepForOpen` keeps the further record of the sync at sleep by the same rules. That sync asks only
+under the configured match method, so a kept record of the other method stays when it is further.
+
+**Apply.** `wakeSync::applyKept` decides later, at a user wake or when the book opens, without Wi-Fi, with the rules of the next section. It
+has two callers: `splashSync::run()`, for a wake into the book when the book step did not end as done, and the reader at
+every book open ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). Smart
+Sync moves and stores Go back, Ask Every Time returns the question (or leaves it kept with `canAsk` off), and a record
+that is not further, was handled before or belongs to a book finished here is removed. Call it before the reader reads
+`progress.bin`, and draw the whole screen afterwards: it borrows the framebuffer. The record stays for the next time if
+the book or its saved page cannot be read, if there is no valid saved page, or if the pages cannot be compared.
 
 ## Continue from another device (APC-15)
 
@@ -154,20 +286,33 @@ Host tests: `test/reading_stats/wake_sync`.
 - Our page is further: upload it.
 - Same page: nothing is sent; the record counts as handled.
 - The server is further, but the record was handled before, or the book is finished here: keep the page, upload nothing.
-- The server is further with another record than the handled one: Smart Sync moves, Ask Every Time asks.
-- The server is further and no record was handled yet: ask, also with Smart Sync. It can be this device's own old upload.
+- The server is further with a record that was not handled here: Smart Sync moves, Ask Every Time asks. Smart Sync never
+  asks. With no handled record at all the further page can be this device's own old upload; the old position is stored for Go back.
 
 Sync Behavior is the only setting. It changes two things only: the move or the question above, and, as in the manual
 sync, that Smart Sync also looks for a record under the other document match method.
 
 **Move.** The server's page is written to `progress.bin` (`EpubReaderUtils::saveProgress`, as the manual sync does) and
-the last line says "Moved from 12.34% to 45.67%". The old page is not stored and there is no undo; Go to % goes back.
+the page says "Moved from 12% to 46%". The old position and both percentages go to the pending-position file
+(`pendingPosition::recordMove`) for Go back; "Continue at 46%" does the same. The page is saved first, then the old
+position, then the handled record. An older Go back of the book ends before that; if it cannot
+be removed, the page stays and the next sync tries again. When only the old position cannot be stored, the move stays and there is no Go back. The reader menu
+offers Go back ([reader.md](reader.md#go-back-sv2-9)).
 
-**Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue from there" and "Stay here".
-It takes input only after it is drawn and Confirm and Back were up for 150 ms, so a press made during the sync does
-not answer it. Back is "Stay here". So is no answer: the question stays until auto-sleep, and `prepareForSleep()` then stores the
-record as handled. "Stay here" uploads nothing, and the next wake still opens the book. A power press during the sync
-opens the book without the question; it comes back at a later page.
+**Kept question.** With `canAsk` off the server's position goes to the same file (`pendingPosition::keepRemote`) and the
+record does not count as handled. A later sync removes it when the server is no longer further, when it moves the page,
+or when the question is answered; a sync without an answer from the server leaves it. So do `syncEngine::push()` and
+`rememberHandled()` (Sync On Sleep, the manual sync), but only for a record under the configured document id: a record
+applied from the other match method leaves the question. Whoever asks a kept question must therefore first check that
+`seenRecords::match` does not say `SAME`; `applyKept()` does.
+
+**Question.** After the sync, with Wi-Fi off, the page shows both positions with "Continue at 44%" and "Stay at 38%"
+(`ui/AskBox`). It takes input only after it is drawn and nothing was held for 150 ms, neither a button nor
+a finger on the screen, so a press made during the sync does not answer it. Back is "Stay". So is no answer: the
+question stays until auto-sleep, and `prepareForSleep()` then stores the record as handled. "Stay" uploads nothing, and
+the next wake still opens the book. A power press during the sync opens the book without the question; a question that
+was already found is kept, and the reader asks it when the book opens. So is a question that the Home gesture leaves
+open.
 
 **Handled records.** `/.crosspoint/sync_seen_v1.bin` (`readingstats/sync/SeenRecords.h`) holds, per book, the last server
 record this device handled: server timestamp and position. These paths write it:
@@ -180,17 +325,23 @@ record this device handled: server timestamp and position. These paths write it:
 A record found under the other match method is kept under its own document id, so an upload under the configured id
 does not hide it.
 
-A further record that Sync On Sleep, or a manual sync left with Back, only saw is not stored, so the next page still
-moves or asks. A move saves the page first and the record second: a power cut between them leaves both sides equal.
-With "Keep clock during sleep" off the file is not read or written. Uploads made while it is off are not known later,
-so after turning it on the first further record can be an own upload.
+A further record that Sync On Sleep kept, or that a manual sync left with Back only saw, is not stored as handled, so the
+next open of the book, or the next "Syncing device" page, still moves or asks. A move saves the page first and the
+record second: a power cut between them leaves both sides equal. The file is kept on every board and does not depend on "Keep clock during sleep".
 
 **New and existing setups.** A new install has no `koreader.json`: it starts with Smart Sync, and the first save keeps it.
 An existing file with no `syncBehavior`, or with an invalid one, loads as Ask Every Time, so no existing account starts
 to move pages by itself. A saved choice is kept.
 
+**Automatic Sync.** One setting for the sync at sleep, the wake page and the silent wake. It is the former Sync On
+Sleep and keeps its key `syncOnSleep`. `syncProcess::settingAllowsWifi()` is its rule: off means no Wi-Fi for these
+three, not even for the time of the X4. A new install starts with it on on an X4 and off on any other board. An existing
+file is switched on once on a confirmed X4 and gets `"autoSyncSet": true`, so turning it off afterwards stays. Other
+boards keep the saved value and never add the marker, but keep one they find. Older firmware ignores the marker and
+drops it with its next save of these settings; after an update from there the X4 is switched on once more.
+
 Host tests: `test/reading_stats/wake_sync`, `seen_records` and `credential_default`; that sleeping on the question
-stores "Stay here": `test/test_sleep_paths.py`.
+stores "Stay": `test/test_sleep_paths.py`.
 
 ## SNTP step record (IRS-6)
 
@@ -291,8 +442,8 @@ and without a half-written last write.
 
 ## Dating before upload (IRS-9)
 
-`dating::dateBeforeUpload()` (`src/readingstats/dating/UploadDating.{h,cpp}`) runs
-before every upload path uploads. It does nothing when no session is held. When
+`syncProcess::run` gets network time, dates the held sessions and appends them once, after its clock step and before
+anything is sent. A run without a clock step waits for the time itself, only when sessions are held. When
 sessions are held and `networkTime::needed()` is true (no sync in this power-on or, with the policy on, the last one is
 6 h old or more), `networkTime::waitForNewStep`
 (`src/readingstats/time/NetworkTime.{h,cpp}`) restarts SNTP and waits up to 10 s
@@ -303,13 +454,9 @@ When `needed()` is false it dates and appends at once, no wait and no SNTP resta
 the sessions stay held and are not in the session log, so the upload that follows
 sends none of them; a later sync dates them.
 
-- Sync On Sleep: `syncBookOnSleep` in `src/main.cpp`, after the Wi-Fi join, no screen text.
-- All Devices Sync: `StatsNetSession::refresh`, after the join, before the power-save guard,
-  render lock and loan; the activity draws the notice lines.
-- Manual book sync: `KOReaderSyncActivity::performSync`, after the first status line, before
-  the loan and `syncEngine::pull`. The notices use the status line.
-- Not inside `syncEngine::pull`: both its callers date before they take the loan.
-- Notice lines: `STR_RS_CLOCK_GETTING_TIME` before a wait, `STR_RS_CLOCK_TIME_TIMEOUT` after a timeout.
+- Notice lines of the manual sync: `STR_RS_CLOCK_GETTING_TIME` while the clock step runs, `STR_RS_CLOCK_TIME_TIMEOUT`
+  when no time came. The sync at sleep shows none.
+- Not inside `syncEngine::pull`: the process dates before the book step takes the loan.
 - Background: `dating::pollBackground` in the main loop dates when a step arrived on any
   connection (the step generation changed since the last finished pass), and a Wi-Fi screen
   join calls `dating::requestBackground`. A pass dates one batch (`dating::BACKGROUND_PASSES`, 32 sessions) and
@@ -322,9 +469,9 @@ sends none of them; a later sync dates them.
   document hash was stored, which needs a subscribed plugin or binary KOReader matching, and a
   plugin subscribes). One dating run (a sync-path call, or all the background passes of one backlog) queues at most
   `dating::MAX_ANNOUNCED_PER_CALL` events (6):
-  the outbox drops everything past 4 KB. Sync On Sleep and the background pass then
+  the outbox drops everything past 4 KB. Sync On Sleep, the manual sync and the background pass then
   call `pluginevents::drain(nullptr, ...)` when they queued something and Wi-Fi is up: no
-  toasts. The other upload paths leave the event queued for the next drain. A session that was
+  toasts. A session that was
   never held keeps emitting at the reader flush. Ordering is the outbox's: emission order.
 - Known limits: the wait blocks the loop task for up to 10 s, in the foreground paths only
   while the screen shows the notice; the background pass runs one batch on the loop
@@ -357,8 +504,8 @@ and first SNTP step from `timeSource` (RTC memory, never RAM), then calls
 `heldSessions::commit` until nothing dateable is left. When it returns, the
 sidecar and the log hold every session that could be dated, and the caller
 uploads. `dating::dateAndPublish(const Inputs&)` is the same with the inputs
-given, for host tests. The upload paths reach it through `dating::dateBeforeUpload`
-(IRS-9, below) and the reader flush holds sessions from IRS-10. `device_time` in the upload body is set by IRS-25 (hooks/reader.md, "device_time").
+given, for host tests. The syncs reach it through `syncProcess::run`
+(IRS-9, above) and the reader flush holds sessions from IRS-10. `device_time` in the upload body is set by IRS-25 (hooks/reader.md, "device_time").
 
 How a held session gets its start (`raw` is its stored system-clock start). These are the rules with the policy off;
 the rules with the policy on follow.
@@ -421,3 +568,38 @@ before the retry). Known limits:
 - More than 8 syncs while the card cannot be written (the queue is full), or more than 32 needed corrections, lose a
   correction; its sessions then keep their `raw` start.
 - `PageSidecar::find` reads the whole sidecar, once per uniqueness probe.
+
+### Statistics steps (SV2-7)
+
+`statsSteps::up()` and `statsSteps::down()` (`src/readingstats/sync/StatsSteps.{h,cpp}`) are the two statistics steps.
+
+- Up sends the probe with the newest book of the session log, then the new reading sessions and the changed snapshots.
+  Down runs the GETs (`StatsPull::download`). It uses the probe answer of the up step, and sends
+  the probe itself when the up step did not run or got no answer.
+- No account, a stock KOSync server (its 404) and an empty session log make a step skipped, not failed.
+  The 404 is only known with a network; the others are skipped without one, and need no Wi-Fi join.
+  `statsSteps::lineHidden()` is true when both are skipped: the splash then hides the statistics line.
+- The limit and the stop also end a request under way, but not a DNS lookup, a TCP connect or a blocked upload
+  (`StepLimit.h`, through `SyncDeadline`). A step cut this way is unfinished and keeps what the server
+  acknowledged.
+- On the C3 a step needs the renderer, because the requests borrow the framebuffer. The framebuffer comes back white.
+  Without a renderer the step is skipped (`NO_RENDERER`). The silent wake has none: it lends a heap block in place of the
+  framebuffer and takes that need off the steps ([sleep.md](sleep.md#silent-sync-apc-11-sv2-20)).
+
+Host test: `test/reading_stats/sync_process/StatsStepsTest.cpp`.
+
+### Titles from the progress list (SV2-22)
+
+After a download that ended OK, `progressTitles::fetch()` (`src/readingstats/sync/ProgressTitles.{h,cpp}`) looks for
+the titles of finished books that would show as "Untitled book".
+
+- The books are those Finished Books lists without a title from this device or from another reader's book rows. When
+  there are none, or when the screens show local data only, no request is sent.
+- It asks `GET /api/v1/progress` for pages of 16 items, newest progress first, at most 4 pages a run. It stops when
+  every wanted book was listed, at the last page, or at the first answer it cannot use, such as the 404 of an older
+  server. The result of the step does not change.
+- A title found is stored in `reading_stats_server.bin` and later syncs keep it. Finished Books, Book Stats and the
+  timeline show it offline.
+- A book without a title on the server stays "Untitled book". The next sync asks again, up to the same 4 requests.
+
+Host test: `test/reading_stats/progress_titles/ProgressTitlesTest.cpp`.

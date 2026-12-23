@@ -1,0 +1,11 @@
+{
+  "detail": "counter_id, session log and saved page must survive the update",
+  "id": 942632081628832101,
+  "kind": "risk",
+  "lens": "risk",
+  "recommendation": "Host test: byte-identical after update",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Data loss or double counting"
+}

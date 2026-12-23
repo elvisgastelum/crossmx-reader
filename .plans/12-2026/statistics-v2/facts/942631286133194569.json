@@ -1,0 +1,6 @@
+{
+  "fact": "A shared join exists, wifiJoin::join; callers differ only in pick policy (sleep SCAN_IF_SEVERAL, stats refresh LAST_THEN_OTHER, clock SCAN_ALWAYS) and in checks around it",
+  "id": 942631286133194569,
+  "source": "src/network/WifiJoin.cpp:99; main.cpp:427; StatsNetSession.cpp:23; ClockSyncRun.cpp:18",
+  "topic": "sync"
+}

@@ -42,8 +42,8 @@ class StatsSyncClient {
 
   // The upstream gate for sync extensions (src/sync/SyncEngine.cpp:24-37): not a KOSync server,
   // credentials set, and the bookmarks probe answers sync_version 2. Sends one request.
-  // A copy, because syncExtensions keeps its gate local; keep both in step. The sleep sync passes
-  // syncExtensions' own result to the constructor instead. documentHash is any known book's hash,
+  // A copy, because syncExtensions keeps its gate local; keep both in step. The statistics
+  // steps use StatsPull::probe() instead. documentHash is any known book's hash,
   // such as the newest session-log line's; with none, the gate is closed.
   static bool offered(SyncRequest& sync, const std::string& documentHash);
 
@@ -53,9 +53,15 @@ class StatsSyncClient {
   // GET baseUrl + path. On OK doc holds the body read through filter (see SyncRequest::exchange).
   Outcome get(Endpoint endpoint, const std::string& path, JsonDocument& doc, const JsonDocument& filter,
               uint8_t nestingLimit, size_t maxBody);
+  // The whole JSON text of the last get() that returned OK, until the next request. It has no terminator:
+  // stop at the end of the root object, below SyncRequest::BUFFER_SIZE.
+  const char* body() const;
   // PUT of the first length bytes at sync.body() to baseUrl + path. OK only when the answer
   // acknowledges counter ids, as docs/API.md requires; response then holds "until".
   Outcome put(Endpoint endpoint, const std::string& path, size_t length, JsonDocument& response);
+
+  // The Unsupported bits of the endpoints this client answers without a request.
+  uint8_t skipped() const { return mode == Mode::SLEEP ? marks : 0; }
 
  private:
   bool skip(Endpoint endpoint, Outcome& outcome) const;

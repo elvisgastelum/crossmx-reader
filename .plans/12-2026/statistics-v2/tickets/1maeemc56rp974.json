@@ -1,0 +1,11 @@
+{
+  "done_when": "1. SplashRule and WakeRoute lose their X4-only and keepsClock gates (src/readingstats/power/SplashRule.h, WakeRoute.h, src/main.cpp:74-77 and the routing at :985-1027); the rule and route compile for default and x4pro.\n2. Host test test/reading_stats/wake_splash: due when the last sync is over 3 hours old and not due at 2 h 59 min; an X4 without a kept clock is due at every user wake; a chip board compares with the chip time.\n3. No account: due only when the board needs its clock set (X4 without a kept clock, chip board with the time not set), tested for both.\n4. Automatic Sync off: never due, on every board (test), so the wake joins no Wi-Fi.\n5. A timer wake on the X4 never routes to the splash (test/reading_stats/wake_route).\n6. Flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeemc56rp974",
+  "kind": "story",
+  "outcome": "At any wake the user starts, on any board and whatever the clock state, the splash is due when the last sync is over 3 hours old. An X4 without a kept clock treats it as due at every user wake; chip boards compare with the chip time. Without an account it is due only when the board needs its clock set. With Automatic Sync off it is never due. This story decides when the splash opens; the run itself is the next story.",
+  "size": "P3",
+  "title": "Wake splash rule on every board: due after 3 hours, no account, Automatic Sync off",
+  "touches": "src/readingstats/power/SplashRule.h, src/readingstats/power/WakeRoute.h, src/main.cpp, test/reading_stats/wake_splash, test/reading_stats/wake_route",
+  "tracker_id": "SV2-18"
+}

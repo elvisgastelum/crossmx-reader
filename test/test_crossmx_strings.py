@@ -14,9 +14,6 @@ PREFIX = "STR_RS_"
 # Frozen key list. Adding, removing or renaming a key is a deliberate change to this list.
 FROZEN_KEYS = (
     "STR_RS_HOME_ENTRY",
-    "STR_RS_MENU_TITLE",
-    "STR_RS_THIS_DEVICE",
-    "STR_RS_ALL_DEVICES",
     "STR_RS_RHYTHM",
     "STR_RS_FINISHED_BOOKS",
     "STR_RS_BOOK_STATS",
@@ -24,34 +21,10 @@ FROZEN_KEYS = (
     "STR_RS_SLEEP_BAND",
     "STR_RS_SLEEP_CUSTOM_BAND",
     "STR_RS_TODAY",
-    "STR_RS_AVG_7_DAY",
-    "STR_RS_READING_STREAK",
-    "STR_RS_TOTAL_TIME",
-    "STR_RS_LAST_7_DAYS",
-    "STR_RS_MINUTES",
     "STR_RS_SESSIONS",
     "STR_RS_AVG_SESSION",
-    "STR_RS_LONGEST_SESSION",
-    "STR_RS_PAGES_TURNED",
-    "STR_RS_PAGES_PER_MIN",
     "STR_RS_BOOKS_FINISHED",
-    "STR_RS_READING_SINCE",
-    "STR_RS_SYNCED_AT",
-    "STR_RS_SYNCED_AT_ONE",
-    "STR_RS_UPLOADED_AT",
-    "STR_RS_UPLOAD_FAILED",
-    "STR_RS_NOT_UPLOADED",
-    "STR_RS_THIS_WEEK",
     "STR_RS_CURRENT_STREAK",
-    "STR_RS_LONGEST_STREAK",
-    "STR_RS_TOTALS",
-    "STR_RS_READING_DAYS",
-    "STR_RS_FINISHED_THIS_YEAR",
-    "STR_RS_DEVICES",
-    "STR_RS_OTHER_DEVICES",
-    "STR_RS_THIS_DEVICE_TAG",
-    "STR_RS_SCOPE_THIS_DEVICE",
-    "STR_RS_SCOPE_ALL_DEVICES",
     "STR_RS_SYNCING",
     "STR_RS_TIME_OF_DAY",
     "STR_RS_MORNING",
@@ -65,7 +38,6 @@ FROZEN_KEYS = (
     "STR_RS_RHYTHM_SHARE",
     "STR_RS_DAY_OF_WEEK",
     "STR_RS_LAST_12_WEEKS",
-    "STR_RS_STREAK_BEST",
     "STR_RS_LESS",
     "STR_RS_MORE",
     "STR_RS_FINISHED_SUMMARY",
@@ -74,8 +46,8 @@ FROZEN_KEYS = (
     "STR_RS_STARTED",
     "STR_RS_DAYS_TO_FINISH",
     "STR_RS_READING_TIME",
-    "STR_RS_MOSTLY_READ",
     "STR_RS_MINUTES_PER_WEEK",
+    "STR_RS_MINUTES_PER_DAY",
     "STR_RS_WEEK_SHORT",
     "STR_RS_OF_READING",
     "STR_RS_DAY_STREAK",
@@ -87,7 +59,6 @@ FROZEN_KEYS = (
     "STR_RS_TODAY_SHORT",
     "STR_RS_NO_SESSIONS",
     "STR_RS_NO_FINISHED",
-    "STR_RS_SYNC_NOT_SET_UP",
     "STR_RS_NEVER_SYNCED",
     "STR_RS_SYNC_SIGN_IN_FAILED",
     "STR_RS_SYNC_UNSUPPORTED",
@@ -96,7 +67,6 @@ FROZEN_KEYS = (
     "STR_RS_SLEEP_NO_BOOK",
     "STR_RS_SLEEP_NO_COVER",
     "STR_RS_SLEEP_NO_IMAGE",
-    "STR_RS_ACTION_REFRESH",
     "STR_RS_ACTION_SYNC",
     "STR_RS_ACTION_OPEN_SYNC_SETTINGS",
     "STR_RS_MONTH_1",
@@ -147,10 +117,42 @@ FROZEN_KEYS = (
     "STR_RS_CLOCK_LAST_SYNC",
     "STR_RS_CLOCK_LAST_SYNC_OFF",
     "STR_RS_CLOCK_SLEEP_BATTERY",
-    "STR_RS_SYNCING_DEVICE",
     "STR_RS_SYNC_MOVED",
-    "STR_RS_SYNC_CONTINUE_THERE",
-    "STR_RS_SYNC_STAY_HERE",)
+    "STR_RS_CATCHING_UP",
+    "STR_RS_ALL_CAUGHT_UP",
+    "STR_RS_NOT_SYNCED",
+    "STR_RS_YOUR_PLACE_IN",
+    "STR_RS_READING_STATISTICS",
+    "STR_RS_PRESS_POWER_TO_SKIP",
+    "STR_RS_NO_WIFI_OPENING_BOOK",
+    "STR_RS_OPENING_BOOK",
+    "STR_RS_READ_FURTHER",
+    "STR_RS_CONTINUE_AT",
+    "STR_RS_STAY_AT",
+    "STR_RS_GO_BACK_TO",
+    "STR_RS_LAST_READ",
+    "STR_RS_LAST_READ_TODAY",
+    "STR_RS_LAST_READ_YESTERDAY",
+    "STR_RS_WHERE_YOU_LEFT_IT",
+    "STR_RS_SYNCED",
+    "STR_RS_TIMELINE",
+    "STR_RS_ALL_TIME",
+    "STR_RS_UNTITLED_BOOK",
+    "STR_RS_YESTERDAY",
+    "STR_RS_DATE_SHORT",
+    "STR_RS_MONTH_YEAR",
+    "STR_RS_NO_DATE",
+    "STR_RS_RANGE",
+    "STR_RS_TIME_HM",
+    "STR_RS_TIME_M",
+    "STR_RS_BOOKS",
+    "STR_RS_ONE_BOOK",
+    "STR_RS_ONE_DAY",
+    "STR_RS_NO_READING",
+    "STR_RS_CUT_DAYS",
+    "STR_RS_CUT_READERS",
+    "STR_RS_HELD_HIDDEN",
+)
 
 # printf conversions (%% included) and named {tokens} substituted by the caller.
 PLACEHOLDER_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d+)?(?:hh|h|ll|l|z)?[diouxXcs])|\{[a-z]+\}")
@@ -165,16 +167,47 @@ def file_keys(language):
     return list(load(language))
 
 
-# The eight keys added after the baseline; they must be the tail of FROZEN_KEYS.
+# The keys added after the baseline; they must be the tail of FROZEN_KEYS.
 NEW_KEYS = (
     "STR_RS_KEEP_CLOCK",
     "STR_RS_CLOCK_LAST_SYNC",
     "STR_RS_CLOCK_LAST_SYNC_OFF",
     "STR_RS_CLOCK_SLEEP_BATTERY",
-    "STR_RS_SYNCING_DEVICE",
     "STR_RS_SYNC_MOVED",
-    "STR_RS_SYNC_CONTINUE_THERE",
-    "STR_RS_SYNC_STAY_HERE",
+    "STR_RS_CATCHING_UP",
+    "STR_RS_ALL_CAUGHT_UP",
+    "STR_RS_NOT_SYNCED",
+    "STR_RS_YOUR_PLACE_IN",
+    "STR_RS_READING_STATISTICS",
+    "STR_RS_PRESS_POWER_TO_SKIP",
+    "STR_RS_NO_WIFI_OPENING_BOOK",
+    "STR_RS_OPENING_BOOK",
+    "STR_RS_READ_FURTHER",
+    "STR_RS_CONTINUE_AT",
+    "STR_RS_STAY_AT",
+    "STR_RS_GO_BACK_TO",
+    "STR_RS_LAST_READ",
+    "STR_RS_LAST_READ_TODAY",
+    "STR_RS_LAST_READ_YESTERDAY",
+    "STR_RS_WHERE_YOU_LEFT_IT",
+    "STR_RS_SYNCED",
+    "STR_RS_TIMELINE",
+    "STR_RS_ALL_TIME",
+    "STR_RS_UNTITLED_BOOK",
+    "STR_RS_YESTERDAY",
+    "STR_RS_DATE_SHORT",
+    "STR_RS_MONTH_YEAR",
+    "STR_RS_NO_DATE",
+    "STR_RS_RANGE",
+    "STR_RS_TIME_HM",
+    "STR_RS_TIME_M",
+    "STR_RS_BOOKS",
+    "STR_RS_ONE_BOOK",
+    "STR_RS_ONE_DAY",
+    "STR_RS_NO_READING",
+    "STR_RS_CUT_DAYS",
+    "STR_RS_CUT_READERS",
+    "STR_RS_HELD_HIDDEN",
 )
 
 # Baseline is commit 69c6f563. Each list was printed from `git show 69c6f563:<path>` with the
@@ -219,6 +252,7 @@ BASELINE_SYNC_KEYS = set("""
     cfgVersion headers matchMethod password_obf sendMetadata serverType serverUrl syncBehavior syncClippings
     syncOnSleep username
 """.split())
+NEW_SYNC_KEYS = {"autoSyncSet"}  # the one-time switch-on of Automatic Sync on the X4
 BASELINE_STORES = set("""
     CrossPointSettings CrossPointState KOReaderCredentialStore LcpPassphraseStore OpdsServerStore OpdsTokenStore
     RecentBooksStore WifiCredentialStore
@@ -427,7 +461,7 @@ class NewSettingTest(unittest.TestCase):
 
     def test_sync_keys_match_baseline_and_keep_sync_behavior(self):
         current = to_json_keys(read("lib/KOReaderSync/KOReaderCredentialStore.cpp"))
-        self.assertEqual(set(current), BASELINE_SYNC_KEYS)
+        self.assertEqual(set(current), BASELINE_SYNC_KEYS | NEW_SYNC_KEYS)
         self.assertIn("syncBehavior", BASELINE_SYNC_KEYS)
 
     def test_persistable_stores_match_baseline(self):
@@ -442,6 +476,28 @@ class NewSettingTest(unittest.TestCase):
     def test_keep_clock_string_text(self):
         self.assertEqual(load("english")["STR_RS_KEEP_CLOCK"], "Keep clock during sleep")
         self.assertEqual(load("spanish")["STR_RS_KEEP_CLOCK"], "Mantener el reloj al suspender")
+
+    def test_new_keys_repeat_no_english_text(self):
+        english = load("english")
+        # The Spanish text of the upstream key ends with a period, so the time inside a line needs its own key.
+        repeated = {"STR_RS_TIME_M": ["STR_SLEEP_TIMER_VALUE_FORMAT"]}
+        for key in NEW_KEYS:
+            with self.subTest(key=key):
+                expected = repeated.get(key, []) + [key]
+                self.assertEqual([k for k, text in english.items() if text == english[key]], expected)
+
+    def test_reworded_strings(self):
+        english = load("english")
+        self.assertEqual(english["STR_SYNC_ON_SLEEP"], "Automatic Sync")
+        self.assertEqual(english["STR_RS_NO_FINISHED"], "No finished books yet. A book counts when you reach 98%.")
+
+    def test_no_device_scope_wording(self):
+        scopes = ("this device", "all devices", "este dispositivo", "todos los dispositivos")
+        for language in ("english", "spanish"):
+            for key, text in load(language).items():
+                if key.startswith(PREFIX):
+                    with self.subTest(language=language, key=key):
+                        self.assertFalse([scope for scope in scopes if scope in text.lower()])
 
     def test_new_keys_are_last_of_frozen_block(self):
         self.assertEqual(FROZEN_KEYS[-len(NEW_KEYS):], NEW_KEYS)

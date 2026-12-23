@@ -1,0 +1,8 @@
+{
+  "answer": "All boards; only the clock strategy differs, by the hardware present",
+  "decided_by": "user",
+  "id": 942631696071639838,
+  "question": "Which boards get the wake sync and splash?",
+  "topic": "boards",
+  "why": "Same experience everywhere"
+}

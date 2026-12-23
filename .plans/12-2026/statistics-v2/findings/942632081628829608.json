@@ -1,0 +1,11 @@
+{
+  "detail": "No context contract for the shared process across silent wake, splash, sleep, manual, refresh",
+  "id": 942632081628829608,
+  "kind": "red_flag",
+  "lens": "design",
+  "recommendation": "Foundation story: steps with declared needs; book step fetches and stores, mapping happens with the renderer",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Silent wake has no settings, renderer"
+}

@@ -140,30 +140,6 @@ const char* name(const sessionStamp::Disposition value) {
       return "?";
   }
 }
-const char* name(const dating::Prepared value) {
-  switch (value) {
-    case dating::Prepared::NOTHING_HELD:
-      return "NOTHING_HELD";
-    case dating::Prepared::DATED:
-      return "DATED";
-    case dating::Prepared::TIMED_OUT:
-      return "TIMED_OUT";
-    default:
-      return "?";
-  }
-}
-const char* name(const dating::Notice value) {
-  switch (value) {
-    case dating::Notice::GETTING_TIME:
-      return "GETTING_TIME";
-    case dating::Notice::TIMED_OUT:
-      return "TIMED_OUT";
-    case dating::Notice::READY:
-      return "READY";
-    default:
-      return "?";
-  }
-}
 const char* name(const HalGPIO::WakeupReason value) {
   switch (value) {
     case HalGPIO::WakeupReason::PowerButton:
@@ -784,51 +760,6 @@ void backgroundScenarios() {
   }
 }
 
-std::vector<string> notices;
-void onNotice(void*, const dating::Notice notice) { notices.push_back(name(notice)); }
-
-// The SNTP task answers this many ms after the test arms it; never when it is 0.
-unsigned long answerAt = 0;
-unsigned long armedAt = 0;
-void sntpTask(const unsigned long ticks) {
-  if (answerAt != 0 && ticks - armedAt >= answerAt && !timeSource::snapshot().hasStep) {
-    step(fake::rawTime + 1, fake::rawTime + 1 + DELTA);
-  }
-}
-
-void uploadScenarios() {
-  struct Case {
-    const char* name;
-    Sit sit;
-    size_t held;
-    unsigned long answerAfter;
-  };
-  const Case cases[] = {{"arrives", Sit::Floor, 2, 3000},
-                        {"arrives_late", Sit::Floor, 2, 9900},
-                        {"times_out", Sit::Floor, 2, 0},
-                        {"nothing_held", Sit::Floor, 0, 3000},
-                        {"synced", Sit::Synced, 2, 0},
-                        {"synced30h", Sit::Synced30h, 2, 0},
-                        {"manual", Sit::Manual, 2, 3000},
-                        {"never_arrives", Sit::Never, 2, 0},
-                        {"never_arrives_later", Sit::Never, 2, 4000}};
-  for (const Case& c : cases) {
-    arrange(c.sit, Chip::None, AT);
-    hold(c.held, AT - 1000);
-    notices.clear();
-    answerAt = c.answerAfter;
-    armedAt = fake_arduino::ticks;
-    fake_arduino::onDelay = sntpTask;
-    const unsigned long began = fake_arduino::ticks;
-    const bool needed = networkTime::needed();
-    const dating::Upload upload = dating::dateBeforeUpload(onNotice, nullptr);
-    add(fmt("upload.%s", c.name),
-        fmt("needed=%d prepared=%s waited=%d notices=", needed, name(upload.prepared), upload.waited) +
-            join(notices, ",") + fmt(" elapsed=%lu ", fake_arduino::ticks - began) + resultText(upload.result) + " " +
-            batchTime() + " " + storage());
-  }
-}
-
 }  // namespace
 
 void policyOffReset() { reset(); }
@@ -842,6 +773,5 @@ std::vector<string> policyOffScenarios() {
   sessionScenarios();
   sessionStories();
   backgroundScenarios();
-  uploadScenarios();
   return lines;
 }

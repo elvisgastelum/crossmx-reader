@@ -1,0 +1,6 @@
+{
+  "fact": "Only 32 activity books, 32 rows per device, 8 devices and 8 per-book activities are cached",
+  "id": 942631286133466466,
+  "source": "src/readingstats/sync/StatsPull.h:85-91; StatsParsers.h:47-60",
+  "topic": "stats"
+}

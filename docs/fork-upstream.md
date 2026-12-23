@@ -79,6 +79,14 @@ Build `gh_release` (X4 and X3) and `x4pro-gh_release` (X4 Pro). Attach
 The tag, the `version` value and the asset names must match exactly, because the
 device uses them to find updates.
 
+### X3 note in the release notes
+
+Every release and dev build that contains Statistics v2 (epic SV2-1) has this
+line in its notes, until the X3 is tested:
+
+> X3: the wake sync ("Catching up" page) is untested. Hardware tests cover the
+> X4 and the X4 Pro only.
+
 ### Updates on the device
 
 X4, X3 and X4 Pro fork builds check the latest release of
@@ -172,15 +180,15 @@ more than the recorded string bytes plus the recorded code growth plus 512 bytes
   built with the same env name (`default` or `x4pro`); the upstream tree has no
   `platformio.fork.ini`, so its env is plain upstream.
 - **Recorded string bytes**: read from the `- Total: ... **N B** added.` line in
-  `src/readingstats/hooks/i18n.md`. For example, 15,196 B gives
-  15,708 B before the code growth below.
+  `src/readingstats/hooks/i18n.md`. For example, 15,208 B gives
+  15,720 B before the code growth below.
   Keep that line a list item: the hook checker reads every table in
   `src/readingstats/hooks/*.md` as hook rows.
 - **Recorded code growth**: read from the `- Accepted code growth: **N B**` line
   in the same file; no line counts as 0. It is code that must ship with the flag
   off, such as the epic APC-1 sync and sleep code shared with `lib/`. For
-  example, 2,304 B and 15,196 B string bytes give a limit of
-  15,196 + 2,304 + 512 = 18,012 B.
+  example, 2,304 B and 15,208 B string bytes give a limit of
+  15,208 + 2,304 + 512 = 18,024 B.
 - **Growth**: flag-off `firmware.bin` size minus upstream `firmware.bin` size,
   in bytes.
 
@@ -240,8 +248,10 @@ hook.
 | Sleep that keeps the clock | `lib/hal/HalPowerManager.h`, `lib/hal/HalPowerManager.cpp` | `prepareClockSleep()` holds the pins and arms the timer; without it `startDeepSleep()` is the battery cut of upstream. `restoreLatch()` and `releaseParkedPins()` do nothing unless the last sleep kept the clock. A flag-off build calls none of them, so the linker drops them. |
 | Timer wake and confirmed X4 | `lib/hal/HalGPIO.h`, `lib/hal/HalGPIO.cpp` | `WakeupReason::Timer`, `isTimerWake()`, `isCrashRestart()`, `isConfirmedX4()`, `begin(false)` and `continueAsPowerButtonWake()`, which takes the time of the press: `verifyPowerButtonWakeup()` then counts the hold from there. No timer is armed unless `src/` asks, and `begin()` and the hold check of any other wake work as upstream. |
 | Sync engine made public | `src/sync/SyncEngine.h`, `src/sync/SyncEngine.cpp` | `syncExtensions`, `fetchProgress` and `compareRemote` are callable from the wake sync. The caller of `compareRemote` holds the render lock and a frame buffer loan. |
+| Sync at sleep reports its result | `src/sync/SyncOnSleep.cpp`, `src/sync/SyncEngine.h` | `syncOnSleep()` returns whether the position is settled. A flag-on build also keeps a further position for the next open of the book. A flag-off build ignores the result; the requests are unchanged. Test: `test/reading_stats/sync/`. |
 | Remote position mapping moved | `src/sync/RemotePosition.cpp`, `src/activities/reader/KOReaderSyncActivity.cpp` | The mapping of a remote position to a page moved out of the activity into one function; the activity calls it. |
 | Sync-wide request time limit | `lib/KOReaderSync/SyncDeadline.h`, `src/sync/SyncRequest.cpp` | `SyncDeadline::send` caps one sync run. Without a deadline a request behaves as upstream. |
+| Automatic Sync on the X4 | `lib/KOReaderSync/KOReaderCredentialStore.h`, `lib/KOReaderSync/KOReaderCredentialStore.cpp` | On a confirmed X4 `syncOnSleep` starts on, and an existing file is switched on once; the marker `autoSyncSet` records it. Other boards load and write the same file as upstream. Flag-off builds do it too. Test: `test/reading_stats/credential_default/`. |
 | One way into deep sleep | `src/main.cpp` | `sleepNow()` holds the two calls that three places repeated. A flag-off build does the same work in the same order. |
 | CrossMX logo and name | `src/activities/boot_sleep/BootActivity.cpp`, `src/activities/boot_sleep/SleepActivity.cpp`, `scripts/generate_userguide_epub.py`, `USER_GUIDE.md` | The boot screen, the default sleep screen and the user guide cover show the CrossMX logo and name. Flag-off builds show them too. |
 
@@ -254,10 +264,53 @@ loop pass and keeps that result.
 
 User-visible effect: the protected-book loan time sync in
 `src/activities/reader/EpubReaderActivity.cpp` (the `syncNow(5000)` call near
-line 1695) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
+line 1812) no longer shows the `STR_CLOCK_SYNC_FAIL` popup after a good sync.
 
 Test: `test/reading_stats/trustedtime_sync/`, with an SNTP stub that returns
 `COMPLETED` once and then `RESET`.
+
+### Files changed by Statistics v2 (SV2-1)
+
+The epic changed these files outside `src/readingstats/`. Most changes are
+hooks behind `CROSSMX_READING_STATS`; their exact lines are in the notes under
+`src/readingstats/hooks/`. The third column says what a flag-off build gets.
+Test folders are under `test/reading_stats/` unless a path is given.
+
+| File | Change | Flag-off build | Tests |
+| --- | --- | --- | --- |
+| `src/main.cpp` | The sync at sleep is one call of `sleepSync::run`, also without an open book. The silent wake runs the shared sync. The "Syncing device" page shows on every board, not only the X4. | Same as upstream. | `test/test_sleep_paths.py`; the code it calls: `sleep_sync/`, `silent_sync/`, `wake_splash/`, `wake_route/` |
+| `src/sync/SyncOnSleep.cpp` | `syncOnSleep()` returns whether the position is settled, and keeps a further one for the next open of the book. | Has the return value and ignores it. | `sync/` |
+| `src/sync/SyncEngine.h`, `src/sync/SyncEngine.cpp` | `syncExtensions` sends no statistics any more. An accepted upload or a handled record also ends the kept question, on every board. `fetchProgress` notes a failed request for the other match method. | Same requests; the result of the second request is kept in a variable. | `sync/`, `wake_sync/`, `pending_question/` |
+| `src/sync/WakeDecision.h` | On every board. Smart Sync moves also when the book has no handled record; it never asks. | Empty file. | `wake_sync/` |
+| `src/sync/WakeSync.h`, `src/sync/WakeSync.cpp` | On every board. The book sync is a step of the shared process; adds the fetch without a screen and `applyKept`. | Empty file. | `wake_sync/`, `pending_question/` |
+| `lib/KOReaderSync/KOReaderCredentialStore.h`, `lib/KOReaderSync/KOReaderCredentialStore.cpp` | Automatic Sync starts on for a confirmed X4 and is switched on once in an older file (`autoSyncSet`). | Has the change too: `lib/` cannot see the flag. | `credential_default/` |
+| `src/activities/reader/KOReaderSyncActivity.h`, `src/activities/reader/KOReaderSyncActivity.cpp` | Sync Progress is the book step of the shared process; Back cancels the run. | Same as upstream. | `manual_sync/` (the run; no test compiles the activity) |
+| `src/activities/reader/EpubReaderMenuActivity.h`, `src/activities/reader/EpubReaderMenuActivity.cpp` | The "Go back to 38%" row. | Same behavior; a comma was added and lines were rewrapped. | `reader_menu/` |
+| `src/activities/reader/EpubReaderActivity.h`, `src/activities/reader/EpubReaderActivity.cpp` | Go back, and the kept question before the book loads. | Same as upstream. | `reader_menu/`, `pending_question/`, `test/test_sleep_paths.py` |
+| `src/network/WifiJoin.h` | One comment. | Same as upstream. | `wifi_join/` |
+| `lib/I18n/translations/*.yaml` | The upstream key `STR_SYNC_ON_SLEEP` reads "Automatic Sync" in the 12 languages that have it. The new `STR_RS_*` keys are listed in the test; `hooks/i18n.md` describes the block. | Has the new label and the strings. | `test/test_crossmx_strings.py` |
+
+`WakeDecision.h`, `WakeSync.h`, `WakeSync.cpp` and `WifiJoin.h` do not exist
+upstream: they are fork files in upstream folders.
+
+The epic plan also named four files that did not need a change:
+`src/SettingsList.cpp` and `src/activities/settings/KOReaderSettingsActivity.cpp`
+(the row got its new label from the translation key),
+`src/activities/ActivityManager.cpp` (Home already opened the hub's activity)
+and `src/sync/RemotePosition.cpp` (its row above is from an earlier epic;
+tests in `wake_sync/`).
+
+### Kept question at book open
+
+This change is a hook behind the crossmx flag, unlike the fixes above. All
+reader hooks are listed in `src/readingstats/hooks/reader.md`.
+
+Before `EpubReaderActivity` (`src/activities/reader/EpubReaderActivity.h` and
+`.cpp`) reads the saved page, it applies a position that the sync at sleep or an earlier wake kept
+for the book. Smart Sync moves the page. Ask Every Time asks first, and the book
+loads after the answer. A flag-off build is unchanged.
+
+Test: `test/reading_stats/pending_question/`.
 
 ### CrossMX logo bitmap
 

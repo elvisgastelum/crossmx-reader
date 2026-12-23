@@ -1,0 +1,8 @@
+{
+  "answer": "At any wake the user starts, whatever the clock state, when the last sync is over 3 hours old",
+  "decided_by": "user",
+  "id": 942631696070606965,
+  "question": "When does the wake splash run?",
+  "topic": "splash",
+  "why": "Catches reading done elsewhere without a wait at every wake"
+}

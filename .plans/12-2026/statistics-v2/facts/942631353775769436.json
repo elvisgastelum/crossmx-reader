@@ -1,0 +1,6 @@
+{
+  "fact": "Uploads are cumulative snapshots per counter id; UploadState keeps only fingerprints, so the reader does not know which values the server holds",
+  "id": 942631353775769436,
+  "source": "src/readingstats/sync/StatsUploader.h:12-19; UploadState.h:16-23",
+  "topic": "stats"
+}

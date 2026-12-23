@@ -121,6 +121,30 @@ bool formatLongDate(char* buf, size_t size, uint16_t year, uint8_t month, uint8_
   return expandDateTemplate(buf, size, tr(STR_RS_DATE_LONG), I18N.get(MONTH_NAMES[month - 1]), day, year);
 }
 
+bool formatShortDate(char* buf, size_t size, uint8_t month, uint8_t day) {
+  if (buf == nullptr || size == 0) return false;
+  buf[0] = '\0';
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  constexpr size_t MONTH_LETTERS = 3;
+  char monthName[MONTH_LETTERS * 4 + 1];
+  const char* name = I18N.get(MONTH_NAMES[month - 1]);
+  size_t end = 0;
+  for (size_t letters = 0; name[end] != '\0'; end++) {
+    const bool startsLetter = (static_cast<uint8_t>(name[end]) & 0xC0) != 0x80;
+    if (startsLetter && ++letters > MONTH_LETTERS) break;
+    monthName[end] = name[end];
+  }
+  monthName[end] = '\0';
+  return expandDateTemplate(buf, size, tr(STR_RS_DATE_SHORT), monthName, day, 0);
+}
+
+bool formatMonthYear(char* buf, size_t size, uint16_t year, uint8_t month) {
+  if (buf == nullptr || size == 0) return false;
+  buf[0] = '\0';
+  if (year < 1 || year > MAX_YEAR || month < 1 || month > 12) return false;
+  return expandDateTemplate(buf, size, tr(STR_RS_MONTH_YEAR), I18N.get(MONTH_NAMES[month - 1]), 0, year);
+}
+
 bool formatDuration(char* buf, size_t size, uint32_t seconds) {
   if (buf == nullptr || size == 0) return false;
   const uint32_t minutes = seconds / 60;

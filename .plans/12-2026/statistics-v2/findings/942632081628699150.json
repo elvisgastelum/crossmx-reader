@@ -1,0 +1,11 @@
+{
+  "detail": "Hub has no landscape or 528-wide layout",
+  "id": 942632081628699150,
+  "kind": "gap",
+  "lens": "experience",
+  "recommendation": "Decide landscape behaviour; check 528 width",
+  "resolution": "Answered by a decision, or taken as recommended into the stories",
+  "status": "resolved",
+  "ticket_id": null,
+  "why": "Portrait layout does not fit 480 px of height"
+}

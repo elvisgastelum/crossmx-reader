@@ -31,9 +31,12 @@ struct Pull {
   // Smart sync only: the record stored under the other match method's id, for
   // the caller to compare once both positions can be mapped into the book.
   std::optional<KOReaderProgress> alternate;
+#if CROSSMX_READING_STATS        // crossmx: reading-stats
+  bool alternateFailed = false;  // no answer is known for the other match method; NOT_FOUND is one
+#endif
 };
 
-// Syncs clippings, then bookmarks, reading sessions and statistics when the server offers them. False only when Sync
+// Syncs clippings, then bookmarks and reading sessions when the server offers them. False only when Sync
 // Clippings is enabled and failed. pull() runs it first; C3 callers hold a FrameBufferLoan with rendering locked, as
 // for pull().
 bool syncExtensions(const std::string& bookPath, const std::string& documentHash);
@@ -49,8 +52,9 @@ void fetchProgress(const std::string& bookPath, bool smartSync, Pull& pull);
 // Uploads the position the user or smart sync chose, and stores an accepted record as handled.
 KOReaderSyncClient::Error push(const KOReaderProgress& progress);
 
-// Stores a server record as handled, under its own document id, for the wake sync (readingstats/sync/SeenRecords.h).
-// Does nothing in builds without the "Syncing device" page.
+// Stores a server record as handled, under its own document id, for the book sync (readingstats/sync/SeenRecords.h).
+// Also ends a kept question under that id (PendingPosition.h), as push() does. Does nothing in builds without reading
+// statistics.
 void rememberHandled(const KOReaderProgress& remote);
 
 // Builds the upload for a local position: the rich position and book metadata
@@ -85,9 +89,11 @@ bool sleepSyncPending();
 bool prepareSleepSync();
 
 // Syncs the recorded book without asking anything: extensions first, then the
-// local position is uploaded unless the server is further ahead, which is left
-// for a manual sync. The caller has WiFi up; C3 callers also hold a
-// FrameBufferLoan with rendering locked, as for pull().
-void syncOnSleep();
+// local position is uploaded unless the server is further ahead. That record is kept
+// for the next open of the book; without reading statistics it is left for a manual
+// sync. The caller has WiFi up; C3 callers also hold a FrameBufferLoan with rendering
+// locked, as for pull(). False: it stopped before the progress, a progress request
+// failed, or the further record could not be kept.
+bool syncOnSleep();
 
 }  // namespace syncEngine

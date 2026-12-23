@@ -1,0 +1,6 @@
+{
+  "fact": "keepClockInSleep is the only related switch; no switch for the splash or silent wake. wifiAllowed: saved Wi-Fi, and USB or battery unknown or at least 5 percent",
+  "id": 942631746667924549,
+  "source": "CrossPointSettings.h:296; SleepPolicy.cpp:9-14",
+  "topic": "settings"
+}

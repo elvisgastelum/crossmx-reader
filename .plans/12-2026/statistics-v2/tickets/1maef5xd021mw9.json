@@ -1,0 +1,11 @@
+{
+  "done_when": "1. New files src/readingstats/sync/ClockStep.h and ClockStep.cpp wrap the existing clockSyncRun::run and dating::dateAndPublish; ClockSyncRun.h/.cpp are not edited here.\n2. Host test test/reading_stats/clock_step: with halClock unavailable (X4) the step runs on every run; with a chip and clockHasBeenSynced unset it runs; with a chip and the time set it does nothing, sends no request and joins no Wi-Fi for itself.\n3. Results map to the step result: SYNCED is done, NO_NETWORK and JOIN_FAILED are failed, NO_TIME and TIME_LIMIT are unfinished, STOPPED is cancelled; held sessions are dated once after SYNCED (dateAndPublish called once).\n4. The step uses the single Wi-Fi join of the run with the pick policy the trigger gives (keepRadio on), so the later steps need no second join (test counts one join).\n5. With Automatic Sync off and an automatic trigger the step joins no Wi-Fi (policy helper from the setting story); session log and counter_id byte-identical; flag-off size check passes on default and x4pro.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maef5xd021mw9",
+  "kind": "story",
+  "outcome": "The first step of every run sets the clock as decided. A board without a clock chip (the X4) syncs the clock on every run. A board with a chip syncs it only while the time is not set; once set the chip is trusted and the step does nothing. After a new time the held sessions are dated once.",
+  "size": "P2",
+  "title": "Clock step for the shared process: X4 every run, chip boards only while the time is not set",
+  "touches": "src/readingstats/sync/ClockStep.h, src/readingstats/sync/ClockStep.cpp, test/reading_stats/clock_step",
+  "tracker_id": "SV2-13"
+}

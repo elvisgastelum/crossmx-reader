@@ -1,0 +1,11 @@
+{
+  "done_when": "1. Header Timeline with the week range; summary line such as 4 h 27 min, 6 days, 3 books.\n2. A vertical rail with a dot per day; bold day name and day total; under each day every book title, then 38% to 44%, 42 min; a Finished badge on the day the book finished; days without reading take one line; time alone when the percent is unknown.\n3. Pages with Up and Down (PagedStatsView); Select on a book opens Book Stats; Back returns to the hub; the hub Timeline row opens this screen.\n4. Orientation follows the current one and re-lays out on width change.\n5. Empty state uses the existing no-sessions string; the estimated-date note shows when dates are estimates; no this-device or all-devices wording.\n6. Host test test/reading_stats/timeline: summary math, page split, and exact row text for the example above.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeen8vpn8fx0",
+  "kind": "story",
+  "outcome": "The Timeline screen shows the last 12 weeks day by day, books per day with percent range and minutes, and a Finished badge. Select opens Book Stats.",
+  "size": "P5",
+  "title": "Timeline screen: day-by-day journal, newest first",
+  "touches": "src/readingstats/ui/TimelineActivity.h, src/readingstats/ui/TimelineActivity.cpp, src/readingstats/ui/ReadingStatsMenuActivity.cpp, test/reading_stats/timeline",
+  "tracker_id": "SV2-27"
+}

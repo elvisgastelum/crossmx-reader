@@ -1,0 +1,11 @@
+{
+  "done_when": "1. StatsParsers keeps title and author from /stats/books items (they are dropped today, StatsParsers.cpp:486); fixture-based test in test/reading_stats/parse using test/reading_stats/fixtures/get/device_books.json and activity.json.\n2. StatsMerge (StatsMerge.cpp:301) and FinishedBooksRows (FinishedBooksRows.cpp:106) use the server title when no local title exists, else the local title; the document hash is never shown as a title (tests in test/reading_stats/merge and test/reading_stats/finished).\n3. Heap: the cached rows stay capped at 32 and the added title bytes are bounded by a named constant; the new size of DeviceBooks is stated against 2,596 bytes before, and pages over 32 KB are still dropped.\n4. Books with progress but no stats rows keep their current title in this story; the progress-title lookup story fills them next.\n5. A fetched stats page does not change counter_id or the session log (byte-identical in the test).\n6. StatsPull::VERSION is bumped because the DeviceBooks record grows (the size check at StatsPull.cpp:53 forces it); a host test in test/reading_stats/pull shows that a /.crosspoint/reading_stats_server.bin of the old version is ignored without a crash and rebuilt by the next sync.",
+  "epic_id": "1maeegbv2h8b1r",
+  "id": "1maeened47820x",
+  "kind": "story",
+  "outcome": "A finished book that was never opened on this reader shows its real title from the server, not its document hash. Untitled book appears only when no title exists anywhere.",
+  "size": "P3",
+  "title": "Finished-book titles from server metadata for books never opened here",
+  "touches": "src/readingstats/sync/StatsParsers.h, src/readingstats/sync/StatsParsers.cpp, src/readingstats/sync/StatsPull.h, src/readingstats/sync/StatsPull.cpp, src/readingstats/StatsMerge.h, src/readingstats/StatsMerge.cpp, src/readingstats/ui/FinishedBooksRows.cpp, test/reading_stats/parse, test/reading_stats/merge, test/reading_stats/finished, test/reading_stats/pull",
+  "tracker_id": "SV2-15"
+}

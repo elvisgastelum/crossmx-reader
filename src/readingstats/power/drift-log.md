@@ -64,10 +64,10 @@ because the battery moves in whole percents.
 The lines of one wake are written together when the next sleep starts, before
 the battery can be cut: the wake, every sync made while awake, and the sleep. It
 is one SD write, or more when there are over 4 lines. A timer wake every 3 hours
-adds one `wake` and one `sleep` line. When that wake also runs a silent clock
-sync (see [../hooks/sleep.md](../hooks/sleep.md#silent-clock-sync-apc-11)), it
+adds one `wake` and one `sleep` line. When that wake also runs a silent
+sync (see [../hooks/sleep.md](../hooks/sleep.md#silent-sync-apc-11-sv2-20)), it
 adds a `wake`, a `sync` and a `sleep` line. The `wake` line is taken before the
-sync. A silent sync that fails has no line of its own.
+sync. A silent sync that gets no network time has no line of its own.
 
 The write happens only while Wi-Fi and Bluetooth are off. Lines not written yet
 stay in RTC memory, which survives a restart: a Wi-Fi screen can restart the

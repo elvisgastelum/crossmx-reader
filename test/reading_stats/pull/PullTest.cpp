@@ -16,11 +16,12 @@
 
 #include "SessionLogReader.h"
 #include "StatsCache.h"
-#include "StatsNetSession.h"
 #include "StatsParsers.h"
 #include "StatsPull.h"
+#include "StatsRefresh.h"
 #include "StatsSyncClient.h"
 #include "StatsUploader.h"
+#include "UploadState.h"
 #include "sync/SyncRequest.h"
 
 namespace {
@@ -166,7 +167,7 @@ void replyThroughDevices(const std::vector<std::string>& ids, const bool firstRe
 
 State runRefresh() {
   SyncRequest sync;
-  return StatsPull::refresh(sync);
+  return refreshStats(sync);
 }
 
 // A first refresh that fills every section.
@@ -209,6 +210,16 @@ bool loadDeviceBooks(const std::string& id, statsParsers::DeviceBooks& out, uint
     if (StatsPull::readDeviceBooks(i, out, at) && id == out.deviceId) return true;
   }
   return false;
+}
+
+// Where the DEVICE_DAYS record of a cache file with one device's rows starts: after the DeviceBooks record.
+size_t daysRecord(const std::string& bytes) {
+  const size_t account = static_cast<uint8_t>(bytes[4]) | static_cast<size_t>(static_cast<uint8_t>(bytes[5])) << 8;
+  constexpr size_t RH = StatsPull::RECORD_HEADER_SIZE;
+  const size_t at = StatsPull::HEADER_SIZE + account + RH + sizeof(statsParsers::Summary) + RH +
+                    sizeof(statsParsers::Overview) + RH + sizeof(statsParsers::Activity) + RH +
+                    sizeof(statsParsers::DeviceStats) + RH + sizeof(statsParsers::DeviceBooks);
+  return at < bytes.size() && bytes[at] == static_cast<char>(StatsPull::Kind::DEVICE_DAYS) ? at : std::string::npos;
 }
 
 uint8_t markBit(const StatsSyncClient::Endpoint endpoint) {
@@ -384,10 +395,10 @@ TEST_F(StatsPullTest, FailedRefreshKeepsTheCache) {
   const std::string sectionsBefore = fake::contents(StatsPull::PATH);
 
   fake::now += 60;
-  fakehttp::reply(-1);  // probe: no connection
-  fakehttp::reply(-1);  // its diagnosis: still none
+  // The up step and then the down step each ask the probe and its diagnosis: no connection.
+  for (int i = 0; i < 4; ++i) fakehttp::reply(-1);
   EXPECT_EQ(runRefresh(), State::FAILED);
-  EXPECT_EQ(fakehttp::requests.size(), 2u);
+  EXPECT_EQ(fakehttp::requests.size(), 4u);
   StatsPull::Info info;
   ASSERT_TRUE(StatsPull::loadInfo(info));
   EXPECT_EQ(info.state, State::FAILED);
@@ -474,14 +485,15 @@ TEST_F(StatsPullTest, ProbeFailureStates) {
   EXPECT_EQ(info.syncedAt, 0u);
 }
 
-TEST_F(StatsPullTest, SignInFailureDuringUploadStopsBeforeGets) {
+TEST_F(StatsPullTest, SignInFailureDuringUploadStopsAtTheFirstGet) {
   writeLog();
   replyProbe();
   fakehttp::reply(401, fixture("auth/unauthorized.json"));  // sessions
   fakehttp::reply(401, fixture("auth/unauthorized.json"));  // counters/global
+  fakehttp::reply(401, fixture("auth/unauthorized.json"));  // summary
   EXPECT_EQ(runRefresh(), State::SIGN_IN_FAILED);
-  EXPECT_EQ(fakehttp::requests.size(), 3u);
-  for (const auto& r : fakehttp::requests) EXPECT_EQ(r.url.find("/api/v1/stats/summary"), std::string::npos);
+  ASSERT_EQ(fakehttp::requests.size(), 4u);
+  EXPECT_NE(fakehttp::requests.back().url.find("/api/v1/stats/summary"), std::string::npos);
   EXPECT_EQ(StatsPull::state(), State::SIGN_IN_FAILED);
 }
 
@@ -518,7 +530,8 @@ TEST_F(StatsPullTest, RefreshRetriesMarkedEndpointsAndSleepSyncSkipsThem) {
   {
     fakehttp::reply(200, fixture("auth/counters_ack.json"));  // counters/books only
     SyncRequest sync;
-    StatsUploader::uploadAfterSessions(sync);
+    StatsSyncClient client(sync, true, StatsSyncClient::Mode::SLEEP);
+    StatsUploader::upload(sync, client);
     ASSERT_EQ(fakehttp::requests.size(), 1u);
     EXPECT_EQ(fakehttp::requests[0].url, BASE + StatsUploader::BOOKS_PATH);
   }
@@ -532,84 +545,6 @@ TEST_F(StatsPullTest, RefreshRetriesMarkedEndpointsAndSleepSyncSkipsThem) {
   EXPECT_EQ(fakehttp::requests[2].url, BASE + StatsUploader::GLOBAL_PATH);
   EXPECT_EQ(fakehttp::requests[3].url, BASE + "/api/v1/stats/summary");
   EXPECT_EQ(StatsSyncClient::Unsupported::load(), 0);
-}
-
-TEST_F(StatsPullTest, SleepSyncHookSendsNoStatsGet) {
-  writeLog();
-  replyAcks();
-  SyncRequest sync;
-  StatsNetSession::afterSessions(sync);
-
-  // Only the two counter uploads; no GET at all, and nothing cached.
-  const auto& r = fakehttp::requests;
-  ASSERT_EQ(r.size(), 2u);
-  EXPECT_EQ(r[0].method, "PUT");
-  EXPECT_EQ(r[0].url, BASE + StatsUploader::GLOBAL_PATH);
-  EXPECT_EQ(r[1].method, "PUT");
-  EXPECT_EQ(r[1].url, BASE + StatsUploader::BOOKS_PATH);
-  for (const auto& req : r) EXPECT_NE(req.method, "GET") << req.url;
-  StatsPull::Info info;
-  EXPECT_FALSE(StatsPull::loadInfo(info));
-  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
-  EXPECT_FALSE(Storage.exists(StatsPull::PATH));
-}
-
-TEST_F(StatsPullTest, ManualSyncHookAlsoDownloadsTheStats) {
-  writeLog();
-  replyAcks();   // the hook's own uploads
-  replyProbe();  // then the refresh
-  replySessions();
-  replyGets();
-  {
-    StatsNetSession::ManualSyncScope scope;
-    SyncRequest sync;
-    StatsNetSession::afterSessions(sync);
-  }
-  EXPECT_TRUE(fakehttp::responses.empty());
-
-  const auto& r = fakehttp::requests;
-  ASSERT_GE(r.size(), 9u);
-  EXPECT_EQ(r[0].url, BASE + StatsUploader::GLOBAL_PATH);
-  EXPECT_EQ(r[1].url, BASE + StatsUploader::BOOKS_PATH);
-  size_t summary = 0, overview = 0, activity = 0;
-  for (size_t i = 2; i < r.size(); i++) {
-    if (r[i].url == BASE + "/api/v1/stats/summary") summary = i;
-    if (startsWith(r[i].url, BASE + "/api/v1/stats/overview?tz=")) overview = i;
-    if (startsWith(r[i].url, BASE + "/api/v1/stats/activity?tz=")) activity = i;
-  }
-  EXPECT_GT(summary, 1u);
-  EXPECT_GT(overview, summary);
-  EXPECT_GT(activity, overview);
-
-  StatsPull::Info info;
-  ASSERT_TRUE(StatsPull::loadInfo(info));
-  EXPECT_EQ(info.state, State::OK);
-  EXPECT_TRUE(info.hasSummary && info.hasOverview && info.hasActivity);
-  EXPECT_EQ(info.summaryAt, 1800000000u);
-}
-
-TEST_F(StatsPullTest, ManualSyncScopeEndsWithItsLifetime) {
-  EXPECT_FALSE(StatsNetSession::ManualSyncScope::active());
-  {
-    StatsNetSession::ManualSyncScope outer;
-    EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
-    {
-      StatsNetSession::ManualSyncScope inner;
-      EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
-    }
-    // The outer scope still holds it.
-    EXPECT_TRUE(StatsNetSession::ManualSyncScope::active());
-  }
-  EXPECT_FALSE(StatsNetSession::ManualSyncScope::active());
-
-  writeLog();
-  replyAcks();
-  SyncRequest sync;
-  StatsNetSession::afterSessions(sync);
-  ASSERT_EQ(fakehttp::requests.size(), 2u);
-  for (const auto& req : fakehttp::requests) EXPECT_EQ(req.method, "PUT") << req.url;
-  StatsPull::Info info;
-  EXPECT_FALSE(StatsPull::loadInfo(info));
 }
 
 TEST_F(StatsPullTest, UnknownBookIsDropped) {
@@ -711,6 +646,179 @@ TEST_F(StatsPullTest, OldVersionTwoCacheReadsAsNoCache) {
   auto rows = std::make_unique<statsParsers::DeviceBooks>();
   EXPECT_FALSE(StatsPull::readDeviceBooks(0, *rows));
   EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+}
+
+TEST_F(StatsPullTest, VersionThreeCacheIsIgnoredAndRebuilt) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001"}, {DOC_A, DOC_B});
+  // The file as version 3 wrote it: DEVICE_BOOKS payloads of 2,596 bytes, 80 a row, without texts.
+  constexpr size_t OLD_ROWS = 2596;
+  const std::string bytes = fake::contents(StatsPull::PATH);
+  const auto u16 = [&bytes](const size_t p) {
+    return static_cast<size_t>(static_cast<uint8_t>(bytes[p]) | static_cast<uint8_t>(bytes[p + 1]) << 8);
+  };
+  size_t at = StatsPull::HEADER_SIZE + u16(4);
+  std::string old = bytes.substr(0, at);
+  old[0] = 3;
+  bool rowsFound = false;
+  while (at < bytes.size()) {
+    size_t size = 0;
+    switch (static_cast<StatsPull::Kind>(bytes[at])) {
+      case StatsPull::Kind::SUMMARY:
+        size = sizeof(statsParsers::Summary);
+        break;
+      case StatsPull::Kind::OVERVIEW:
+        size = sizeof(statsParsers::Overview);
+        break;
+      case StatsPull::Kind::ACTIVITY:
+        size = sizeof(statsParsers::Activity);
+        break;
+      case StatsPull::Kind::BOOK_ACTIVITY:
+        size = sizeof(statsParsers::BookActivity);
+        break;
+      case StatsPull::Kind::STATE:
+        size = StatsPull::STATE_SIZE;
+        break;
+      case StatsPull::Kind::DEVICE:
+        size = sizeof(statsParsers::DeviceStats);
+        break;
+      case StatsPull::Kind::DEVICE_BOOKS:
+        size = sizeof(statsParsers::DeviceBooks);
+        break;
+      case StatsPull::Kind::DEVICE_DAYS:  // version 3 had none
+        at += StatsPull::RECORD_HEADER_SIZE + sizeof(statsParsers::DeviceDays);
+        continue;
+    }
+    ASSERT_GT(size, 0u);
+    std::string payload = bytes.substr(at + StatsPull::RECORD_HEADER_SIZE, size);
+    std::string header = bytes.substr(at, StatsPull::RECORD_HEADER_SIZE);
+    if (static_cast<StatsPull::Kind>(bytes[at]) == StatsPull::Kind::DEVICE_BOOKS) {
+      rowsFound = true;
+      payload.resize(OLD_ROWS);
+      uint32_t hash = 2166136261u;
+      for (const char c : payload) hash = (hash ^ static_cast<uint8_t>(c)) * 16777619u;
+      for (int i = 0; i < 4; i++) header[8 + i] = static_cast<char>(hash >> (8 * i));
+    }
+    old += header + payload;
+    at += StatsPull::RECORD_HEADER_SIZE + size;
+  }
+  ASSERT_TRUE(rowsFound);
+  fake::add(StatsPull::PATH, old);
+
+  StatsPull::Info info;
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  EXPECT_FALSE(StatsPull::readDeviceBooks(0, *rows));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+
+  replyThroughDevices({"DEV00001"}, false);
+  replyBookRows({"DEV00001"}, {DOC_A, DOC_B});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  EXPECT_EQ(fake::contents(StatsPull::PATH), bytes);
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
+  EXPECT_STREQ(rows->books[0].title, "T");
+}
+
+TEST_F(StatsPullTest, VersionFourCacheIsIgnoredUntilTheNextSync) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001"}, {DOC_A, DOC_B});
+  const std::string bytes = fake::contents(StatsPull::PATH);
+  const std::string log = fake::contents(LOG);
+  const std::string upload = fake::contents(UploadState::PATH);
+  // Version 4 had the same records without DEVICE_DAYS.
+  StatsPull::Info info;
+  const size_t days = daysRecord(bytes);
+  ASSERT_NE(days, std::string::npos);
+  std::string old = bytes.substr(0, days) + bytes.substr(days + StatsPull::DEVICE_DAYS_BYTES);
+  // The same bytes under this version do not read either: rows never come without their days.
+  fake::add(StatsPull::PATH, old);
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  old[0] = 4;
+  fake::add(StatsPull::PATH, old);
+  EXPECT_FALSE(StatsPull::loadInfo(info));
+  statsParsers::DeviceDays cached;
+  EXPECT_FALSE(StatsPull::readDeviceDays(0, cached));
+  EXPECT_EQ(StatsPull::state(), State::NEVER_SYNCED);
+  EXPECT_EQ(fake::contents(StatsPull::PATH), old);
+
+  replyThroughDevices({"DEV00001"}, false);
+  replyBookRows({"DEV00001"}, {DOC_A, DOC_B});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_EQ(fake::contents(StatsPull::PATH), bytes);
+  EXPECT_EQ(fake::contents(LOG), log);
+  EXPECT_EQ(fake::contents(UploadState::PATH), upload);  // holds counter_id
+}
+
+TEST_F(StatsPullTest, CacheHoldsTheDaysOfEachDevicesBooks) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001", "DEV00002"}, {DOC_A, DOC_B});
+  statsParsers::DeviceDays days;
+  for (size_t i = 0; i < 2; i++) {
+    ASSERT_TRUE(StatsPull::readDeviceDays(i, days)) << i;
+    EXPECT_STREQ(days.deviceId, i == 0 ? "DEV00001" : "DEV00002");
+    EXPECT_EQ(days.newestDay, DAY_1 - 8);  // 2026-10-23
+    EXPECT_EQ(days.cutDay, StatsMath::NO_DAY);
+    ASSERT_EQ(days.count, 2u);
+    for (uint8_t b = 0; b < 2; b++) {
+      EXPECT_EQ(days.days[b].book, b);
+      EXPECT_EQ(days.days[b].ago, 0u);
+      EXPECT_EQ(days.days[b].seconds, 600u);
+    }
+  }
+  EXPECT_FALSE(StatsPull::readDeviceDays(2, days));
+  EXPECT_EQ(days.count, 0u);
+}
+
+TEST_F(StatsPullTest, AFailedPageKeepsTheOldRowsAndTheirDays) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001", "DEV00002"}, {DOC_A, DOC_B});
+  replyThroughDevices({"DEV00001", "DEV00002"}, false);
+  // The first page of DEV00001 is good, its second fails; DEV00002 answers with one book.
+  fakehttp::reply(200, deviceBooksBody("DEV00001", {docId(7)}, "next"));
+  fakehttp::reply(500, "");
+  replyBookRows({"DEV00002"}, {DOC_B});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  statsParsers::DeviceDays days;
+  ASSERT_TRUE(StatsPull::readDeviceDays(0, days));
+  EXPECT_STREQ(days.deviceId, "DEV00001");
+  EXPECT_EQ(days.count, 2u);
+  ASSERT_TRUE(StatsPull::readDeviceDays(1, days));
+  EXPECT_STREQ(days.deviceId, "DEV00002");
+  EXPECT_EQ(days.count, 1u);
+}
+
+TEST_F(StatsPullTest, DamagedDaysReadAsNotCached) {
+  writeLog();
+  fullRefreshWithDevices({"DEV00001"}, {DOC_A});
+  std::string bytes = fake::contents(StatsPull::PATH);
+  bytes[daysRecord(bytes) + StatsPull::RECORD_HEADER_SIZE + offsetof(statsParsers::DeviceDays, days)] ^= 1;
+  fake::add(StatsPull::PATH, bytes);
+  statsParsers::DeviceDays days;
+  EXPECT_FALSE(StatsPull::readDeviceDays(0, days));
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  EXPECT_TRUE(StatsPull::readDeviceBooks(0, *rows));
+}
+
+TEST_F(StatsPullTest, FetchedBookRowsLeaveTheLogAndCounterIdAlone) {
+  writeLog();
+  fullRefresh();
+  const std::string log = fake::contents(LOG);
+  const std::string upload = fake::contents(UploadState::PATH);
+  ASSERT_FALSE(upload.empty());
+  replyThroughDevices({"DEV00001"}, false);
+  replyBookRows({"DEV00001"}, {DOC_A, docId(7)});
+  replyBookActivities();
+  EXPECT_EQ(runRefresh(), State::OK);
+  EXPECT_TRUE(fakehttp::responses.empty());
+  auto rows = std::make_unique<statsParsers::DeviceBooks>();
+  ASSERT_TRUE(loadDeviceBooks("DEV00001", *rows));
+  EXPECT_STREQ(rows->books[1].title, "T");
+  EXPECT_EQ(fake::contents(LOG), log);
+  EXPECT_EQ(fake::contents(UploadState::PATH), upload);  // holds counter_id
 }
 
 TEST_F(StatsPullTest, OtherAccountReadsAsNoCache) {
@@ -834,7 +942,7 @@ TEST_F(StatsPullTest, CacheHoldsTheOtherDevicesSnapshot) {
   EXPECT_EQ(at, 0u);
 }
 
-TEST_F(StatsPullTest, ThisDeviceIsNeverFetched) {
+TEST_F(StatsPullTest, OwnDeviceIsNeverFetched) {
   writeLog();
   // The host's device id is A0A1A2A3A4A5; the server may spell it in either case.
   bool first = true;

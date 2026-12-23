@@ -63,18 +63,17 @@
 #include "readingstats/power/ClockLog.h"
 #include "readingstats/power/ClockSleep.h"
 #include "readingstats/power/SilentSync.h"
+#include "readingstats/power/SplashRun.h"
 #include "readingstats/power/WakeRoute.h"
 #include "readingstats/session/SessionEvent.h"
+#include "readingstats/sync/SleepSync.h"
 #include "readingstats/time/ChipRepair.h"
 #include "readingstats/time/ClockPolicy.h"
 #include "readingstats/time/DeviceTime.h"
 #include "readingstats/time/ManualClock.h"
 #include "readingstats/time/TimeSource.h"
-#include "sync/ReadingSessionLog.h"
-#if FREEINK_DEVICE_X4
-#include "readingstats/power/SplashRun.h"
 #include "readingstats/ui/SyncSplashActivity.h"
-#endif
+#include "sync/ReadingSessionLog.h"
 #endif
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
@@ -493,7 +492,9 @@ static uint16_t sleepDatedSessions = 0;
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
 // screen is up, so the reader's memory is free and nothing is drawn afterwards.
 static void syncBookOnSleep(const bool allowNetwork) {
+#if !CROSSMX_READING_STATS  // crossmx: reading-stats: the shared process also runs without an open book
   if (!syncEngine::sleepSyncPending()) return;
+#endif
   if (!allowNetwork) {
     LOG_INF("SLP", "Sync on sleep skipped: network not allowed");
     return;
@@ -505,15 +506,11 @@ static void syncBookOnSleep(const bool allowNetwork) {
     return;
   }
 #endif
-  if (!joinWifiForSleep(false)) return;
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // Network time (up to 10 s), then date and append the held sessions, before TLS and the loan. The plugin
-  // events of the sessions just dated are delivered now, while Wi-Fi is up and without toasts: the drain of
-  // this sleep ran before their dating.
-  const dating::Result dated = dating::dateBeforeUpload().result;
-  sleepDatedSessions = dated.published;
-  if (dated.announced > 0) pluginevents::drain(nullptr, 4, SLEEP_DRAIN_LIMITS);
-#endif
+  // The whole shared sync, also without an open book. Its loans leave the framebuffer white.
+  sleepDatedSessions = sleepSync::run(renderer, sleepJoinFailed, SLEEP_DRAIN_LIMITS).dated;
+#else
+  if (!joinWifiForSleep(false)) return;
   {
     RenderLock lock;
     GfxRenderer::FrameBufferLoan loan(renderer);
@@ -525,6 +522,7 @@ static void syncBookOnSleep(const bool allowNetwork) {
   GfxRenderer::FrameBufferLoan loan(renderer);
 #endif
   syncEngine::syncOnSleep();
+#endif
 }
 
 #if FREEINK_DEVICE_PICCO
@@ -761,9 +759,9 @@ void setup() {
   }
 
 #if CROSSMX_READING_STATS  // crossmx: reading-stats
-  // A silent start checks the battery, may correct the clock, writes the clock log and sleeps again: no settings,
-  // activity or panel.
-  if (silentStart && !clockSleep::timerWakeBoots()) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
+  // A silent start checks the battery, may run the shared sync, writes the clock log and sleeps again: no activity or
+  // panel.
+  if (silentStart && !clockSleep::timerWakeBoots(renderer)) sleepNow(/*wakeOnHeldButton=*/true, /*panelAwake=*/false);
 #endif
   const auto wakeupReason = gpio.getWakeupReason();
   // Sample the wake hold now — a click wake is released within milliseconds of
@@ -983,7 +981,7 @@ void setup() {
   const bool wakeToHome = APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
                           (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) ||
                           APP_STATE.readerActivityLoadCount > 0;
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   // The last "Syncing device" page ended in a crash or a reset: open the wake target, without the page or the crash
   // screen (crash_report.txt is written).
   const bool splashDied = splashRun::takeMarker();
@@ -1012,9 +1010,9 @@ void setup() {
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
-#if CROSSMX_READING_STATS && FREEINK_DEVICE_X4  // crossmx: reading-stats
+#if CROSSMX_READING_STATS  // crossmx: reading-stats
   } else if (!splashDied && readingstats::startSyncSplash(renderer, mappedInputManager, isSleepWake, !wakeToHome)) {
-    // The page opens the target chosen here after its sync, through a silent restart.
+    // The page opens the target chosen here after its sync.
 #endif
   } else if (wakeToHome) {
     activityManager.goHome(HomeMenuItem::NONE, cleanInitialHome);

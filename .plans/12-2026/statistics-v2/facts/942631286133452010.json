@@ -1,0 +1,6 @@
+{
+  "fact": "Splash and silent wake exist only on the X4 with the clock policy on; upload and pull need only CROSSMX_READING_STATS",
+  "id": 942631286133452010,
+  "source": "platformio.fork.ini:14-61; src/readingstats/power",
+  "topic": "sync"
+}

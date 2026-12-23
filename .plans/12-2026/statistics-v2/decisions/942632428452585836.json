@@ -1,0 +1,8 @@
+{
+  "answer": "Yes. The stats cache rebuilds from the session log; local 98% counts until a server date or manual status exists",
+  "decided_by": "recommendation",
+  "id": 942632428452585836,
+  "question": "Do past books follow the 98% rule?",
+  "topic": "finished",
+  "why": "One rule for all books"
+}
