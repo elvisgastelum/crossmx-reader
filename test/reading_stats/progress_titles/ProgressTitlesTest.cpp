@@ -169,21 +169,24 @@ TEST_F(ProgressTitlesTest, TheFinishedCountTakesEachBookOfTheAccountOnce) {
   const auto local = StatsMerge::countFinished(0);
   EXPECT_TRUE(local.known);
   EXPECT_EQ(local.total, 1u);  // nothing cached: this reader's books
+  EXPECT_FALSE(local.othersLeftOut);
 
   // Finished on both sides, only on another reader (open here), only there; the last one is open everywhere.
   pull({docId(1), docId(2), docId(3), docId(4)}, 3);
   const auto account = StatsMerge::countFinished(2026);
   EXPECT_TRUE(account.known);
   EXPECT_EQ(account.total, 3u);
+  EXPECT_FALSE(account.othersLeftOut);
   EXPECT_EQ(account.thisYear, 3u);
   EXPECT_EQ(StatsMerge::countFinished(2025).thisYear, 0u);
   EXPECT_EQ(StatsMerge::countFinished(0).thisYear, 0u);
 
-  // A list longer than the parser keeps is not merged.
+  // A list longer than the parser keeps is not merged, and the count says so.
   std::vector<std::string> books;
   for (size_t i = 0; i <= statsParsers::MAX_ACTIVITY_BOOKS; i++) books.push_back(docId(i + 1));
   pull(books, books.size());
   EXPECT_EQ(StatsMerge::countFinished(0).total, 1u);
+  EXPECT_TRUE(StatsMerge::countFinished(0).othersLeftOut);
 
   fake::reset();
   EXPECT_FALSE(StatsMerge::countFinished(0).known);

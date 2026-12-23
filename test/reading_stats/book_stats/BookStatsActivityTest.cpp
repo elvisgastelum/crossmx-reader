@@ -209,6 +209,37 @@ TEST_F(BookStatsScreenTest, ServerMetadataFillsWhatThisReaderLacks) {
   EXPECT_FALSE(has(texts, "Server Herbert"));
 }
 
+// More books than the cache keeps: the figures are this reader's, with a note when there is another reader.
+TEST_F(BookStatsScreenTest, ACutBookListShowsTheNoteOnlyWithAnotherReader) {
+  readOver(kDay + 2);
+  std::string books;
+  for (size_t i = 0; i <= statsParsers::MAX_ACTIVITY_BOOKS; i++) {
+    char doc[33];
+    snprintf(doc, sizeof(doc), "%032x", static_cast<unsigned>(i + 1));
+    books += std::string(i ? "," : "") + "{\"document\":\"" + doc + "\",\"percentage\":0.5}";
+  }
+  for (const bool other : {true, false}) {
+    fakehttp::reset();
+    fakehttp::reply(200, std::string("{\"sessions\":1,\"seconds\":600,\"devices\":[") +
+                             (other ? "{\"device_id\":\"DEV00001\"}" : "") + "]}");
+    fakehttp::reply(404, "");  // overview
+    fakehttp::reply(200, "{\"books\":[" + books + "]}");
+    for (int i = 0; i < 8; i++) fakehttp::reply(404, "");
+    {
+      SyncRequest sync;
+      StatsPull::download(sync, StatsSyncClient::Mode::REFRESH, StatsPull::State::OK, nullptr);
+    }
+    for (const bool byDocument : {false, true}) {
+      Activity::open(byDocument ? BookStatsActivity::createForDocument(renderer, input, kDoc)
+                                : BookStatsActivity::create(renderer, input, 0));
+      const auto texts = allTexts();
+      EXPECT_TRUE(has(texts, "Dune"));
+      EXPECT_EQ(other, has(texts, tr(STR_RS_CUT_READERS))) << byDocument;
+      Activity::stack.pop_back();
+    }
+  }
+}
+
 TEST_F(BookStatsScreenTest, EstimatedNoteFollowsTheTimeState) {
   readOver(kDay + 2);
   for (const auto state : {timeState::State::Estimated, timeState::State::Drifting}) {

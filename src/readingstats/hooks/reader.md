@@ -170,8 +170,8 @@ Test: `test/reading_stats/reader_menu/`.
 
 ## Kept question at book open (SV2-28)
 
-A wake to Home, a wake ended with the power button and the silent wake of the X4 keep a further position of the server in
-the pending-position file ([sync.md](sync.md#book-step-without-a-screen-sv2-16)). Every open of an EPUB looks at it
+The sync at sleep, a wake to Home, a wake ended with the power button and the silent wake of the X4 keep a
+further position of the server in the pending-position file ([sync.md](sync.md#book-step-without-a-screen-sv2-16)). Every open of an EPUB looks at it
 first: `loadBook()` calls `readingstats::KeptQuestion::atOpen()` (`src/readingstats/ui/KeptQuestion.{h,cpp}`), which runs
 `wakeSync::applyKept()`. No Wi-Fi is used. Without the file this costs two file checks; the record of another book is
 left alone.

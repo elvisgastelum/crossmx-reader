@@ -12,11 +12,13 @@
 // Strings come from I18n and DateFormat in the current language.
 namespace readingstats {
 
-// Books finished on any reader. Not known when the book cache cannot be read.
+// Books finished on any reader. Not known when the book cache cannot be read. othersLeftOut: this reader's books only,
+// although the account has another reader; the screen says so.
 struct FinishedTotals {
   bool known = false;
   uint32_t total = 0;
   uint32_t thisYear = 0;
+  bool othersLeftOut = false;
 };
 
 namespace finished {

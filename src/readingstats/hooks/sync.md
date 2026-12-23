@@ -9,6 +9,8 @@ The shared sync process and the places that start a sync.
 | src/sync/SyncEngine.cpp | 113 | Stores a server record whose page was taken over, or is already the local one, as handled (APC-15) and ends the question kept under its id. |
 | src/sync/SyncEngine.cpp | 83 | Notes when the server gave no answer for the other match method, so the fetch of a wake with no screen does not drop the record it kept from there (SV2-16). |
 | src/sync/SyncEngine.h | 34 | Declares the field for it (SV2-16). |
+| src/sync/SyncOnSleep.cpp | 13 | Includes `wakeSync::keepForOpen` (SV2-33). |
+| src/sync/SyncOnSleep.cpp | 125 | Keeps a further server position for the next open of the book, and reports a failure when it cannot be saved (SV2-33). |
 | src/sync/WakeDecision.h | 3 | Declares `wakeSync::decide`, what the book sync does with the server's record (APC-15). |
 | src/sync/WakeSync.h | 3 | Declares `wakeSync::run`, the book sync of the "Syncing device" page at wake (APC-14), and `wakeSync::bookStep`, the same sync as the book step of the shared process; also `wakeSync::fetchStep` and `wakeSync::applyKept`, for a wake with no screen (SV2-16). |
 | src/sync/WakeSync.cpp | 1 | Implements `wakeSync::run` and `wakeSync::bookStep`: progress first, then `syncEngine::syncExtensions`, under one `SyncDeadline` when the run has a limit (APC-14). Also implements `wakeSync::fetchStep`, whose request a stop cuts (`StepLimit`), and `wakeSync::applyKept` (SV2-16). |
@@ -130,8 +132,10 @@ Rules:
 - No run, and no join, when Automatic Sync is off, the battery is below 20%, or a join of this sleep already failed.
   `main.cpp` also skips it while Bluetooth did not stop, and on a Picco on USB power.
 - The book step is still `syncEngine::prepareSleepSync` and `syncOnSleep`: extensions first, then the position, which
-  never moves the server back and never moves the page here. New is the time limit: 5 s for one request, and no request
-  after the 30 s of the run.
+  never moves the server back and never moves the page here. A further position of the server is kept for the next open
+  of the book (`wakeSync::keepForOpen`, [below](#book-step-without-a-screen-sv2-16)), so a wake that is too early for the
+  "Syncing device" page still moves or asks. When it cannot be saved the step fails, and the 3 hours do not restart.
+  New is the time limit: 5 s for one request, and no request after the 30 s of the run.
 - The plugin events of the sessions just dated go out after the last step, while Wi-Fi is up, with at most the time left
   of the run. So a plugin host that does not answer cannot cut the sync; without time left the events stay queued.
 - Unfinished steps are in the report and in the log line `[SLP] Sync on sleep: clock=.. up=.. book=.. down=.. next=..`.
@@ -261,6 +265,9 @@ heap, so the step borrows no framebuffer, also on a C3.
 - The step does not know whether the record is further than our page. A record behind it can be kept; the second part
   removes it.
 
+**At sleep.** `wakeSync::keepForOpen` keeps the further record of the sync at sleep by the same rules. That sync asks only
+under the configured match method, so a kept record of the other method stays when it is further.
+
 **Apply.** `wakeSync::applyKept` decides later, at a user wake or when the book opens, without Wi-Fi, with the rules of the next section. It
 has two callers: `splashSync::run()`, for a wake into the book when the book step did not end as done, and the reader at
 every book open ([reader.md](reader.md#kept-question-at-book-open-sv2-28)). Smart
@@ -318,9 +325,9 @@ record this device handled: server timestamp and position. These paths write it:
 A record found under the other match method is kept under its own document id, so an upload under the configured id
 does not hide it.
 
-A further record that Sync On Sleep, or a manual sync left with Back, only saw is not stored, so the next page still
-moves or asks. A move saves the page first and the record second: a power cut between them leaves both sides equal.
-The file is kept on every board and does not depend on "Keep clock during sleep".
+A further record that Sync On Sleep kept, or that a manual sync left with Back only saw, is not stored as handled, so the
+next open of the book, or the next "Syncing device" page, still moves or asks. A move saves the page first and the
+record second: a power cut between them leaves both sides equal. The file is kept on every board and does not depend on "Keep clock during sleep".
 
 **New and existing setups.** A new install has no `koreader.json`: it starts with Smart Sync, and the first save keeps it.
 An existing file with no `syncBehavior`, or with an invalid one, loads as Ask Every Time, so no existing account starts

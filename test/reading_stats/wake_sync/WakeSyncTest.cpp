@@ -2237,6 +2237,60 @@ TEST_F(WakeSyncTest, AFetchIsSkippedWithoutAnAccountOrAnEpubAndIsUnfinishedAfter
   EXPECT_EQ(fetchSilently().report[StepId::BOOK].status, Status::UNFINISHED);
 }
 
+// ---- The sync at sleep keeps a further position for the next open of the book ----
+
+namespace {
+bool syncAtSleep() {
+  syncEngine::noteSleepBook(BOOK, CrossPointPosition{3, 7, 20});
+  return syncEngine::prepareSleepSync() && syncEngine::syncOnSleep();
+}
+}  // namespace
+
+TEST_F(WakeSyncTest, AFurtherPositionFoundAtSleepMovesOrAsksWhenTheBookOpensNext) {
+  for (const bool smart : {true, false}) {
+    SCOPED_TRACE(smart ? "smart" : "ask every time");
+    SetUp();
+    setSmart(smart);
+    serverFurther();
+
+    EXPECT_TRUE(syncAtSleep());
+
+    EXPECT_EQ(progressBin(), OLD_PAGE) << "the page never moves during sleep";
+    EXPECT_EQ(handled(serverRecord()), seenRecords::Match::NONE);
+    ASSERT_TRUE(keptRecord().has_value());
+    EXPECT_EQ(keptRecord()->percentage, 0.75f);
+
+    const Applied applied = applyOffline();
+    EXPECT_TRUE(applied.ok);
+    EXPECT_EQ(applied.continuation.kind, smart ? Kind::MOVED : Kind::ASK);
+    EXPECT_EQ(progressBin() == OLD_PAGE, !smart);
+  }
+}
+
+TEST_F(WakeSyncTest, AtSleepAHandledRecordIsNotKeptAndAnUnsavedOneIsAFailure) {
+  serverFurther();
+  ASSERT_TRUE(seenRecords::remember(documentId, serverRecord()));
+  EXPECT_TRUE(syncAtSleep());
+  EXPECT_FALSE(hasPendingFile());
+
+  SetUp();
+  serverFurther();
+  fake::failWrite = 0;
+  EXPECT_FALSE(syncAtSleep());
+  fake::failWrite = -1;
+  EXPECT_FALSE(hasPendingFile());
+}
+
+// The sync at sleep asks only under the configured match method.
+TEST_F(WakeSyncTest, AtSleepAFurtherKeptRecordOfTheOtherMatchMethodStays) {
+  const std::string other(32, 'e');
+  serverFurther();
+  ASSERT_TRUE(pendingPosition::keepRemote(documentId, {.document = other, .progress = "far", .percentage = 0.9f}));
+  EXPECT_TRUE(syncAtSleep());
+  ASSERT_TRUE(keptRecord().has_value());
+  EXPECT_EQ(keptRecord()->document, other);
+}
+
 TEST_F(WakeSyncTest, AFetchUnderSmartSyncKeepsTheFurtherOfBothRecordsUnderTheConfiguredId) {
   binaryId = "ffffffffffffffffffffffffffffffff";
   const std::string configured = syncEngine::documentId(BOOK);

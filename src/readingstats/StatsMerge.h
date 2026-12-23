@@ -28,7 +28,7 @@
 // least this device's figure and at most the account's; the rows' days (DEVICE_DAYS) are not read here.
 //
 // A screen merges only when everything it needs is cached; otherwise it shows the local data
-// unchanged. It needs the whole activity (the parser keeps
+// unchanged, with a note when othersLeftOut(). It needs the whole activity (the parser keeps
 // MAX_ACTIVITY_BOOKS (32) books, so an account with more books on the server shows local
 // data only on these two screens), the summary with a whole device list (StatsSource::wholeDeviceList)
 // and every counted device's rows uncut: a cut list would leave out books or time.
@@ -109,6 +109,12 @@ bool loadServerBook(const char* document, ServerBook& out, bool& found,
 // Heap: the 6.5 KB Summary and DeviceBooks block, freed.
 bool loadReaderRows(const char* document, ServerBook& out, bool& cut);
 
+// After a failed loadServerBooks or loadServerBook: true when the cache knows another reader, whose reading the local
+// figures miss. The screen then shows STR_RS_CUT_READERS. False before the first sync and with no other
+// reader; the shared session id does not count as one, because old sessions of this reader can be under it. Heap:
+// the 0.75 KB Summary, freed; true when that does not fit.
+bool othersLeftOut();
+
 // Finished Books' first pass: marks the server entry of a local book as matched and returns
 // whether the merged book is finished (the same rule as mergeBook).
 bool claimLocal(ServerBooks& server, const StatsCache::Book& local);
@@ -149,7 +155,7 @@ bool forEachFinished(ServerBooks* server, FinishedVisitor visit, void* context);
 // hub and the Statistics sleep page, and the length of the Finished Books list. year: calendar year of
 // today for thisYear, 0 when unknown. known is false when the book cache cannot be read. Heap:
 // ServerBooks (about 6.5 KB) and what loadServerBooks needs, freed on return; without it the count is
-// this device's alone.
+// this device's alone, and othersLeftOut tells whether that misses another reader.
 readingstats::FinishedTotals countFinished(int year);
 
 // makeListRow for a merged book; without known time the detail leaves the time out.

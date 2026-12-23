@@ -238,6 +238,18 @@ TEST_F(HubViewTest, EstimatedDatesAndSyncProblemsHaveANote) {
   }
 }
 
+TEST_F(HubViewTest, ACountWithoutTheOtherReadersHasANote) {
+  EXPECT_EQ(nullptr, figures().readersNote);
+  data.finished.othersLeftOut = true;
+  EXPECT_STREQ(tr(STR_RS_CUT_READERS), figures().readersNote);
+  data.now.state = timeState::State::Estimated;
+  EXPECT_NE(nullptr, figures().dateNote);
+  data.sync = StatsPull::State::FAILED;
+  EXPECT_EQ(nullptr, figures().dateNote) << "the sync note asks for a sync already";
+  EXPECT_NE(nullptr, figures().syncNote);
+  EXPECT_NE(nullptr, figures().readersNote);
+}
+
 TEST_F(HubViewTest, SyncedTimeIsLocalAndEmptyBeforeTheFirstSync) {
   EXPECT_STREQ("", figures().syncedTime);
   const struct {
@@ -301,7 +313,7 @@ TEST_F(HubViewTest, TheMapHas84DaysAndNothingOverlapsOnAnyScreen) {
   });
 }
 
-// The most text at once: both notes, wrapped subtitles and long durations.
+// The most text at once: two notes, wrapped subtitles and long durations.
 TEST_F(HubViewTest, TheLongestTextsStillFit) {
   data.now.state = timeState::State::Estimated;
   data.yesterdayTitle = "One Hundred Years of Solitude and Other Stories by the Same Hand";
@@ -313,14 +325,17 @@ TEST_F(HubViewTest, TheLongestTextsStillFit) {
                           StatsPull::State::UNSUPPORTED, StatsPull::State::FAILED}) {
     for (const uint32_t finished : {0u, 128u}) {
       data.sync = sync;
-      data.finished = {true, finished, finished};
       onEveryScreen([&](const Screen& screen, const HubSpace& space, const std::string& where) {
-        const HubFigures f = figures();
-        const GfxRenderer renderer(screen.width, screen.height);
-        const HubLayout layout = layoutHub(renderer, space, &f);
-        drawHub(renderer, layout, &f, nullptr);
-        expectCleanLayout(renderer, space, layout, where);
-        EXPECT_FALSE(gridCells(renderer).empty()) << where;
+        for (const bool leftOut : {false, true}) {
+          data.finished = {.known = true, .total = finished, .thisYear = finished, .othersLeftOut = leftOut};
+          const HubFigures f = figures();
+          const GfxRenderer renderer(screen.width, screen.height);
+          const HubLayout layout = layoutHub(renderer, space, &f);
+          drawHub(renderer, layout, &f, nullptr);
+          expectCleanLayout(renderer, space, layout, where);
+          EXPECT_EQ(leftOut, f.readersNote != nullptr);
+          EXPECT_FALSE(gridCells(renderer).empty()) << where;
+        }
       });
     }
   }

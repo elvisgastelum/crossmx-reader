@@ -76,7 +76,7 @@ All files are under `/.crosspoint/` on the SD card.
 | `sync_splash.run` | `MARKER_VERSION` (`power/SplashRun.cpp`) | 1 | Marks a "Syncing device" page that has not ended. It exists only while the page runs; only its presence counts. If one is left, the next wake opens without the page and removes it. |
 | `sync_age.bin` | `syncAge::VERSION` (`power/SyncAge.h`) | 1 | 16 bytes: when the last complete sync or wake page was, in the time of the clock that runs through sleep ([hooks/sleep.md](hooks/sleep.md#syncing-device-page-at-wake-apc-13)). If deleted or another version: the age is unknown, so the 3-hour check passes at the next wake. |
 | `sync_seen_v1.bin` | `seenRecords::VERSION` (`sync/SeenRecords.h`) | 1 | Per book, the last server progress record this device handled ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)). If deleted or another version: started over; the next book sync then moves or asks once more per book when the server is further. At most 256 books, the oldest goes first. |
-| `pending_position.bin` | `pendingPosition::VERSION` (`sync/PendingPosition.h`) | 1 | One book: a fetched remote position not yet applied or asked about, and the position before a move, written by the book sync ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)) and by the fetch of a wake with no screen ([hooks/sync.md](hooks/sync.md#book-step-without-a-screen-sv2-16)); the reader menu offers the position before the move as "Go back to 38%" ([hooks/reader.md](hooks/reader.md#go-back-sv2-9)). A damaged file or another version is removed. Then, or if it is deleted, the question is not asked until the next sync and Go back is not offered. |
+| `pending_position.bin` | `pendingPosition::VERSION` (`sync/PendingPosition.h`) | 1 | One book: a fetched remote position not yet applied or asked about, and the position before a move, written by the book sync ([hooks/sync.md](hooks/sync.md#continue-from-another-device-apc-15)) by the sync at sleep, and by the fetch of a wake with no screen ([hooks/sync.md](hooks/sync.md#book-step-without-a-screen-sv2-16)); the reader menu offers the position before the move as "Go back to 38%" ([hooks/reader.md](hooks/reader.md#go-back-sv2-9)). A damaged file or another version is removed. Then, or if it is deleted, the question is not asked until the next sync and Go back is not offered. |
 | clock log, two files; see [power/drift-log.md](power/drift-log.md) | `driftLog::FORMAT` (`power/DriftLog.h`) | 1 | Only the history of clock drift and battery use is lost. Lines with another version are skipped. |
 
 `reading_stats_server.bin`, `reading_stats_upload.bin`, `reading_held_v1.bin`, `reading_steps.bin`, `sync_seen_v1.bin` and `pending_position.bin` also have a `.bak`
@@ -250,8 +250,13 @@ are in [hooks/i18n.md](hooks/i18n.md), and the rule is in
   until the next Sync.
 - **Finished books on the sleep page.** The Statistics sleep page counts the
   same books as the hub (`StatsMerge::countFinished`). With more than 32 books
-  on the server, a cut list of devices or too little memory, both count this
-  reader's books only.
+  on the server, a cut list of devices or books, or too little memory, both
+  count this reader's books only, and Finished Books and Book Stats show only its
+  figures. When the account has another reader, each screen then says "Some
+  reading on other readers is not shown" (`StatsMerge::othersLeftOut`). The
+  shared id of readers without their own id does not count as another reader.
+  A reader whose rows were never fetched is left out without this note, except
+  in the Timeline.
 - **"Untitled book".** A finished book shows this only when no title exists in the
   stats rows (this reader's or another reader's) or within the page cap of the
   progress lookup: 4 pages of 16 books, the ones read last. A lookup that was cut
@@ -309,7 +314,7 @@ and no plugin that connects at sleep (its events can join Wi-Fi whatever Automat
 | Manual sync from the book | Sync Progress syncs. Back cancels: the book opens (step 11). | [ ] | [ ] |
 | Smart Sync move | The wake page says "Moved from 38% to 44%". The reader menu offers "Go back to 38%" as its first row; it opens the old page. The row goes after 2 forward turns or when the book is closed, and stays over a sleep (clock step 22). | [ ] | [ ] |
 | Ask Every Time on the splash | "You read further" comes last, after the sync. Answer Continue, Stay and Back, with buttons and, on the X4 Pro, by touch (clock steps 23 to 25). | [ ] | [ ] |
-| Ask Every Time kept | Wake to Home, or press power late in the sync: no question then. It shows when the book opens, also without Wi-Fi, and once only (clock step 20). | [ ] | [ ] |
+| Ask Every Time kept | Wake to Home, press power late in the sync, or let the sync at sleep find the position: no question then. It shows when the book opens, also without Wi-Fi, and once only (clock step 20). | [ ] | [ ] |
 | Stock KOSync server | Set Server Type to KoSync. Sleep, wake page and Sync Progress sync the position. No statistics are sent. The "Reading statistics" line of the wake page can show at first, then goes. The hub says "This sync server does not support stats…" and its icon starts no sync. No other error shows. | [ ] | [ ] |
 | No account | The hub shows local figures and its icon opens the sync settings. The X4 still gets the time at sleep and in a silent wake. The X4 Pro, once its clock is set, uses no Wi-Fi at sleep and shows no wake page. | [ ] | [ ] |
 | Automatic Sync off | No Wi-Fi at sleep (`Automatic Sync is off` in the log), no page at wake and, on the X4, no join on the timer. The manual sync still works. | [ ] | [ ] |
@@ -357,7 +362,10 @@ Nobody has measured these on a device. Write the numbers down; the X4 (ESP32-C3)
    ("Yesterday: <book>"), Finished Books ("N this year") and Reading Rhythm (the
    reader type). The figures are this reader's plus the other readers' from the last
    sync, and no text names a reader or a scope. Confirm on a row opens its
-   screen (Timeline: step 18). With an estimated date: the note "Estimated until Wi-Fi sync".
+   screen (Timeline: step 18). With an estimated date: the note "Estimated until Wi-Fi sync",
+   but not while a sync note and the note about other readers both show. With more than 32 books on the server and a
+   second reader: "Some reading on other readers is not shown", also in Finished Books, in Book Stats and on the
+   Statistics sleep page.
    Never synced time: "--" in the boxes and the never-synced note in place of the map;
    the all-time line stays. No sessions: "No reading sessions yet…". Without a sync account: the
    local figures and no sync note; after a rejected sign-in or with a KOSync server: that
@@ -669,7 +677,10 @@ Book sync on that page, with a sync account and, unless the line says otherwise,
     yours. Opening the book again asks nothing, and opening another book never asks. Repeat in landscape, and sleep on
     the question: the next wake opens the book on your page. Repeat with a power press late in the sync, and on an X4
     with a position that a silent sync fetched: the question shows when the book opens. With Smart Sync the book opens
-    on the further page, with no question. With a long chapter, note how long the old screen stays before the box. Failure signs: a Wi-Fi join, the box a second time, Home
+    on the further page, with no question. With a long chapter, note how long the old screen stays before the box.
+    Then the sync at sleep: read further on another device and sync it there, sleep in the book here with the network in
+    range, and wake within 3 hours. Expected: no "Catching up" page; with Smart Sync the book opens on the further page,
+    with Ask Every Time it asks first. Failure signs: a Wi-Fi join, the box a second time, Home
     after that sleep. In another run wake into a book that is not an EPUB. Expected: the clock and the statistics only.
 21. **Book sync on a slow network.** On a slow or throttled network, make a sync due
     and wake. Expected: the page ends after about 20 s, the book opens on the same page, nothing is lost or half

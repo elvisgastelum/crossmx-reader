@@ -39,10 +39,11 @@ struct HubFigures {
   Box boxes[kBoxes];
   uint8_t calendar[StatsMath::CALENDAR_DAYS];
   uint32_t calendarSeconds[StatsMath::CALENDAR_DAYS];
-  int32_t today;         // NO_DAY without day figures
-  const char* message;   // shown in place of the heat map; nullptr when there is a map
-  const char* dateNote;  // the date is an estimate; nullptr when it is not
-  const char* syncNote;  // the last sync needs attention; nullptr when it does not
+  int32_t today;            // NO_DAY without day figures
+  const char* message;      // shown in place of the heat map; nullptr when there is a map
+  const char* dateNote;     // the date is an estimate; nullptr when it is not, or with both notes below
+  const char* syncNote;     // the last sync needs attention; nullptr when it does not
+  const char* readersNote;  // the book count misses the other readers; nullptr when it does not
   char allTime[96];
   char timeline[statsParsers::BOOK_TITLE_SIZE + 32];  // row subtitles; empty when there is nothing to say
   char finished[96];

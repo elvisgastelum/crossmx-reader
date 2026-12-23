@@ -41,6 +41,22 @@ TEST_F(SleepFullDrawTest, TheFinishedBoxCountsTheBooksOfEveryReader) {
   }
 }
 
+TEST_F(SleepFullDrawTest, ACountWithoutTheOtherReadersHasANoteBelowTheDateNote) {
+  for (const auto [width, height] : kScreens) {
+    for (const Language language : kLanguages) {
+      I18N.setLanguage(language);
+      for (const bool leftOut : {false, true}) {
+        finished = {.known = true, .total = 1, .othersLeftOut = leftOut};
+        GfxRenderer renderer(width, height);
+        ASSERT_TRUE(draw(renderer));
+        EXPECT_TRUE(drew(renderer, tr(STR_RS_ESTIMATED_NOTE)));
+        EXPECT_EQ(leftOut, drew(renderer, tr(STR_RS_CUT_READERS)));
+        expectNoClippedLine(renderer);
+      }
+    }
+  }
+}
+
 TEST_F(SleepFullDrawTest, NoLineIsClippedOnEitherScreenShape) {
   for (const auto [width, height] : kScreens) {
     for (const Language language : kLanguages) {

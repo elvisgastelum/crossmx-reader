@@ -89,10 +89,11 @@ bool sleepSyncPending();
 bool prepareSleepSync();
 
 // Syncs the recorded book without asking anything: extensions first, then the
-// local position is uploaded unless the server is further ahead, which is left
-// for a manual sync. The caller has WiFi up; C3 callers also hold a
-// FrameBufferLoan with rendering locked, as for pull(). False: it stopped before
-// the progress, or a progress request failed. A server that is further ahead is true.
+// local position is uploaded unless the server is further ahead. That record is kept
+// for the next open of the book; without reading statistics it is left for a manual
+// sync. The caller has WiFi up; C3 callers also hold a FrameBufferLoan with rendering
+// locked, as for pull(). False: it stopped before the progress, a progress request
+// failed, or the further record could not be kept.
 bool syncOnSleep();
 
 }  // namespace syncEngine

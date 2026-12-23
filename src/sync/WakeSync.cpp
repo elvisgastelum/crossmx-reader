@@ -447,6 +447,12 @@ syncProcess::Step fetchStep(FetchStep& step) {
   return {runFetchStep, &step, syncProcess::NEED_WIFI | syncProcess::NEED_BOOK};
 }
 
+bool keepForOpen(syncEngine::Pull& pull) {
+  pull.alternateFailed = true;  // not asked for: a record kept from there may still be the further one
+  bool kept = false;
+  return keepFetched(pull, kept);
+}
+
 bool applyKept(GfxRenderer& renderer, const std::string& bookPath, const bool canAsk, Continuation& continuation) {
   continuation = Continuation{};
   // Most books open without the file, and the document id can cost reads across the whole book.

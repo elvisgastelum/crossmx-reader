@@ -50,7 +50,7 @@ constexpr int kHeatGap = 28;  // around the heat map block
 constexpr int kHeatMaxCell = 22;
 constexpr int kHeatCellGap = 4;
 constexpr int kHeatLabelGap = 6;  // between its label and the grid
-constexpr int kNoteGap = 10;      // above the date note
+constexpr int kNoteGap = 10;      // above a note
 
 bool isWide(const GfxRenderer& renderer) { return renderer.getScreenWidth() > renderer.getScreenHeight(); }
 
@@ -119,7 +119,7 @@ void drawHeat(const GfxRenderer& renderer, const StatsSource::View& view, const 
                 view.days.calendar, view.calendarSeconds, todayCell);
 }
 
-// The page from the top through the date note; returns the y below it.
+// The page from the top through the notes; returns the y below it.
 int drawFigures(const GfxRenderer& renderer, const FullPage& page, const int margin) {
   const int width = renderer.getScreenWidth();
   const bool wide = isWide(renderer);
@@ -137,8 +137,9 @@ int drawFigures(const GfxRenderer& renderer, const FullPage& page, const int mar
   const int boxHeight = 2 * kBoxPadding + line12 + 4 + kBoxLabelLines * renderer.getLineHeight(SMALL_FONT_ID);
   drawBoxes(renderer, page, margin, y, boxHeight);
   y += boxHeight;
-  if (page.note != nullptr) {
-    const std::string note = renderer.truncatedText(SMALL_FONT_ID, page.note, width - 2 * margin);
+  for (const char* text : {page.note, page.readersNote}) {
+    if (text == nullptr) continue;
+    const std::string note = renderer.truncatedText(SMALL_FONT_ID, text, width - 2 * margin);
     renderer.drawCenteredText(SMALL_FONT_ID, y + kNoteGap, note.c_str());
     y += kNoteGap + renderer.getLineHeight(SMALL_FONT_ID);
   }
@@ -163,6 +164,7 @@ struct Work {
   StatsCache::Summary summary;
   StatsSource::View view;
   FullPage page;
+  bool othersLeftOut = false;  // the finished books are this reader's alone, and there is another reader
 };
 
 // Updates the cache and loads the summary into new work memory; nullptr, logged, when that fails.
@@ -188,6 +190,7 @@ std::unique_ptr<Work> openWork() {
   }
   // The books of every reader, as the hub counts them; otherwise this reader's own count stays.
   if (finished.known) work->summary.booksFinished = finished.total;
+  work->othersLeftOut = finished.othersLeftOut;
   return work;
 }
 
@@ -221,6 +224,7 @@ bool drawSleepStyleFull(GfxRenderer& renderer, const std::function<void()>& clea
   const int32_t today = fillWork(*work, [&](Work& w, const localStats::Today& now, const int32_t day) {
     SleepStats::fillFullPage(w.summary, datesKnown(now.state), day, title.c_str(), progress, w.page,
                              dateNote(now.state));
+    if (w.othersLeftOut) w.page.readersNote = tr(STR_RS_CUT_READERS);
   });
 
   cleanScreen();
