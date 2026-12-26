@@ -67,6 +67,9 @@ class CrossPointWebServer {
   // Check if server is running
   bool isRunning() const { return running; }
 
+  uint16_t getHttpPort() const { return port; }
+  uint16_t getWsPort() const { return wsPort; }
+
   WsUploadStatus getWsUploadStatus() const;
 
   // An HTTP upload holds handleClient() until its body is read, so this is polled on each chunk.
