@@ -544,6 +544,25 @@ crosspoint (on <hostname>);81
 
 The final field is the WebSocket upload port.
 
+## mDNS Service
+
+While File Transfer is running, the reader advertises one DNS-SD service so
+apps can browse for it:
+
+| Field | Value |
+|-------|-------|
+| Service type | `_crosspoint._tcp` |
+| Instance name | the mDNS hostname, `crosspoint` |
+| Port | `80` (HTTP server) |
+| TXT record | `ws=81` (WebSocket upload port) |
+
+The service is advertised once the web server is running, in both Station and
+Access Point mode, and is withdrawn when File Transfer closes. Calibre Wireless
+mode does not advertise it.
+
+If mDNS cannot start, the service is not advertised. UDP discovery on port
+`8134` still works.
+
 ## Network Modes
 
 ### Station Mode (STA)

@@ -52,6 +52,17 @@ void restartMdns(const char* hostname, const char* tag) {
   }
 }
 
+// Lets apps browse for the reader. MDNS.end() in onExit() withdraws it.
+void advertiseFileTransferService(const CrossPointWebServer& server) {
+  if (!MDNS.addService("crosspoint", "tcp", server.getHttpPort())) {
+    LOG_DBG("WEBACT", "WARNING: mDNS service not advertised");
+    return;
+  }
+  char wsPort[6];
+  snprintf(wsPort, sizeof(wsPort), "%u", static_cast<unsigned>(server.getWsPort()));
+  MDNS.addServiceTxt("crosspoint", "tcp", "ws", static_cast<const char*>(wsPort));
+}
+
 // 0..4 bars from RSSI (dBm), with 3 dBm hysteresis on currentBars to suppress flicker.
 int barsForRssi(int rssi, int currentBars) {
   static constexpr int RISE_DBM[] = {-85, -75, -65, -55};
@@ -325,6 +336,7 @@ void CrossPointWebServerActivity::startWebServer() {
   if (webServer->isRunning()) {
     state = WebServerActivityState::SERVER_RUNNING;
     LOG_DBG("WEBACT", "Web server started successfully");
+    advertiseFileTransferService(*webServer);
     lastWifiBars = isApMode ? 0 : barsForRssi(WiFi.RSSI(), 0);
 
     // The device is online: deliver queued plugin events through their
