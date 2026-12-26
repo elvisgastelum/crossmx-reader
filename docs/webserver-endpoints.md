@@ -227,6 +227,37 @@ Form parameters:
 deleted. Hidden items (names that start with `.`) can be deleted. Non-empty
 folders are rejected. EPUB cache data for deleted files is cleared.
 
+### Transfer progress and status polling
+
+The HTTP server serves one request at a time. It reads a whole `POST /upload`
+body, or sends a whole `GET /download` file, before it handles anything else.
+While an HTTP transfer runs, `GET /api/status`, every other HTTP request, the
+WebSocket server and UDP discovery get no answer. A client that polls
+`/api/status` sees a healthy reader as gone.
+
+The transfer itself is the live signal:
+
+- **Upload:** the reader reads the body only as fast as it writes it to the
+  card, and TCP flow control holds the client back to that pace. Count the body
+  bytes the socket accepts as progress. This count runs ahead of the reader by
+  the data still in the client's socket send buffer and in the network, so it
+  can sit near 100 % for a short
+  time before the reply. The reply (`200`, or `400` with a text reason) comes
+  after the file is on the card and ends the transfer.
+- **Download:** the response has a `Content-Length` header. Count the bytes
+  received against it.
+- **Stall:** the reader drops an upload that sends no data for 5 seconds,
+  deletes the partial file and sends no reply. Treat a transfer that moves no
+  bytes for longer than that as lost, and then poll `/api/status` again.
+
+Pause `/api/status` polling while a transfer runs, and send other requests
+after it ends. Send one transfer at a time.
+
+The [WebSocket upload](#websocket-upload) instead sends
+`PROGRESS:<received>:<total>` after each 64 KB the reader has written, and
+`GET /api/status` still answers between its frames. It never replaces an
+existing file.
+
 ## Settings API
 
 ### `GET /api/settings`
