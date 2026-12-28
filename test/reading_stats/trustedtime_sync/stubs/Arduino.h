@@ -2,6 +2,7 @@
 #pragma once
 #include <sys/time.h>
 
+#include <cstdint>  // fixed-width types, as the real Arduino.h provides
 #include <cstdlib>
 #include <ctime>
 

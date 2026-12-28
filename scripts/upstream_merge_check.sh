@@ -169,7 +169,7 @@ quiet() {
   if [ "$rc" -ne 0 ]; then
     echo "upstream_merge_check: '$*' failed with exit code $rc (full output: $log)" >&2
     echo "-- errors:" >&2
-    grep -E -B2 -A12 '(^FAILED:|[Ee]rror[: ]|undefined reference)' "$log" | head -n 300 >&2 || true
+    grep -E -A12 '(^FAILED:|: (fatal )?error:|^CMake Error|undefined reference|ld returned)' "$log" | head -n 300 >&2 || true
     echo "-- last 20 lines:" >&2
     tail -n 20 "$log" >&2
   fi
