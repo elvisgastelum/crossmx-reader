@@ -13,6 +13,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <initializer_list>
 #include <memory>
 
 #include "Firmware.h"
@@ -83,6 +84,14 @@ string esc(const string& text) {
 string join(const std::vector<string>& parts, const char* separator) {
   string out;
   for (const string& part : parts) out += (out.empty() ? "" : separator) + part;
+  return out;
+}
+
+// The parts with one space between them, evaluated left to right. A braced list fixes that order; the operands
+// of + and the arguments of a call do not, and many parts change the state the next part prints.
+string spaced(std::initializer_list<string> parts) {
+  string out;
+  for (const string& part : parts) out += (&part == parts.begin() ? "" : " ") + part;
   return out;
 }
 
@@ -365,7 +374,7 @@ void sleepScenarios() {
               slept = true;
             }
             add(fmt("sleep.%s.held%d.usb%d.mv%u.panel%d", board.name, held, usb, millivolts, panelAwake),
-                fmt("slept=%d ops=", slept) + ops() + " " + facts());
+                fmt("slept=%d ops=", slept) + spaced({ops(), facts()}));
           }
         }
       }
@@ -389,7 +398,7 @@ void wakeScenarios() {
     for (const Cause& cause : causes) {
       for (const bool usb : {false, true}) {
         const string slept = start(board, cause.reset, cause.cause, usb);
-        const string started = ops() + " " + facts();
+        const string started = spaced({ops(), facts()});
         fake_hw::ops.clear();
         const HalGPIO::WakeupReason reason = gpio.getWakeupReason();
         add(fmt("wake.%s.%s.usb%d", board.name, cause.name, usb),
@@ -503,16 +512,16 @@ void manualScenarios() {
     const string c = CHIP_NAMES[static_cast<int>(chip)];
     arrange(Sit::Floor, chip, AT);
     const manualClock::Set answer = manualClock::set(MANUAL_UTC);
-    add("manual.set.before_sync." + c, string(name(answer)) + " " + manualState() + " " + storage());
+    add("manual.set.before_sync." + c, spaced({name(answer), manualState(), storage()}));
 
     for (const Sit sit : {Sit::Synced, Sit::Synced30h}) {
       arrange(sit, chip, AT);
       add(fmt("manual.set.after_%s.%s", SIT_NAMES[static_cast<int>(sit)], c.c_str()),
-          string(name(manualClock::set(AT + 100))) + " " + manualState());
+          spaced({name(manualClock::set(AT + 100)), manualState()}));
     }
     for (const int64_t utc : {0LL, -1LL, 946684800LL, 1735689599LL, 1735689600LL, 4102444799LL, 4102444800LL}) {
       arrange(Sit::Floor, chip, AT);
-      add(fmt("manual.set.utc%lld.%s", num(utc), c.c_str()), string(name(manualClock::set(utc))) + " " + manualState());
+      add(fmt("manual.set.utc%lld.%s", num(utc), c.c_str()), spaced({name(manualClock::set(utc)), manualState()}));
     }
 
     // A step after the setting checks it.
@@ -645,19 +654,18 @@ void sessionScenarios() {
     for (const Chip chip : CHIPS) {
       const string base = fmt("sessions.%s.%s", SIT_NAMES[static_cast<int>(sit)], CHIP_NAMES[static_cast<int>(chip)]);
       arrange(sit, chip, AT);
-      add(base + ".stamp", stampText() + " " + batchTime());
+      add(base + ".stamp", spaced({stampText(), batchTime()}));
       const ReaderSession session = readFor(fake::rawTime + 60);
-      add(base + ".flush", flush(session) + " " + storage());
+      add(base + ".flush", spaced({flush(session), storage()}));
       add(base + ".stats", statsText());
-      add(base + ".dating",
-          resultText(dating::dateAndPublish()) + " " + batchTime() + " " + statsText() + " " + storage());
+      add(base + ".dating", spaced({resultText(dating::dateAndPublish()), batchTime(), statsText(), storage()}));
     }
   }
 }
 
 // One story each; every one ends with what was dated, the stats and the storage.
 void story(const string& name_, const dating::Result& result) {
-  add("sessions." + name_, resultText(result) + " " + statsText() + " " + batchTime() + " " + storage());
+  add("sessions." + name_, spaced({resultText(result), statsText(), batchTime(), storage()}));
 }
 
 void stepNow() { step(fake::rawTime + 5, fake::rawTime + 5 + DELTA); }
@@ -679,7 +687,7 @@ void sessionStories() {
     flushes.push_back(flush(readFor(fake::rawTime + 100)));
     flushes.push_back(flush(readFor(fake::rawTime + 100, 40)));
   }
-  add("sessions.three_power_ons.flush", join(flushes, ",") + " " + statsText());
+  add("sessions.three_power_ons.flush", spaced({join(flushes, ","), statsText()}));
   tick(fake::rawTime + 100);
   step(fake::rawTime, fake::rawTime + DELTA);
   story("three_power_ons", dating::dateAndPublish());
@@ -690,10 +698,10 @@ void sessionStories() {
   flushes.push_back(flush(readFor(AT + 60)));
   tick(AT + 31 * HOUR);
   flushes.push_back(flush(readFor(AT + 31 * HOUR)));
-  add("sessions.second_sync.before", join(flushes, ",") + " " + stampText() + " " + batchTime() + " " + statsText());
+  add("sessions.second_sync.before", spaced({join(flushes, ","), stampText(), batchTime(), statsText()}));
   tick(AT + 31 * HOUR + 100);
   step(AT + 31 * HOUR + 100, AT + 31 * HOUR + 10);  // the clock ran 90 s fast
-  add("sessions.second_sync.after", stampText() + " " + batchTime() + " " + clockResult());
+  add("sessions.second_sync.after", spaced({stampText(), batchTime(), clockResult()}));
   flushes.clear();
   flushes.push_back(flush(readFor(AT + 31 * HOUR + 100)));
   flushes.push_back(flush(readFor(AT + 31 * HOUR + 200, 30, [] { step(fake::rawTime + 5, fake::rawTime + 5 - 20); })));
@@ -707,7 +715,7 @@ void sessionStories() {
   manual.push_back(name(manualClock::set(MANUAL_UTC)));
   manual.push_back(flush(readFor(AT + 100)));
   manual.push_back(flush(readFor(AT + 200)));
-  add("sessions.manual_then_sync.flush", join(manual, ",") + " " + statsText() + " " + manualState());
+  add("sessions.manual_then_sync.flush", spaced({join(manual, ","), statsText(), manualState()}));
   tick(AT + 300);
   int64_t offset = 0;
   uint32_t generation = 0;
@@ -753,10 +761,11 @@ void backgroundScenarios() {
     for (int loop = 0; loop < 8; ++loop) {
       if (loop == 1) step(fake::rawTime + 5, fake::rawTime + 5 + DELTA);
       if (loop == 5) dating::requestBackground();
-      loops.push_back(fmt("%u:%u/%zu", nowMs, dating::pollBackground(nowMs), heldSessions::count()));
+      const unsigned dated = dating::pollBackground(nowMs);  // before count(): argument order is unspecified
+      loops.push_back(fmt("%u:%u/%zu", nowMs, dated, heldSessions::count()));
       nowMs += loop < 3 ? 100 : 40000;
     }
-    add(fmt("dating.poll.held%zu", count), join(loops, " ") + " " + datedText() + " " + storage());
+    add(fmt("dating.poll.held%zu", count), spaced({join(loops, " "), datedText(), storage()}));
   }
 }
 
