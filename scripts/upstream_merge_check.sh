@@ -160,14 +160,18 @@ cmd_base() {
 }
 
 # quiet <log> <command...>: run a noisy step with its output in <log>. On failure
-# print the command and the end of the log, where compiler and linker errors are.
+# print the command, the error lines with some context and the end of the log.
+# Warnings flood a host build, so the end of the log alone can hide the error.
 quiet() {
   local log="$1" rc=0
   shift
   "$@" >"$log" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
-    echo "upstream_merge_check: '$*' failed with exit code $rc; last 200 lines of $log:" >&2
-    tail -n 200 "$log" >&2
+    echo "upstream_merge_check: '$*' failed with exit code $rc (full output: $log)" >&2
+    echo "-- errors:" >&2
+    grep -E -B2 -A12 '(^FAILED:|[Ee]rror[: ]|undefined reference)' "$log" | head -n 300 >&2 || true
+    echo "-- last 20 lines:" >&2
+    tail -n 20 "$log" >&2
   fi
   return "$rc"
 }
