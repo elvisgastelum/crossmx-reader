@@ -159,6 +159,19 @@ cmd_base() {
   upstream_base "$ROOT" HEAD
 }
 
+# quiet <log> <command...>: run a noisy step with its output in <log>. On failure
+# print the command and the end of the log, where compiler and linker errors are.
+quiet() {
+  local log="$1" rc=0
+  shift
+  "$@" >"$log" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "upstream_merge_check: '$*' failed with exit code $rc; last 200 lines of $log:" >&2
+    tail -n 200 "$log" >&2
+  fi
+  return "$rc"
+}
+
 cmd_tests() {
   local build_dir="${BUILD_DIR:-build/test}" generator=()
   if command -v ninja >/dev/null 2>&1; then
@@ -170,8 +183,10 @@ cmd_tests() {
   echo "== strings test"
   python3 -m unittest discover -s test -p 'test_crossmx_strings.py' || return 1
   echo "== reading-stats host tests"
-  cmake -S test -B "$build_dir" "${generator[@]+"${generator[@]}"}" -DCMAKE_BUILD_TYPE=Release >/dev/null || return 1
-  cmake --build "$build_dir" >/dev/null || return 1
+  mkdir -p "$build_dir"
+  quiet "$build_dir/configure.log" \
+    cmake -S test -B "$build_dir" "${generator[@]+"${generator[@]}"}" -DCMAKE_BUILD_TYPE=Release || return 1
+  quiet "$build_dir/build.log" cmake --build "$build_dir" || return 1
   ctest --test-dir "$build_dir/reading_stats" --output-on-failure --no-tests=error || return 1
   echo "== full host test suite"
   ctest --test-dir "$build_dir" --output-on-failure --no-tests=error || return 1
